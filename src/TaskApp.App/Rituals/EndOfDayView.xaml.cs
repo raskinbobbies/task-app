@@ -36,7 +36,9 @@ public partial class EndOfDayView : UserControl
         if (MainAction is { } target) Shell.DeferredFocus.InActiveWindow(this, target);
     }
 
-    public IInputElement? MainAction => Vm is not { } vm ? null : vm.CanCarryOver ? CarryButton : BackButton;
+    public IInputElement? MainAction => Vm is not { } vm ? null
+        : vm.CanCarryOver ? CarryButton
+        : BackButton.Visibility == Visibility.Visible ? BackButton : EndOfDayHeading;
 
     private void OnVmChanged(object? sender, PropertyChangedEventArgs e)
     {

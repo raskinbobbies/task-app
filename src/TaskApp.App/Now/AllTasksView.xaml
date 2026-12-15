@@ -285,7 +285,8 @@
         <StackPanel x:Name="Top" DockPanel.Dock="Top" Margin="0,0,0,12" KeyboardNavigation.TabIndex="0">
             <!-- The same header row as Plan and Week. -->
             <Border MinHeight="28" Margin="0,0,0,12">
-                <TextBlock Style="{StaticResource Text.Label}" Text="All tasks" VerticalAlignment="Center" AutomationProperties.HeadingLevel="Level1"/>
+                <TextBlock x:Name="HeadingText" Style="{StaticResource Text.Label}" Text="All tasks" VerticalAlignment="Center"
+                           AutomationProperties.HeadingLevel="Level1" AutomationProperties.AutomationId="AllTasks.Heading"/>
             </Border>
 
             <!-- Tasks, Waiting on (N) and Asked again (N): both layouts, between Back and the search. The search and the filter below narrow the open one. -->

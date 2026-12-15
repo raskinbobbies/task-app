@@ -16,6 +16,14 @@ public sealed partial class AllTasksViewModel
 
     public AllTasksTab Tab => _tab;
 
+    /// <summary>The page heading for the active section ("All tasks", "Waiting on", or "Asked again").</summary>
+    public string SectionTitle => _tab switch
+    {
+        AllTasksTab.Waiting => "Waiting on",
+        AllTasksTab.AskedAgain => "Asked again",
+        _ => "All tasks",
+    };
+
     /// <summary>The tab strip's selected index (the two-way binding of its TabControl).</summary>
     public int TabIndex
     {

@@ -48,6 +48,7 @@ public partial class AllTasksView : UserControl
                 vm.PropertyChanged += OnVmChanged;
                 vm.TabChanging += OnTabChanging;
             }
+            UpdateHeading();
         };
     }
 
@@ -60,7 +61,8 @@ public partial class AllTasksView : UserControl
     /// <summary>The "Done · Undo" line hides once Undo has run: focus goes to the list, as after Done.</summary>
     private void OnUndoClick(object sender, RoutedEventArgs e) => FocusList();
 
-    /// <summary>Wide: the one list with a selected row, instead of the rows with their buttons.</summary>
+    /// <summary>Wide: the one list with a selected row, instead of the rows with their buttons. The left sidebar already switches
+    /// between All tasks, Waiting on and Asked again, so the horizontal tab strip hides and the heading names the active section.</summary>
     public bool Side
     {
         get => WideList.Visibility == Visibility.Visible;
@@ -68,11 +70,15 @@ public partial class AllTasksView : UserControl
         {
             WideList.Visibility = value ? Visibility.Visible : Visibility.Collapsed;
             ListScroll.Visibility = value ? Visibility.Collapsed : Visibility.Visible;
+            Tabs.Visibility = value ? Visibility.Collapsed : Visibility.Visible;
+            UpdateHeading();
             // Tab: what is above the list, the list, the switch. A panel's TabIndex counts only when it is a Tab group.
             foreach (var panel in new Panel[] { Top, Bottom })
                 KeyboardNavigation.SetTabNavigation(panel, value ? KeyboardNavigationMode.Local : KeyboardNavigationMode.Continue);
         }
     }
+
+    private void UpdateHeading() => HeadingText.Text = Side && Vm is { } vm ? vm.SectionTitle : "All tasks";
 
     /// <summary>Whether a focus that got lost was this side's, not the task's beside it.</summary>
     public Func<bool> TakesFocus { get; set; } = () => true;
@@ -153,6 +159,7 @@ public partial class AllTasksView : UserControl
     private void OnVmChanged(object? sender, PropertyChangedEventArgs e)
     {
         var vm = Vm!;
+        UpdateHeading();
         // Choosing and clearing swap the button for the chip: keep focus on whichever now shows.
         if (vm.IsFiltered != _wasFiltered)
         {

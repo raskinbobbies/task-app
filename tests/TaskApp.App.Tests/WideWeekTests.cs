@@ -106,16 +106,16 @@ public class WideWeekTests
         var tuesday = t.Days()[4];
         Assert.Equal(5, Shown(tuesday));
 
-        // Top first (Back, Earlier), then the page: its days left to right, then who is owed.
-        Keyboard.Focus(t.Find<Button>("Week.Back"));
+        // Top first (Earlier), then the page: its days left to right, then who is owed, then the sidebar.
+        Keyboard.Focus(t.Find<Button>("Week.Earlier"));
         var order = new List<string>();
-        while (order.Count < 12 && (order.Count == 0 || order[^1] != "Week.Back"))
+        while (order.Count < 12 && (order.Count == 0 || order[^1] != "Week.Earlier"))
         {
             ((UIElement)Keyboard.FocusedElement).MoveFocus(new TraversalRequest(FocusNavigationDirection.Next));
             var id = AutomationProperties.GetAutomationId((UIElement)Keyboard.FocusedElement);
             order.Add(id.StartsWith("Week.Owed.") ? "owed" : id);
         }
-        Assert.Equal(["Week.Earlier", "Week.Day.20251209.More", "owed", "owed", "owed", "Nav.Now", "Week.Back"], order);
+        Assert.Equal(["Week.Day.20251209.More", "owed", "owed", "owed", "Nav.Now", "Week.Earlier"], order);
 
         var more = t.Find<Button>("Week.Day.20251209.More");
         Assert.Equal("and 2 more, Tuesday 9 December", AutomationProperties.GetName(more));
@@ -149,7 +149,7 @@ public class WideWeekTests
         Assert.Same(t.Find<Button>("Week.Done.More"), Keyboard.FocusedElement);
         await AsBefore();
 
-        foreach (var id in new[] { "Week.Back", "Week.Earlier", "owed" })
+        foreach (var id in new[] { "Week.Earlier", "owed" })
         {
             var on = t.Visible<Button>().First(b => AutomationProperties.GetAutomationId(b) is var a
                 && (id == "owed" ? a.StartsWith("Week.Owed.") : a == id));
@@ -202,7 +202,7 @@ public class WideWeekTests
     {
         t.Done(2, 6);
         await t.Show(1000, 360);
-        Keyboard.Focus(t.Find<Button>("Week.Back"));
+        Keyboard.Focus(t.Find<Button>("Week.Earlier"));
         var scroll = t.Find<ScrollViewer>(null, "Scroll");
         double Y() => t.Find<FrameworkElement>("Week.Slipped.Heading").TranslatePoint(default, scroll).Y;
         scroll.ScrollToVerticalOffset(scroll.VerticalOffset + Y() - 2); // Slipped at the top

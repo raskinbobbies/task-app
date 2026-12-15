@@ -31,7 +31,8 @@
         <Button x:Name="BackButton" Style="{StaticResource Button.Back}" KeyboardNavigation.TabIndex="0"
                 AutomationProperties.AutomationId="Copilot.Back" Command="{Binding CloseCommand}"/>
         <Grid DockPanel.Dock="Top" Margin="0,0,0,12" MinHeight="32">
-            <TextBlock Style="{StaticResource Text.Label}" Text="From Copilot" VerticalAlignment="Center"
+            <TextBlock x:Name="CopilotHeading" Style="{StaticResource Text.Label}" Text="From Copilot" VerticalAlignment="Center"
+                       Focusable="True" KeyboardNavigation.IsTabStop="False" FocusVisualStyle="{x:Null}"
                        AutomationProperties.HeadingLevel="Level1" AutomationProperties.AutomationId="Copilot.Title"/>
             <TextBlock Style="{StaticResource Text.Hint}" Text="{Binding ProgressText}" HorizontalAlignment="Right"
                        VerticalAlignment="Center" AutomationProperties.AutomationId="Copilot.Progress"/>

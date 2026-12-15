@@ -44,6 +44,7 @@ public sealed class TaskDetailViewModel : Observable
         SetStatusCommand = new AsyncCommand(p => SetStatus(p as StatusChoice), () => CanSetStatus);
         OpenInOutlookCommand = new AsyncCommand(p => OpenInOutlook((p as TimelineLine)?.MailId));
         OpenTaskMailCommand = new AsyncCommand(() => OpenInOutlook(_task is null ? null : TaskMail.IdOf(_task)));
+        StartCommand = new AsyncCommand(Start, () => CanStart);
         DoneCommand = new AsyncCommand(Done, () => CanDone);
         UndoCommand = new AsyncCommand(Undo, () => _undo is not null);
         RestoreCommentCommand = new AsyncCommand(RestoreComment, () => _deleted is not null);
@@ -59,6 +60,9 @@ public sealed class TaskDetailViewModel : Observable
 
     /// <summary>"Back": the view returns to where it came from.</summary>
     public event Action? Closed;
+
+    /// <summary>"Start 10 min": pins this task on Now, starts the 10-minute focus timer, and switches to Now.</summary>
+    public event Action<Guid>? StartRequested;
 
     /// <summary>Wires "Open in Outlook" on mail lines (null: no buttons). Set before <see cref="OpenAsync"/>.</summary>
     public void UseMailOpener(IMailOpener? opener) => _opener = opener;
@@ -84,6 +88,9 @@ public sealed class TaskDetailViewModel : Observable
     /// <summary>Parameter: a mail <see cref="TimelineLine"/>.</summary>
     public AsyncCommand OpenInOutlookCommand { get; }
 
+    /// <summary>Starts a 10-minute focus session on this task (open owed tasks only).</summary>
+    public AsyncCommand StartCommand { get; }
+
     /// <summary>Done, as on Now and in All tasks: the same <c>TaskService.Done</c> (so the timeline gets its "Done" line) and
     /// the same Undo. The page stays on the closed task.</summary>
     public AsyncCommand DoneCommand { get; }
@@ -91,6 +98,7 @@ public sealed class TaskDetailViewModel : Observable
     /// <summary>"Done · Undo": puts the task back as it was. Stays until the next action here or until another task opens.</summary>
     public AsyncCommand UndoCommand { get; }
 
+    public bool CanStart => _task is { IsOpen: true, Direction: TaskDirection.Owed };
     public bool CanDone => _task is { IsOpen: true };
     public bool HasUndo => _undo is not null;
     public string UndoText => _undo is not null ? "Done · " : string.Empty;
@@ -478,6 +486,12 @@ public sealed class TaskDetailViewModel : Observable
         if (IsShowing(task.Id)) await RefreshAsync(task.Id);
     }
 
+    private Task Start()
+    {
+        if (_task is { IsOpen: true, Direction: TaskDirection.Owed } task) StartRequested?.Invoke(task.Id);
+        return Task.CompletedTask;
+    }
+
     private async Task Done()
     {
         if (_task is not { IsOpen: true } task) return;
@@ -564,6 +578,7 @@ public sealed class TaskDetailViewModel : Observable
         SetStatusCommand.RaiseCanExecuteChanged();
         AddCommentCommand.RaiseCanExecuteChanged();
         RetryCommand.RaiseCanExecuteChanged();
+        StartCommand.RaiseCanExecuteChanged();
         DoneCommand.RaiseCanExecuteChanged();
         foreach (var (_, ours) in _onRow) ours.RaiseCanExecuteChanged();
         UndoCommand.RaiseCanExecuteChanged();

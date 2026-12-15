@@ -53,6 +53,7 @@ public class WideNowTests
         Assert.Equal(NowViewModel.UpNextMax, rows.Count);
         Assert.Equal(t.Vm.Next, t.Vm.UpNext.Take(2));
         Assert.DoesNotContain(t.Visible<FrameworkElement>(), e => AutomationProperties.GetAutomationId(e) == "Now.AllTasks"); // "Then" is gone
+        Assert.DoesNotContain(t.Visible<FrameworkElement>(), e => AutomationProperties.GetAutomationId(e) == "Now.UpNext.AllTasks"); // sidebar already has All tasks
         foreach (var row in rows)
         {
             Assert.True(row.ActualHeight >= 36 && row.ActualHeight <= 44, $"Expected compact single-line row, got {row.ActualHeight:0.0} px");
@@ -318,6 +319,43 @@ public class WideNowTests
         await t.Settle();
         Assert.True(t.Find<Button>("Header.Refresh").IsEnabled);
         Assert.False(t.Vm.IsRunning);
+    });
+
+    [Fact]
+    public void Wide_header_menu_omits_sidebar_items_and_keeps_mail_pause_resume() => Run(async t =>
+    {
+        t.Add(2);
+        await t.Show(1280, 700);
+
+        List<string> OpenMenuIds()
+        {
+            var menuButton = t.Find<Button>("Header.Menu");
+            menuButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            var field = typeof(TaskApp.App.Now.NowView).GetField("_menu", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+            var menu = (ContextMenu)field.GetValue(t.Window.NowView)!;
+            var ids = menu.Items.OfType<MenuItem>().Select(AutomationProperties.GetAutomationId).ToList();
+            menu.IsOpen = false;
+            return ids;
+        }
+
+        // Wide mode (reading active): only the Pause reading mail choices — none of the 7 sidebar items.
+        var wideActive = OpenMenuIds();
+        Assert.NotEmpty(wideActive);
+        foreach (var omitted in new[] { "HeaderMenu.AddTask", "HeaderMenu.Plan", "HeaderMenu.Copilot", "HeaderMenu.Week", "HeaderMenu.EndOfDay", "HeaderMenu.AllTasks", "HeaderMenu.Settings" })
+            Assert.DoesNotContain(omitted, wideActive);
+
+        // Wide mode (reading paused): only Resume reading mail.
+        t.Reading.Pause(PauseLength.OneHour);
+        await t.Settle();
+        Assert.Equal(["HeaderMenu.ResumeReading"], OpenMenuIds());
+        t.Reading.Resume();
+        await t.Settle();
+
+        // Narrow mode keeps all 7 navigation/action items plus mail pause.
+        await t.Resize(440);
+        var narrow = OpenMenuIds();
+        foreach (var kept in new[] { "HeaderMenu.AddTask", "HeaderMenu.Plan", "HeaderMenu.Copilot", "HeaderMenu.Week", "HeaderMenu.EndOfDay", "HeaderMenu.AllTasks", "HeaderMenu.Settings" })
+            Assert.Contains(kept, narrow);
     });
 
     private static List<ListBoxItem> Rows(ListBox list) =>

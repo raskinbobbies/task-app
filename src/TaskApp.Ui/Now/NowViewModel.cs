@@ -116,7 +116,7 @@ public sealed class NowViewModel : Observable
         _clock = clock;
         StartFocusCommand = new AsyncCommand(() => StartFocus(openWorkspace: true), () => ShowCard && !IsWaiting);
         KeepGoingCommand = new AsyncCommand(() => StartFocus(openWorkspace: false), () => ShowCard && !IsWaiting);
-        StopFocusCommand = new AsyncCommand(() => { SetFocus(FocusState.Idle); return Task.CompletedTask; });
+        StopFocusCommand = new AsyncCommand(StopFocus);
         DoneCommand = new AsyncCommand(() => Act((s, id) => s.Done(id), "Done"), () => ShowCard);
         NotMineCommand = new AsyncCommand(() =>
         {
@@ -930,12 +930,64 @@ public sealed class NowViewModel : Observable
         _statePush = SendStateOrderedAsync(previous, opener, update);
     }
 
-    private Task StartFocus(bool openWorkspace)
+    /// <summary>
+    /// Starts a 10-minute focus session on any open owed task (not only the #1 ranked Now task).
+    /// Wakes a snoozed or new task via <see cref="TaskService.Keep"/> first, pins it on the Now card,
+    /// starts or restarts the timer and Focus bridge, and refreshes the card's surrounding state.
+    /// </summary>
+    public async Task<bool> StartTaskAsync(Guid id)
+    {
+        RankedTask? target;
+        try
+        {
+            var task = await _core.RunAsync(s => s.Get(id));
+            if (task is null || !task.IsOpen || task.Direction != TaskDirection.Owed) return false;
+            if (task.State is TaskState.Snoozed or TaskState.New)
+                await _core.ActAsync(s => s.Keep(id));
+            var ranked = await _core.RunAsync(s => s.RankActive(_energyLow));
+            target = ranked.FirstOrDefault(r => r.Item.Id == id);
+            if (target is null) return false;
+        }
+        catch (Exception ex)
+        {
+            UiLog.Error("now start task", ex);
+            return false;
+        }
+
+        var changed = _top?.Item.Id != target.Item.Id;
+        if (changed)
+        {
+            _noteShown = false;
+            OpenMessage = null;
+            FocusMessage = null;
+            ReplyPanel?.Close();
+            _replyMail = null;
+        }
+        _top = target;
+        _loaded = true;
+        _loadError = null;
+        await StartFocus(openWorkspace: true, force: true);
+        if (changed) NowChanged?.Invoke(target.Item.Summary);
+        _ownChanges++;
+        try { await RefreshAsync(); }
+        finally { _ownChanges--; }
+        return true;
+    }
+
+    private async Task StopFocus()
+    {
+        SetFocus(FocusState.Idle);
+        _ownChanges++;
+        try { await RefreshAsync(); }
+        finally { _ownChanges--; }
+    }
+
+    private Task StartFocus(bool openWorkspace, bool force = false)
     {
         if (!ShowCard || IsWaiting || _top is not { } top) return Task.CompletedTask;
         _focusEnds = _clock.GetUtcNow() + FocusLength;
         SetRemaining(FocusLength);
-        SetFocus(FocusState.Running, pushState: false);
+        SetFocus(FocusState.Running, pushState: false, force: force);
         var attempt = ++_focusAttempt;
         if (_workspaceOpener is { } opener)
             _ = PushStartedAsync(opener, top.Item, _focusEnds, openWorkspace, attempt);
@@ -1145,9 +1197,9 @@ public sealed class NowViewModel : Observable
         Raise(nameof(HasUndo));
     }
 
-    private void SetFocus(FocusState state, bool pushState = true)
+    private void SetFocus(FocusState state, bool pushState = true, bool force = false)
     {
-        if (_focus == state) return;
+        if (!force && _focus == state) return;
         var item = _top?.Item;
         _focus = state;
         var attempt = ++_focusAttempt;

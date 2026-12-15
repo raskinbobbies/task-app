@@ -60,9 +60,17 @@ public class NamesTests
     {
         await At(t, width);
         await t.Open(Screen.Now);
-        await t.Press("Header.Menu");
-        var header = (MenuItem)t.Menu(t.Window.NowView).Items[0];
-        Assert.Equal(("Add a task", "Ctrl+Alt+Space"), ((string)header.Header, header.InputGestureText));
+        if (width < 900)
+        {
+            await t.Press("Header.Menu");
+            var header = (MenuItem)t.Menu(t.Window.NowView).Items[0];
+            Assert.Equal(("Add a task", "Ctrl+Alt+Space"), ((string)header.Header, header.InputGestureText));
+        }
+        else
+        {
+            var nav = t.Find<Button>("Nav.AddTask");
+            Assert.Equal("Ctrl+Alt+Space", nav.ToolTip);
+        }
 
         var tray = TrayIcon.FixedItems((id, text, _) =>
         {

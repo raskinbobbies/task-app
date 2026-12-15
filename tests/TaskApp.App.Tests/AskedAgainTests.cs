@@ -58,8 +58,16 @@ public class AskedAgainTests
     public void Asked_again_tab_cycles_with_Ctrl_Tab_shows_badge_and_Narrator_names_and_Esc_goes_to_Now(double width) => RunChased(async (t, newer, older) =>
     {
         t.AllTasks.Closed += async () => await t.Window.SwitchTo(Screen.Now);
-        Assert.Equal("Asked again (2)", t.Find<TabItem>(AskedAgainTab).Header);
-        Assert.Equal("Asked again, 2 tasks", TabPeer(t, AskedAgainTab).GetName());
+        if (width < 900)
+        {
+            Assert.Equal("Asked again (2)", t.Find<TabItem>(AskedAgainTab).Header);
+            Assert.Equal("Asked again, 2 tasks", TabPeer(t, AskedAgainTab).GetName());
+        }
+        else
+        {
+            Assert.Equal("Asked again (2)", t.AllTasks.AskedAgainTabLabel);
+            Assert.Equal("Asked again, 2 tasks", t.AllTasks.AskedAgainTabName);
+        }
 
         // Tasks tab has 2 chased rows (with badges) and 1 plain row (no badge).
         var badges = t.Shown<Border>().Where(b => AutomationProperties.GetAutomationId(b) == "AllTasks.Row.AskedAgain").ToList();
@@ -77,6 +85,7 @@ public class AskedAgainTests
         Assert.Equal([newer.Id, older.Id], t.AllTasks.ListRows.Select(r => r.Id));
         if (width > 900)
         {
+            Assert.Equal("Asked again", t.Find<TextBlock>("AllTasks.Heading").Text);
             Assert.Equal((newer.Id, newer.Id), (t.AllTasks.SelectedId, t.Detail.TaskId));
             Assert.StartsWith("Asked again by Jo Park, today.", AutomationProperties.GetName(Row(t, 0)));
         }

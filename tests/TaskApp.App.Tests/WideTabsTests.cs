@@ -19,9 +19,21 @@ public class WideTabsTests
 {
     private const string TasksTab = "AllTasks.Tab.Tasks", WaitingTab = "AllTasks.Tab.Waiting", AskedAgainTab = "AllTasks.Tab.AskedAgain";
 
-    /// <summary>A tab picked as a screen reader's "select" does, which is what a click or an arrow key ends in.</summary>
+    /// <summary>A tab picked via the sidebar in wide mode, or via UIA SelectionItem.Select on the tab strip in narrow mode.</summary>
     internal static async Task Pick(Stage t, string id)
     {
+        if (t.Window.Layout.IsWide)
+        {
+            var navId = id switch
+            {
+                WaitingTab => "Nav.Waiting",
+                AskedAgainTab => "Nav.AskedAgain",
+                _ => "Nav.AllTasks",
+            };
+            t.Find<Button>(navId).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await t.Settle();
+            return;
+        }
         ((ISelectionItemProvider)TabPeer(t, id).GetPattern(PatternInterface.SelectionItem)).Select();
         await t.Settle();
     }
@@ -39,10 +51,8 @@ public class WideTabsTests
 
     private static int Shown(Stage t, string id) => Ids(t).Count(i => i == id);
 
-    [SkippableTheory]
-    [InlineData(1280)]
-    [InlineData(800)]
-    public void The_strip_is_two_tabs_with_the_count_and_the_selected_one_for_a_screen_reader(double width) => Asks(async (t, asks, _) =>
+    [SkippableFact]
+    public void The_strip_is_two_tabs_with_the_count_and_the_selected_one_for_a_screen_reader() => Asks(async (t, asks, _) =>
     {
         var strip = UIElementAutomationPeer.CreatePeerForElement(t.Find<TabControl>("AllTasks.Tabs"));
         Assert.Equal(AutomationControlType.Tab, strip.GetAutomationControlType());
@@ -64,14 +74,43 @@ public class WideTabsTests
         Assert.Equal((AllTasksTab.Waiting, true), (t.AllTasks.Tab, IsOn(t, WaitingTab)));
         await t.Focus("AllTasks.Back");
         Assert.Equal([WaitingTab, "AllTasks.Search"], Tabs(t, 2)); // the stop is the selected tab
-    }, width);
+    }, 800);
+
+    [SkippableFact]
+    public void Wide_hides_the_tab_strip_and_updates_the_heading_while_narrow_keeps_tabs_visible() => Asks(async (t, _, _) =>
+    {
+        Assert.DoesNotContain("AllTasks.Tabs", Ids(t));
+        Assert.Equal("All tasks", t.Find<TextBlock>("AllTasks.Heading").Text);
+
+        await Pick(t, WaitingTab);
+        Assert.Equal((AllTasksTab.Waiting, "Waiting on"), (t.AllTasks.Tab, t.Find<TextBlock>("AllTasks.Heading").Text));
+
+        await Pick(t, AskedAgainTab);
+        Assert.Equal((AllTasksTab.AskedAgain, "Asked again"), (t.AllTasks.Tab, t.Find<TextBlock>("AllTasks.Heading").Text));
+
+        await Pick(t, TasksTab);
+        Assert.Equal((AllTasksTab.Tasks, "All tasks"), (t.AllTasks.Tab, t.Find<TextBlock>("AllTasks.Heading").Text));
+
+        // Ctrl+Tab still cycles sections and updates the heading in wide mode.
+        await t.Focus("AllTasks.Search");
+        Assert.True(Press(Key.Tab, ModifierKeys.Control));
+        await t.Settle();
+        Assert.Equal((AllTasksTab.Waiting, "Waiting on"), (t.AllTasks.Tab, t.Find<TextBlock>("AllTasks.Heading").Text));
+
+        // Narrow mode restores the horizontal tab strip and static "All tasks" heading.
+        t.Window.Width = 800;
+        await t.Settle();
+        Assert.Contains("AllTasks.Tabs", Ids(t));
+        Assert.Equal("All tasks", t.Find<TextBlock>("AllTasks.Heading").Text);
+    }, 1280);
 
     [SkippableTheory]
     [InlineData(1280)]
     [InlineData(800)]
     public void With_nothing_waiting_the_tab_stays_without_a_count(double width) => Wide(async (t, _) =>
     {
-        Assert.Equal(("Tasks", "Waiting on"), (t.Find<TabItem>(TasksTab).Header, t.Find<TabItem>(WaitingTab).Header));
+        if (width < 900) Assert.Equal(("Tasks", "Waiting on"), (t.Find<TabItem>(TasksTab).Header, t.Find<TabItem>(WaitingTab).Header));
+        else Assert.Equal("Waiting on", t.AllTasks.WaitingTabLabel);
         await Pick(t, WaitingTab);
         Assert.Equal("Nothing waiting on an answer.", t.AllTasks.EmptyText);
         Assert.True(t.AllTasks.IsEmpty);
@@ -121,7 +160,7 @@ public class WideTabsTests
     {
         await t.AllTasks.SetSearchAsync("catering");
         await t.Settle();
-        Assert.Equal("Waiting on (1)", t.Find<TabItem>(WaitingTab).Header);
+        Assert.Equal("Waiting on (1)", width < 900 ? t.Find<TabItem>(WaitingTab).Header : t.AllTasks.WaitingTabLabel);
         Assert.Equal(0, Shown(t, width > 900 ? "AllTasks.Row" : "AllTasks.Details")); // nothing on Tasks matches
         Assert.Contains(t.Shown<TextBlock>(), b => b.Text.StartsWith("Nothing matches", StringComparison.Ordinal));
 
@@ -130,7 +169,7 @@ public class WideTabsTests
         Assert.DoesNotContain(t.Shown<TextBlock>(), b => b.Text.StartsWith("Nothing", StringComparison.Ordinal));
         await t.AllTasks.SetSearchAsync("zebra");
         await t.Settle();
-        Assert.Equal("Waiting on", t.Find<TabItem>(WaitingTab).Header);
+        Assert.Equal("Waiting on", width < 900 ? t.Find<TabItem>(WaitingTab).Header : t.AllTasks.WaitingTabLabel);
         Assert.Contains(t.Shown<TextBlock>(), b => b.Text.StartsWith("Nothing waiting matches", StringComparison.Ordinal));
 
         await t.AllTasks.SetSearchAsync("");
@@ -161,11 +200,24 @@ public class WideTabsTests
     {
         await Fill(t);
         Scroll(t).ScrollToVerticalOffset(700);
-        await t.Focus(TasksTab); // a click or an arrow key: focus is on the strip, so no row takes it and scrolls to itself
-        await t.Focus(WaitingTab);
+        if (width < 900)
+        {
+            await t.Focus(TasksTab); // a click or an arrow key: focus is on the strip, so no row takes it and scrolls to itself
+            await t.Focus(WaitingTab);
+        }
+        else
+        {
+            await t.Focus("Nav.Waiting"); // a real sidebar click moves focus off the list
+            await Pick(t, WaitingTab);
+        }
         Assert.Equal(AllTasksTab.Waiting, t.AllTasks.Tab);
         Assert.Equal(0, Scroll(t).VerticalOffset);
-        await t.Focus(TasksTab);
+        if (width < 900) await t.Focus(TasksTab);
+        else
+        {
+            await t.Focus("Nav.AllTasks");
+            await Pick(t, TasksTab);
+        }
         Assert.Equal(AllTasksTab.Tasks, t.AllTasks.Tab);
         Assert.Equal(700, Scroll(t).VerticalOffset, 1.0);
     }, width);
@@ -180,14 +232,25 @@ public class WideTabsTests
         t.AllTasks.JumpToWaiting(asks[1]);
         await t.Window.SwitchTo(Screen.AllTasks, preloaded: true);
         await t.Settle();
-        Assert.Equal((AllTasksTab.Waiting, true, asks[1]), (t.AllTasks.Tab, IsOn(t, WaitingTab), t.AllTasks.SelectedId));
-        if (width > 900) Assert.Equal((true, asks[1]), (Row(t, 1).IsSelected, t.Detail.TaskId));
-        else Assert.Equal(2, Shown(t, "AllTasks.Waiting.Chase"));
+        Assert.Equal((AllTasksTab.Waiting, asks[1]), (t.AllTasks.Tab, t.AllTasks.SelectedId));
+        if (width > 900)
+        {
+            Assert.Equal("Waiting on", t.Find<TextBlock>("AllTasks.Heading").Text);
+            Assert.Equal("Active", t.Find<Button>("Nav.Waiting").Tag);
+            Assert.Equal((true, asks[1]), (Row(t, 1).IsSelected, t.Detail.TaskId));
+        }
+        else
+        {
+            Assert.True(IsOn(t, WaitingTab));
+            Assert.Equal(2, Shown(t, "AllTasks.Waiting.Chase"));
+        }
 
         await t.Open(Screen.Now); // opened the usual way, it lands on Tasks again
         await t.Window.SwitchTo(Screen.AllTasks);
         await t.Settle();
-        Assert.Equal((AllTasksTab.Tasks, true), (t.AllTasks.Tab, IsOn(t, TasksTab)));
+        Assert.Equal(AllTasksTab.Tasks, t.AllTasks.Tab);
+        if (width > 900) Assert.Equal("All tasks", t.Find<TextBlock>("AllTasks.Heading").Text);
+        else Assert.True(IsOn(t, TasksTab));
     }, width);
 
     [SkippableFact]
@@ -211,10 +274,8 @@ public class WideTabsTests
         Assert.Equal(Screen.Now, t.Window.Screen);
     });
 
-    [SkippableTheory]
-    [InlineData(1280)]
-    [InlineData(800)]
-    public void Arrow_and_Home_End_keys_switch_and_focus_tabs_on_the_strip(double width) => Asks(async (t, _, _) =>
+    [SkippableFact]
+    public void Arrow_and_Home_End_keys_switch_and_focus_tabs_on_the_strip() => Asks(async (t, _, _) =>
     {
         await t.Focus(TasksTab);
         Assert.True(Press(Key.Right));
@@ -240,7 +301,7 @@ public class WideTabsTests
         Assert.True(Press(Key.End));
         await t.Settle();
         Assert.Equal((AllTasksTab.AskedAgain, true, AskedAgainTab), (t.AllTasks.Tab, IsOn(t, AskedAgainTab), t.FocusedId));
-    }, width);
+    }, 800);
 
     [SkippableFact]
     public void Ctrl_Tab_from_the_history_switch_in_narrow_keeps_focus_in_All_tasks_so_keys_keep_working() => Asks(async (t, _, _) =>

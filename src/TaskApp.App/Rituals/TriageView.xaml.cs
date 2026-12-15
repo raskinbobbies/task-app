@@ -159,9 +159,11 @@ public partial class TriageView : UserControl
         if (MainAction is { } target) Shell.DeferredFocus.InActiveWindow(this, target);
     }
 
-    // Paused: the card offers Keep going, so a stray Enter or Space doesn't leave the sitting; finished and empty have only Back.
+    // Paused: the card offers Keep going, so a stray Enter or Space doesn't leave the sitting; finished and empty have only Back (or the heading in wide mode).
     public IInputElement? MainAction => Vm is not { } vm ? null
-        : vm.IsPaused ? KeepGoingButton : vm.CanGoBack ? BackButton : KeepButton;
+        : vm.IsPaused ? KeepGoingButton
+        : vm.CanGoBack ? (BackButton.Visibility == Visibility.Visible ? BackButton : TriageHeading)
+        : KeepButton;
 
     // No focus move after "Open in Outlook": focus stays on the link, so a held or double Enter on coming back can only
     // open the mail again. Moving it to Keep (the default) would let that Enter keep the item.

@@ -80,12 +80,22 @@ public class WideModeTests
         {
             stage.Window.Height = height;
             await stage.Resize(1000);
-            var at = stage.Origin(stage.Back);
-            Assert.Equal(new Point(home.X + WideLayout.Sidebar, home.Y), at, Near);
-            var hit = stage.Window.InputHitTest(new Point(at.X + 4, at.Y + stage.Back.ActualHeight / 2)) as DependencyObject;
-            while (hit is not null && hit != stage.Back) hit = VisualTreeHelper.GetParent(hit);
-            Assert.Same(stage.Back, hit); // nothing cuts it off outside the column
+            if (screen == Screen.Detail)
+            {
+                var at = stage.Origin(stage.Back);
+                Assert.Equal(new Point(home.X + WideLayout.Sidebar, home.Y), at, Near);
+                var hit = stage.Window.InputHitTest(new Point(at.X + 4, at.Y + stage.Back.ActualHeight / 2)) as DependencyObject;
+                while (hit is not null && hit != stage.Back) hit = VisualTreeHelper.GetParent(hit);
+                Assert.Same(stage.Back, hit); // nothing cuts it off outside the column
+            }
+            else
+            {
+                // Top-level sidebar screens hide their redundant ← Back button in wide mode.
+                Assert.DoesNotContain(stage.ShownButtons(), b => b.Name == "BackButton");
+            }
         }
+        await stage.Resize(440);
+        Assert.NotNull(stage.Back); // Back returns in narrow mode
     });
 
     [Fact]
@@ -98,11 +108,10 @@ public class WideModeTests
         Assert.True(stage.Origin(stage.Find("Now.Footer")).Y < 100, "Quick wins moved into the wide top bar");
 
         await stage.Window.SwitchTo(Screen.Copilot);
-        await stage.Resize(899);
-        var copilotNarrow = stage.Origin(stage.Label("From Copilot")).Y;
         await stage.Resize(900);
         var eight = Math.Round(stage.Window.ActualHeight * 0.08);
-        Assert.InRange(stage.Origin(stage.Label("From Copilot")).Y - copilotNarrow, eight - 1, eight + 1);
+        var copilot = (FrameworkElement)stage.Window.FindName("CopilotView");
+        Assert.InRange(stage.Origin(copilot).Y - stage.Origin(stage.Column).Y, eight - 1, eight + 1);
 
         await stage.Window.SwitchTo(Screen.Now);
         await stage.Resize(899);
@@ -247,6 +256,7 @@ public class WideModeTests
         }
 
         private IEnumerable<FrameworkElement> Shown() => Descendants(Window).OfType<FrameworkElement>().Where(e => e.IsVisible);
+        public IEnumerable<Button> ShownButtons() => Shown().OfType<Button>();
         public Button Back => Shown().OfType<Button>().Single(b => b.Name == "BackButton");
         public FrameworkElement Label(string text) => Descendants(Column).OfType<TextBlock>().First(t => t.IsVisible && t.Text == text);
 

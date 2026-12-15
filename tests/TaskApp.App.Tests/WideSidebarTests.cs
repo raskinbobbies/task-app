@@ -5,7 +5,9 @@ using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
 using TaskApp.Core;
+using TaskApp.Core.Copilot;
 using TaskApp.Ui;
+using TaskApp.Ui.Copilot;
 using TaskApp.Ui.Meetings;
 using TaskApp.Ui.Now;
 using TaskApp.Ui.Plan;
@@ -78,6 +80,11 @@ public class WideSidebarTests
         Assert.Equal(Screen.EndOfDay, t.Window.Screen);
         Assert.Equal("Active", t.Nav("Nav.EndOfDay").Tag);
 
+        await t.Click("Nav.Copilot");
+        Assert.Equal(Screen.Copilot, t.Window.Screen);
+        Assert.Equal("Active", t.Nav("Nav.Copilot").Tag);
+        Assert.Null(t.Nav("Nav.EndOfDay").Tag);
+
         await t.Click("Nav.Now");
         Assert.Equal(Screen.Now, t.Window.Screen);
         Assert.Equal("Active", t.Nav("Nav.Now").Tag);
@@ -93,12 +100,15 @@ public class WideSidebarTests
         Assert.Equal(Visibility.Collapsed, t.Badge("Nav.Triage.Badge").Visibility);
         Assert.Equal(Visibility.Collapsed, t.Badge("Nav.Waiting.Badge").Visibility);
         Assert.Equal(Visibility.Collapsed, t.Badge("Nav.AskedAgain.Badge").Visibility);
+        Assert.Equal(Visibility.Collapsed, t.Badge("Nav.Copilot.Badge").Visibility);
         Assert.Equal("Triage", AutomationProperties.GetName(t.Nav("Nav.Triage")));
+        Assert.Equal("From Copilot", AutomationProperties.GetName(t.Nav("Nav.Copilot")));
 
         var triage = t.AddTriage("Check invoice");
         t.AddTriage("Review memo");
         t.AddWaiting("Waiting on Sam");
         t.AddAskedAgain("Quarterly numbers");
+        t.AddCopilotProposal("Follow up on design doc");
         await t.Now.RefreshAsync();
         await t.Settle();
 
@@ -113,6 +123,10 @@ public class WideSidebarTests
         Assert.Equal(Visibility.Visible, t.Badge("Nav.AskedAgain.Badge").Visibility);
         Assert.Equal("1", ((TextBlock)t.Window.FindName("NavAskedAgainCount")).Text);
         Assert.Equal("Asked again, 1 item", AutomationProperties.GetName(t.Nav("Nav.AskedAgain")));
+
+        Assert.Equal(Visibility.Visible, t.Badge("Nav.Copilot.Badge").Visibility);
+        Assert.Equal("1", ((TextBlock)t.Window.FindName("NavCopilotCount")).Text);
+        Assert.Equal("From Copilot, 1 item", AutomationProperties.GetName(t.Nav("Nav.Copilot")));
 
         // Resolving a triage item lowers the badge live without stealing focus.
         t.Service.Keep(triage.Id);
@@ -154,6 +168,28 @@ public class WideSidebarTests
         Assert.True(t.Window.NowView.IsAncestorOf(focused), $"Expected focus inside NowView, got {focused.GetType().Name} {focused.Name}");
     });
 
+    [Fact]
+    public void Top_level_sidebar_screens_hide_Back_in_wide_mode_and_keep_it_in_narrow_mode() => Run(async t =>
+    {
+        await t.Resize(1280);
+        foreach (var screen in new[] { Screen.AllTasks, Screen.Triage, Screen.Plan, Screen.Week, Screen.EndOfDay, Screen.Copilot })
+        {
+            await t.Window.SwitchTo(screen);
+            await t.Settle();
+            Assert.DoesNotContain(Descendants(t.Window).OfType<Button>(), b => b.IsVisible && b.Name == "BackButton");
+            var focused = Keyboard.FocusedElement as UIElement;
+            if (focused is not null) Assert.True(focused.IsVisible, $"Focus landed on hidden element on {screen}");
+        }
+
+        await t.Resize(899);
+        foreach (var screen in new[] { Screen.AllTasks, Screen.Triage, Screen.Plan, Screen.Week, Screen.EndOfDay, Screen.Copilot })
+        {
+            await t.Window.SwitchTo(screen);
+            await t.Settle();
+            Assert.Contains(Descendants(t.Window).OfType<Button>(), b => b.IsVisible && b.Name == "BackButton");
+        }
+    });
+
     private sealed class Stage : IDisposable
     {
         private readonly TaskStore _store = TaskStore.InMemory();
@@ -186,6 +222,24 @@ public class WideSidebarTests
             };
             Window.SetDetail(detail);
             Window.SetPlan(plan);
+            Window.SetCopilot(new CopilotImportViewModel(_core, new NoCopilot(), TimeProvider.System));
+        }
+
+        public void AddCopilotProposal(string what)
+        {
+            var item = new CopilotItem(null, null, "Sam Rivers", null, false, CopilotSource.Teams, DateOnly.FromDateTime(DateTime.UtcNow), what, null);
+            Service.ProposeFromCopilot(new CopilotAnswer(CopilotStatus.Read, [item], [], 1, 1, false), DateTimeOffset.UtcNow);
+        }
+
+        private sealed class NoCopilot : ICopilotHost
+        {
+            public string? ReadClipboardText() => null;
+            public bool CopyToClipboard(string text) => true;
+            public bool OpenInBrowser(Uri uri) => true;
+            public IReadOnlyList<string> TenantHosts => [];
+            public void ConfirmTenantHost(string host) { }
+            public DateOnly? LastImportOn => null;
+            public void RecordImport(DateOnly day) { }
         }
 
         public TaskItem AddActive(string summary)

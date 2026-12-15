@@ -56,7 +56,7 @@ public class WideWaitingTests
         await Select(t, owed);
         Assert.StartsWith("You replied", t.Find<TextBlock>("Detail.ReplyLine").Text);
         await t.Focus("AllTasks.History");
-        Assert.Equal(["Detail.ShowReply", "Detail.NotYet", "Detail.Done"], Tabs(t, 3));
+        Assert.Equal(["Detail.ShowReply", "Detail.NotYet", "Detail.Start", "Detail.Done"], Tabs(t, 4));
         await t.Press("Detail.ShowReply");
         Assert.Equal(("reply-1", owed, "Detail.Comment"), (opener.Asked[^1], t.Detail.TaskId, t.FocusedId));
         await t.Press("Detail.NotYet");
@@ -154,7 +154,7 @@ public class WideWaitingTests
         await t.Until(() => t.AllTasks.OwnWaitingRows.Count == 1);
         await t.Settle();
         Assert.Equal((null, own, own), (t.AllTasks.Selected?.Id, t.AllTasks.SelectedId, t.Detail.TaskId));
-        Assert.Equal("Waiting on (3)", t.Find<TabItem>("AllTasks.Tab.Waiting").Header);
+        Assert.Equal("Waiting on (3)", t.AllTasks.WaitingTabLabel);
         Assert.True(t.Detail.CanSetStatus);
         Assert.DoesNotContain("Detail.Drop", Ids(t));
 

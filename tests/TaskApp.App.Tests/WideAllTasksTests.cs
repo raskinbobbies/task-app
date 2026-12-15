@@ -57,7 +57,8 @@ public class WideAllTasksTests
         t.Window.Height = 672;
         await t.Settle();
         Assert.Contains("AllTasks.List", Ids(t)); // still wide
-        foreach (var id in new[] { "AllTasks.Back", "AllTasks.Filter", "AllTasks.History", "Detail.Done", "Detail.Comment", "Detail.Add", "Detail.Ask" })
+        Assert.DoesNotContain("AllTasks.Back", Ids(t));
+        foreach (var id in new[] { "AllTasks.Filter", "AllTasks.History", "Detail.Done", "Detail.Comment", "Detail.Add", "Detail.Ask" })
         {
             var control = t.Find<FrameworkElement>(id);
             var at = control.TransformToAncestor(t.Window).TransformBounds(new Rect(control.RenderSize));

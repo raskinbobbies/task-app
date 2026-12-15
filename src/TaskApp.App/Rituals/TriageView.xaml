@@ -61,7 +61,8 @@
             </Grid.ColumnDefinitions>
         <DockPanel x:Name="CardSide">
             <Grid DockPanel.Dock="Top" Margin="0,0,0,12" MinHeight="28">
-                <TextBlock Style="{StaticResource Text.Label}" Text="Triage" VerticalAlignment="Center"/>
+                <TextBlock x:Name="TriageHeading" Style="{StaticResource Text.Label}" Text="Triage" VerticalAlignment="Center"
+                           Focusable="True" KeyboardNavigation.IsTabStop="False" FocusVisualStyle="{x:Null}"/>
                 <TextBlock Style="{StaticResource Text.Hint}" Text="{Binding ProgressText}" HorizontalAlignment="Right"
                            VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite"
                            ui:LiveRegion.Said="{Binding ProgressText}"/>

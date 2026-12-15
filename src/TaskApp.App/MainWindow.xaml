@@ -192,6 +192,16 @@
                                 <TextBlock Text="End of day" VerticalAlignment="Center" TextWrapping="Wrap"/>
                             </DockPanel>
                         </Button>
+                        <Button x:Name="NavCopilot" Style="{StaticResource Nav.Item}" Click="OnNavCopilot"
+                                AutomationProperties.AutomationId="Nav.Copilot" AutomationProperties.Name="From Copilot">
+                            <DockPanel>
+                                <ui:Icon DockPanel.Dock="Left" Data="{StaticResource Icon.Scan}" Size="16" Margin="0,0,10,0" VerticalAlignment="Center"/>
+                                <Border x:Name="NavCopilotBadge" DockPanel.Dock="Right" Style="{StaticResource Nav.Badge}" AutomationProperties.AutomationId="Nav.Copilot.Badge">
+                                    <TextBlock x:Name="NavCopilotCount" Style="{StaticResource Nav.BadgeText}"/>
+                                </Border>
+                                <TextBlock Text="From Copilot" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                            </DockPanel>
+                        </Button>
                     </StackPanel>
                 </ScrollViewer>
                 <StackPanel Grid.Row="1">

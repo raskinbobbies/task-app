@@ -21,7 +21,7 @@ public partial class MainWindow
         _now.PropertyChanged += (_, e) =>
         {
             if (e.PropertyName is nameof(NowViewModel.TriageCount) or nameof(NowViewModel.WaitingCount)
-                or nameof(NowViewModel.AskedAgainCount) or "" or null)
+                or nameof(NowViewModel.AskedAgainCount) or nameof(NowViewModel.CopilotWaiting) or "" or null)
                 UpdateSidebarCounts();
         };
         _allTasks.PropertyChanged += (_, _) => UpdateSidebarActive();
@@ -34,6 +34,7 @@ public partial class MainWindow
         SetBadge(NavTriage, NavTriageBadge, NavTriageCount, "Triage", _now.TriageCount);
         SetBadge(NavWaiting, NavWaitingBadge, NavWaitingCount, "Waiting on", _now.WaitingCount);
         SetBadge(NavAskedAgain, NavAskedAgainBadge, NavAskedAgainCount, "Asked again", _now.AskedAgainCount);
+        SetBadge(NavCopilot, NavCopilotBadge, NavCopilotCount, "From Copilot", _now.CopilotWaiting);
     }
 
     private static void SetBadge(Button button, Border badge, TextBlock text, string label, int count)
@@ -56,9 +57,10 @@ public partial class MainWindow
             Screen.Plan => NavPlan,
             Screen.Week => NavWeek,
             Screen.EndOfDay => NavEndOfDay,
+            Screen.Copilot => NavCopilot,
             _ => null,
         };
-        foreach (var item in new[] { NavNow, NavTriage, NavAllTasks, NavWaiting, NavAskedAgain, NavPlan, NavWeek, NavEndOfDay })
+        foreach (var item in new[] { NavNow, NavTriage, NavAllTasks, NavWaiting, NavAskedAgain, NavPlan, NavWeek, NavEndOfDay, NavCopilot })
             item.Tag = ReferenceEquals(item, active) ? "Active" : null;
     }
 
@@ -116,6 +118,11 @@ public partial class MainWindow
     private void OnNavEndOfDay(object sender, RoutedEventArgs e)
     {
         if (Screen != Screen.EndOfDay) _ = SwitchTo(Screen.EndOfDay);
+    }
+
+    private void OnNavCopilot(object sender, RoutedEventArgs e)
+    {
+        if (Screen != Screen.Copilot) _ = SwitchTo(Screen.Copilot);
     }
 
     private void OnNavAddTask(object sender, RoutedEventArgs e) => AddTaskRequested?.Invoke();

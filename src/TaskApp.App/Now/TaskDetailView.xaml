@@ -172,6 +172,10 @@
                         <Button Style="{StaticResource Button.Secondary}" Content="Still waiting" Margin="0,0,6,6" ToolTip="Ask again in two working days" Click="OnRowActionClick"
                                 Command="{Binding StillWaitingCommand}" Visibility="{Binding IsOpenAsk, Converter={StaticResource Show}}"
                                 AutomationProperties.Name="{Binding Row.StillWaitingName}" AutomationProperties.AutomationId="Detail.StillWaiting"/>
+                        <Button x:Name="StartButton" Style="{StaticResource Button.Secondary}" Content="Start 10 min" Margin="0,0,6,6"
+                                ui:ButtonIcon.Data="{StaticResource Icon.Play}" ToolTip="Start a 10-minute focus on this task"
+                                Command="{Binding StartCommand}" Visibility="{Binding CanStart, Converter={StaticResource Show}}"
+                                AutomationProperties.Name="Start 10 min" AutomationProperties.AutomationId="Detail.Start"/>
                         <Button Style="{StaticResource Button.Secondary}" Content="Done" Margin="0,0,6,6" PreviewMouseLeftButtonDown="OnDoneMouseDown"
                                 Command="{Binding DoneCommand}" Visibility="{Binding CanDone, Converter={StaticResource Show}}"
                                 ToolTip="Mark this task done" AutomationProperties.Name="{Binding DoneName}"

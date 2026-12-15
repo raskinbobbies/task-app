@@ -40,10 +40,10 @@ public class WideTriageTests
         Assert.Equal(WideLayout.Sidebar + (workspace - column) / 2.0, t.At(side).X, 1.5); // centred in the workspace, within a pixel of its edge
         Assert.Equal(column, t.At(mail).X + mail.ActualWidth - 12 - t.At(side).X, 1.5);
         Assert.Equal(40 - 12, t.At(mail).X - t.At(side).X - side.ActualWidth, 1.5);
-        var back = t.Find<Button>("Triage.Back");
-        Assert.InRange(t.At(back).X, WideLayout.Sidebar, WideLayout.Sidebar + 24); // at the workspace's top left
+        Assert.DoesNotContain(t.Visible<Button>(), b => AutomationProperties.GetAutomationId(b) == "Triage.Back");
         var eight = Math.Round(t.Window.ActualHeight * 0.08);
-        Assert.Equal(t.At(back).Y + back.ActualHeight + 4 + eight, t.At(side).Y, 1.5);
+        var columnTop = t.At((FrameworkElement)t.Window.FindName("Column")).Y;
+        Assert.Equal(columnTop + eight, t.At(side).Y, 1.5);
         var done = t.Find<Button>("Triage.Done");
         Assert.InRange(t.At(t.Find<Button>("Triage.Undo")).Y - (t.At(done).Y + done.ActualHeight), 12, 50); // under the card
         var link = t.Find<Button>("Triage.OpenInOutlook");
@@ -216,7 +216,7 @@ public class WideTriageTests
 
         await t.Resize(1000);
         Assert.Equal(["Triage.Snooze", "Triage.NotForMe", "Triage.Done", "Triage.Undo", "Triage.PreviewText", "Triage.OpenInOutlook",
-            "Triage.Back", "Nav.Now", "Triage.Keep"], t.Tabs());
+            "Nav.Now", "Triage.Keep"], t.Tabs());
 
         await t.Resize(440);
         Assert.Equal(narrow, t.Tabs());

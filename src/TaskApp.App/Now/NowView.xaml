@@ -365,11 +365,7 @@
             <StackPanel x:Name="UpNextSection" Visibility="Collapsed" KeyboardNavigation.TabIndex="1"
                         KeyboardNavigation.TabNavigation="Local">
                 <Border Height="1" Background="{DynamicResource Brush.Line}" Margin="0,28,0,16" SnapsToDevicePixels="True"/>
-                <DockPanel Margin="0,0,0,8">
-                    <Button DockPanel.Dock="Right" AutomationProperties.AutomationId="Now.UpNext.AllTasks" Style="{StaticResource Button.Link}"
-                            Content="All tasks" ToolTip="All tasks (L)" Click="OnAllTasksClick" Margin="0,-4,-6,-4"/>
-                    <TextBlock Style="{StaticResource Text.Section}" Text="Up next" VerticalAlignment="Center" Margin="2,0,0,0" AutomationProperties.HeadingLevel="Level2"/>
-                </DockPanel>
+                <TextBlock Style="{StaticResource Text.Section}" Text="Up next" Margin="2,0,0,8" AutomationProperties.HeadingLevel="Level2"/>
                 <TextBlock Style="{StaticResource Text.Muted}" Text="{x:Static now:NowViewModel.UpNextEmptyText}" AutomationProperties.AutomationId="Now.UpNext.Empty"
                            Visibility="{Binding UpNextIsEmpty, Converter={StaticResource Show}}"/>
                 <!-- One Tab stop; Up and Down move between the rows, Enter or a click opens one. Nothing stays selected. -->

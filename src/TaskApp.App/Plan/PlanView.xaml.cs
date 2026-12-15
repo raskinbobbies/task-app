@@ -69,7 +69,7 @@ public partial class PlanView : UserControl
 
     public void FocusMainAction() => Shell.DeferredFocus.InActiveWindow(this, MainAction);
 
-    public IInputElement MainAction => BackButton;
+    public IInputElement MainAction => BackButton.Visibility == Visibility.Visible ? BackButton : PlanHeading;
 
     /// <summary>A prep box that closed with focus in it (Esc) gives it to its row's icon, which opens it again.</summary>
     private void OnPrepVisibleChanged(object sender, DependencyPropertyChangedEventArgs e)

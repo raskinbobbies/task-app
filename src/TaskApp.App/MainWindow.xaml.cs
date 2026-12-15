@@ -194,12 +194,20 @@ public partial class MainWindow : Window
         NowView.VerticalAlignment = VerticalAlignment.Stretch;
         NowView.Margin = wideNow ? new Thickness(-pad.Left, -pad.Top, -pad.Right, -pad.Bottom) : default;
 
-        // Triage and From Copilot start 8 % down; End of day and From Copilot end with their content. Back stays where it is.
+        // Top-level sidebar screens hide their redundant ← Back button in wide mode (Esc still returns to Now).
+        // TaskDetailView keeps its own BackButton visibility (always shown when opened from Now, or when CanGoBack).
+        var backVisibility = wide ? Visibility.Collapsed : Visibility.Visible;
+        AllTasksView.BackButton.Visibility = backVisibility;
+        TriageView.BackButton.Visibility = backVisibility;
+        EndOfDayView.BackButton.Visibility = backVisibility;
+        PlanView.BackButton.Visibility = backVisibility;
+        WeekView.BackButton.Visibility = backVisibility;
+        CopilotView.BackButton.Visibility = backVisibility;
+
+        // Triage and From Copilot start 8 % down; End of day and From Copilot end with their content.
         var top = Math.Round(ActualHeight * 0.08);
         CopilotView.VerticalAlignment = EndOfDayView.VerticalAlignment = wide ? VerticalAlignment.Top : VerticalAlignment.Stretch;
-        foreach (var back in new[] { TriageView.BackButton, CopilotView.BackButton })
-            if (wide) back.Margin = new Thickness(-8, 0, 0, 4 + top);
-            else back.ClearValue(MarginProperty);
+        TriageView.Margin = CopilotView.Margin = wide ? new Thickness(0, top, 0, 0) : default;
 
         // Back stays at the workspace's top left while the column under it is centred.
         var left = wide ? Math.Max(0, Math.Floor((workspace - Column.Margin.Left - Column.Margin.Right - column) / 2)) : 0;
@@ -306,6 +314,7 @@ public partial class MainWindow : Window
         _detail = detail;
         DetailView.DataContext = detail;
         detail.Closed += () => _ = CloseDetail();
+        detail.StartRequested += id => _ = StartTask(id);
         detail.PropertyChanged += (_, e) =>
         {
             if (e.PropertyName == string.Empty && _goingFrom is not null)
@@ -329,6 +338,15 @@ public partial class MainWindow : Window
             await ShowBeside(id);
         }
         else await SwitchTo(Screen.Detail, preloaded: true);
+    }
+
+    private async Task StartTask(Guid id)
+    {
+        try
+        {
+            if (await _now.StartTaskAsync(id)) await SwitchTo(Screen.Now);
+        }
+        catch (Exception ex) { UiLog.Error("start task", ex); }
     }
 
     private async Task BackToList(Task done)

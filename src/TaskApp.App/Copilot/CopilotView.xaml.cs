@@ -61,7 +61,9 @@ public partial class CopilotView : UserControl
     public void FocusMainAction() => Shell.DeferredFocus.InActiveWindow(this, MainAction);
 
     public IInputElement MainAction =>
-        Vm is { ShowImport: true } ? CopyButton : Vm is { ShowCard: true } ? KeepButton : BackButton;
+        Vm is { ShowImport: true } ? CopyButton
+        : Vm is { ShowCard: true } ? KeepButton
+        : BackButton.Visibility == Visibility.Visible ? BackButton : CopilotHeading;
 
     private void OnKey(object sender, KeyEventArgs e)
     {

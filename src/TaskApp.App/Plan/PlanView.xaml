@@ -65,7 +65,8 @@
                 ToolTip="Back (Esc or Enter)" Command="{Binding CloseCommand}" IsDefault="True"/>
         <!-- The same height as the Now header (which holds a 28 px button), so the label doesn't jump between screens. -->
         <Border DockPanel.Dock="Top" MinHeight="28" Margin="0,0,0,12">
-            <TextBlock Style="{StaticResource Text.Label}" Text="Plan my day" VerticalAlignment="Center"/>
+            <TextBlock x:Name="PlanHeading" Style="{StaticResource Text.Label}" Text="Plan my day" VerticalAlignment="Center"
+                       Focusable="True" KeyboardNavigation.IsTabStop="False" FocusVisualStyle="{x:Null}"/>
         </Border>
 
         <ScrollViewer x:Name="Scroll" VerticalScrollBarVisibility="Auto" Focusable="False"

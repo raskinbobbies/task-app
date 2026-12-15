@@ -458,15 +458,18 @@ public partial class NowView : UserControl
             item.Click += (_, _) => run?.Invoke();
             menu.Items.Add(item);
         }
-        Add("AddTask", "Add a task", AddTaskRequested, _captureHotkey);
-        Add("Plan", "Plan my day", PlanRequested);
-        Add("Copilot", (DataContext as NowViewModel)?.CopilotMenuText ?? "From Copilot…", CopilotRequested);
-        Add("Week", "This week", WeekRequested);
-        Add("EndOfDay", "End of day", EndOfDayRequested);
-        // All tasks is more than "Waiting on" (every open task, history search, the contact filter) and "Then" reaches it only
-        // with an owed task behind the card, so with waiting tasks alone (none due, or one on the card) the menu is the way in.
-        Add("AllTasks", "All tasks", AllTasksRequested);
-        menu.Items.Add(new Separator());
+        if (!_wide)
+        {
+            Add("AddTask", "Add a task", AddTaskRequested, _captureHotkey);
+            Add("Plan", "Plan my day", PlanRequested);
+            Add("Copilot", (DataContext as NowViewModel)?.CopilotMenuText ?? "From Copilot…", CopilotRequested);
+            Add("Week", "This week", WeekRequested);
+            Add("EndOfDay", "End of day", EndOfDayRequested);
+            // All tasks is more than "Waiting on" (every open task, history search, the contact filter) and "Then" reaches it only
+            // with an owed task behind the card, so with waiting tasks alone (none due, or one on the card) the menu is the way in.
+            Add("AllTasks", "All tasks", AllTasksRequested);
+            menu.Items.Add(new Separator());
+        }
         // Pause reading mail is always here, not only while Task is reading: pausing before the next burst is the use.
         if ((StatusLines.DataContext as StatusViewModel)?.Reading is { } reading)
         {
@@ -480,10 +483,11 @@ public partial class NowView : UserControl
                 foreach (var choice in reading.PauseChoices)
                     Add(choice.AutomationId.Replace("Status.", ""), choice.Text, () => choice.Command.Execute(null));
             }
-            menu.Items.Add(new Separator());
+            if (!_wide) menu.Items.Add(new Separator());
         }
-        Add("Settings", "Settings", SettingsRequested);
-        if (fromKeyboard) menu.Opened += (_, _) => (menu.Items[0] as MenuItem)?.Focus();
+        if (!_wide) Add("Settings", "Settings", SettingsRequested);
+        if (menu.Items.Count == 0) return;
+        if (fromKeyboard) menu.Opened += (_, _) => menu.Items.OfType<MenuItem>().FirstOrDefault()?.Focus();
         Shell.HeldKeys.IgnoreRepeats(menu); // the Enter that opened it, still held, must not choose the first item
         _menu = menu;
         menu.IsOpen = true;

@@ -114,7 +114,7 @@ public partial class WeekView : UserControl
 
     public void FocusMainAction() => Shell.DeferredFocus.InActiveWindow(this, MainAction);
 
-    public IInputElement MainAction => BackButton;
+    public IInputElement MainAction => BackButton.Visibility == Visibility.Visible ? BackButton : Scroll;
 
     /// <summary>Earlier or Later hides at the first or last week: if it had focus, the week's text takes it, so Left, Right and
     /// Esc still work and Up and Down scroll. Back stays the default button, so a new Enter leaves the page from here too;
