@@ -24,7 +24,7 @@ Task was built for an ADHD workstyle, and works well for anyone whose day is dri
 ## A day with Task
 
 ### 1. Morning triage
-New asks from email and Teams show up one at a time. You see the suggested task on the left and the original message on the right, so you can decide in seconds: **Keep**, **Snooze**, **Not for me**, or **Already done**.
+New asks from your Outlook email (including Teams missed-activity emails if enabled in Outlook) show up one at a time; live Teams chats and meetings can be brought in through **From Copilot** rather than reading Teams directly. You see the suggested task on the left and the original message on the right, so you can decide in seconds: **Keep**, **Snooze**, **Not for me**, or **Already done**.
 
 <p>
   <img src="docs/screenshots/wide-triage-dark.png" alt="Morning triage: task card on the left, original email preview on the right" width="680">
@@ -84,9 +84,9 @@ Task is designed so you can use it with real work email without sending anything
 - **Classic Outlook for Windows** (the desktop Outlook app — "New Outlook" does not expose the local Outlook interface Task reads).
 - **Appearance** in **Settings** (**Match Windows**, **Light**, or **Dark**), narrow or wide window, and a quiet **system tray** icon (with optional start at sign-in).
 
-## Availability
+## Install
 
-Task is a personal open-source project and does not have pre-built signed releases yet. Today, installing it means building the installer from this repository on your PC (no admin rights required; because the setup file is unsigned, Windows SmartScreen will ask you to choose **More info → Run anyway**).
+Download `TaskSetup` (`.exe` or `.zip`) from the [Releases](https://github.com/raskinbobbies/task-app/releases) page — per-user install, no admin rights required (because the setup file is unsigned, Windows SmartScreen will ask you to choose **More info → Run anyway**), or build it from source below.
 
 ---
 

@@ -1,0 +1,134 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag (e.g. v0.1.0-preview.1)'
+        required: true
+        type: string
+      prerelease:
+        description: 'Mark as pre-release'
+        required: false
+        default: true
+        type: boolean
+
+permissions:
+  contents: write
+
+env:
+  DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+  DOTNET_NOLOGO: "1"
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - name: Validate release tag
+        shell: pwsh
+        env:
+          TAG: ${{ github.event.inputs.tag || github.ref_name }}
+        run: |
+          if ($env:TAG -cnotmatch '^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$') {
+            throw "Invalid release tag '$($env:TAG)'. Expected format like v0.1.0 or v0.1.0-preview.1."
+          }
+
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+
+      - name: Ensure Inno Setup is installed
+        shell: pwsh
+        run: |
+          $candidates = @(
+            (Join-Path $env:ProgramFiles 'Inno Setup 7\ISCC.exe'),
+            (Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 7\ISCC.exe'),
+            (Join-Path $env:ProgramFiles 'Inno Setup 6\ISCC.exe'),
+            (Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe')
+          )
+          $iscc = $candidates | Where-Object { $_ -and (Test-Path $_) } | Select-Object -First 1
+          if (-not $iscc) {
+            choco install innosetup -y
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            $iscc = $candidates | Where-Object { $_ -and (Test-Path $_) } | Select-Object -First 1
+            if (-not $iscc) { throw 'ISCC.exe still not found after installing Inno Setup.' }
+          }
+          Write-Host "Using ISCC: $iscc"
+
+      - name: Build Windows installer
+        shell: pwsh
+        run: |
+          powershell -ExecutionPolicy Bypass -File tools\installer.ps1
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Package release assets
+        shell: pwsh
+        run: |
+          $installers = @(Get-ChildItem -Path 'artifacts\installer\TaskSetup-*.exe' -File)
+          if ($installers.Count -ne 1) {
+            throw "Expected exactly one installer in artifacts\installer, found $($installers.Count)."
+          }
+          $exe = $installers[0]
+          $assetsDir = Join-Path (Get-Location) 'release-assets'
+          New-Item -ItemType Directory -Force -Path $assetsDir | Out-Null
+
+          $exeDest = Join-Path $assetsDir $exe.Name
+          Copy-Item -Path $exe.FullName -Destination $exeDest -Force
+
+          $zipName = [System.IO.Path]::ChangeExtension($exe.Name, '.zip')
+          $zipDest = Join-Path $assetsDir $zipName
+          Compress-Archive -Path $exeDest -DestinationPath $zipDest -Force
+
+          $lines = foreach ($file in @($exeDest, $zipDest)) {
+            $item = Get-Item -Path $file
+            $hash = (Get-FileHash -Path $item.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+            "$hash  $($item.Name)"
+          }
+          $sumsPath = Join-Path $assetsDir 'SHA256SUMS.txt'
+          [System.IO.File]::WriteAllText(
+            $sumsPath,
+            ($lines -join "`n") + "`n",
+            (New-Object System.Text.UTF8Encoding($false))
+          )
+
+          Get-ChildItem -Path $assetsDir -File | Format-Table Name, Length -AutoSize
+          Get-Content -Path $sumsPath
+
+      - name: Publish GitHub Release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.event.inputs.tag || github.ref_name }}
+          EVENT_NAME: ${{ github.event_name }}
+          PRERELEASE_INPUT: ${{ github.event.inputs.prerelease }}
+          TARGET_SHA: ${{ github.sha }}
+        run: |
+          $tag = $env:TAG
+          if ($tag -cnotmatch '^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$') {
+            throw "Invalid release tag '$tag'. Expected format like v0.1.0 or v0.1.0-preview.1."
+          }
+
+          $isPrerelease = ($env:PRERELEASE_INPUT -eq 'true') -or ($tag -like '*-*')
+          $assets = @(Get-ChildItem -Path 'release-assets' -File | Sort-Object Name | ForEach-Object { $_.FullName })
+          if ($assets.Count -eq 0) {
+            throw 'No release assets found in release-assets.'
+          }
+
+          $ghArgs = @('release', 'create', $tag) + $assets + @(
+            '--title', "Task $tag",
+            '--generate-notes'
+          )
+          if ($env:EVENT_NAME -eq 'workflow_dispatch') {
+            $ghArgs += @('--target', $env:TARGET_SHA)
+          }
+          if ($isPrerelease) {
+            $ghArgs += '--prerelease'
+          }
+
+          & gh @ghArgs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
