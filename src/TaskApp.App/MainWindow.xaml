@@ -1,0 +1,35 @@
+<Window x:Class="TaskApp.App.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:ui="clr-namespace:TaskApp.App.Controls"
+        xmlns:now="clr-namespace:TaskApp.App.Now"
+        xmlns:rituals="clr-namespace:TaskApp.App.Rituals"
+        xmlns:plan="clr-namespace:TaskApp.App.Plan"
+        xmlns:week="clr-namespace:TaskApp.App.Week"
+        xmlns:copilot="clr-namespace:TaskApp.App.Copilot"
+        AutomationProperties.AutomationId="MainWindow"
+        Title="Task" Width="440" Height="600" MinWidth="440" MinHeight="420"
+        Style="{StaticResource Window.Panel}" ui:WindowFrame.CanMaximise="True" WindowStartupLocation="CenterScreen" Closing="OnClosing">
+    <WindowChrome.WindowChrome>
+        <!-- As Window.Panel's, but every edge resizes. The top edge is the first 6 px of the 40 px title bar. -->
+        <WindowChrome CaptionHeight="34" ResizeBorderThickness="6" GlassFrameThickness="0" CornerRadius="0" UseAeroCaptionButtons="False"/>
+    </WindowChrome.WindowChrome>
+    <!-- One column, centred: the 440 px window's 392, wider for some screens past the breakpoint (Arrange). -->
+    <Grid x:Name="Root">
+    <!-- Wide All tasks: the raised sheet the task stands on. -->
+    <Border x:Name="Sheet" Visibility="Collapsed" Background="{DynamicResource Brush.Card}" BorderBrush="{DynamicResource Brush.Line}"
+            BorderThickness="1,1,0,0" CornerRadius="12,0,0,0"/>
+    <Grid x:Name="Column" Margin="{StaticResource Pad.Window}" MaxWidth="392">
+        <now:NowView x:Name="NowView"/>
+        <!-- Never seen: measures the Back row the other screens have, so Now starts as low as they do (Arrange). -->
+        <Button x:Name="BackRoom" Style="{StaticResource Button.Back}" Visibility="Hidden" VerticalAlignment="Top" IsTabStop="False"/>
+        <now:AllTasksView x:Name="AllTasksView" Visibility="Collapsed"/>
+        <now:TaskDetailView x:Name="DetailView" Visibility="Collapsed"/>
+        <rituals:TriageView x:Name="TriageView" Visibility="Collapsed"/>
+        <rituals:EndOfDayView x:Name="EndOfDayView" Visibility="Collapsed"/>
+        <plan:PlanView x:Name="PlanView" Visibility="Collapsed"/>
+        <week:WeekView x:Name="WeekView" Visibility="Collapsed"/>
+        <copilot:CopilotView x:Name="CopilotView" Visibility="Collapsed"/>
+    </Grid>
+    </Grid>
+</Window>

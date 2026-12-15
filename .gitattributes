@@ -1,0 +1,7 @@
+# Source is LF everywhere: prompts and grammars are C# raw strings, so a CRLF checkout would change what the model sees.
+* text=auto eol=lf
+*.png binary
+*.ico binary
+*.ttf binary
+*.gguf binary
+*.wav binary

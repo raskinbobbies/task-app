@@ -1,0 +1,43 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+env:
+  DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+  DOTNET_NOLOGO: "1"
+
+jobs:
+  # Everything except the WPF app: the same commands as the local check in CLAUDE.md.
+  core:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - run: dotnet build TaskApp.Mac.slnf
+      - run: dotnet test TaskApp.Mac.slnf --no-build
+
+  # The whole solution, WPF app included. No model is downloaded: the UI tier (it drives a published Task.exe on a
+  # real desktop) and the slow tier (real model files) are left out, as in `tools/test-windows.ps1 -Quick`.
+  # Four FocusAfterActionsTests that open real menus are left out too: they fail on a desktop that is never shown, and
+  # nothing here proves a hosted runner's desktop is better.
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - run: dotnet build TaskApp.sln
+      - name: Test
+        shell: bash
+        run: >-
+          dotnet test TaskApp.sln --no-build
+          --filter "Tier!=UI&Tier!=Slow&FullyQualifiedName!~Enter_picks_the_focused_day_and_a_held_Enter_does_not&FullyQualifiedName!~A_held_Enter_chooses_nothing_in_a_menu&FullyQualifiedName!~A_background_refresh_that_swaps_the_card_closes_More_and_its_day_picker&FullyQualifiedName!~Coming_back_to_another_task_closes_More_and_leaves_the_header_menu"

@@ -1,0 +1,90 @@
+<Window x:Class="TaskApp.App.Meetings.MeetingPromptWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:ui="clr-namespace:TaskApp.App.Controls"
+        xmlns:m="clr-namespace:TaskApp.Ui.Meetings;assembly=TaskApp.Ui"
+        Style="{StaticResource Window.Popup}" Title="Meeting actions" AutomationProperties.AutomationId="MeetingPromptWindow" Width="552" SizeToContent="Height"
+        ShowInTaskbar="False" Topmost="True" ShowActivated="False" WindowStartupLocation="Manual"
+        PreviewKeyDown="OnPreviewKeyDown" PreviewKeyUp="OnPreviewKeyUp" Deactivated="OnDeactivated" Closing="OnClosing">
+    <Window.Resources>
+        <BooleanToVisibilityConverter x:Key="Show"/>
+        <!-- Recording: solid accent, so it reads as "on" at a glance (U6/U11: a trigger, not code-behind). -->
+        <!-- The default name is a setter, not a local value, so the triggers below can change it. -->
+        <Style x:Key="MicButton" TargetType="Button" BasedOn="{StaticResource Button.Icon}">
+            <Setter Property="AutomationProperties.Name" Value="Hold to talk"/>
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding Mic}" Value="{x:Static m:MicState.Recording}">
+                    <Setter Property="Background" Value="{DynamicResource Brush.Accent}"/>
+                    <Setter Property="Foreground" Value="{DynamicResource Brush.AccentInk}"/>
+                    <Setter Property="AutomationProperties.Name" Value="Recording. Let go to stop"/>
+                </DataTrigger>
+                <DataTrigger Binding="{Binding Mic}" Value="{x:Static m:MicState.NeedsModel}">
+                    <Setter Property="AutomationProperties.Name" Value="Download the speech model"/>
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+    </Window.Resources>
+    <!-- Non-modal and not activated: it never takes focus from the next meeting. The tray menu ("Meeting actions…")
+         and the quick-capture shortcut activate it. Margin leaves room for the shadow. -->
+    <Grid Margin="16,8,16,24">
+        <Border Style="{StaticResource Popup.Shadow}"/>
+        <Border Style="{StaticResource Popup.Surface}">
+            <StackPanel>
+                <!-- Two lines, then trimmed (Subtitle is 17/24), so the subject's end and the "?" usually show. -->
+                <TextBlock Text="{Binding Heading}" Style="{StaticResource Text.Subtitle}" TextWrapping="Wrap" AutomationProperties.AutomationId="MeetingPrompt.Heading"
+                           TextTrimming="CharacterEllipsis" ui:TextLines.Max="2" LineStackingStrategy="BlockLineHeight"
+                           ToolTip="{Binding Heading}"/>
+                <Grid Margin="0,12,0,8">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <!-- Same as quick capture: the box is the card, with a placeholder instead of a border. -->
+                    <TextBox x:Name="ActionsText" Text="{Binding Text, UpdateSourceTrigger=PropertyChanged}" MinHeight="44"
+                             MaxHeight="160" Style="{StaticResource TextBox.Capture}" LostKeyboardFocus="OnTalkFocusLost"
+                             AutomationProperties.Name="Actions from the meeting" AutomationProperties.AutomationId="MeetingPrompt.Text"
+                             AutomationProperties.HelpText="Type the task. Enter adds, Esc dismisses." ui:Placeholder.Text="Type the task…"/>
+                    <Button x:Name="MicButton" AutomationProperties.AutomationId="MeetingPrompt.Mic" Grid.Column="1" Style="{StaticResource MicButton}" VerticalAlignment="Top"
+                            Margin="8,0,0,0" ui:ButtonIcon.Data="{StaticResource Icon.Mic}" ui:ButtonIcon.Size="16"
+                            ToolTip="{Binding MicHint}"
+                            IsEnabled="{Binding CanUseMic}" Visibility="{Binding ShowMic, Converter={StaticResource Show}}"
+                            PreviewMouseLeftButtonDown="OnMicDown" PreviewMouseLeftButtonUp="OnMicUp"
+                            LostMouseCapture="OnMicLostCapture" LostKeyboardFocus="OnTalkFocusLost"
+                            KeyDown="OnMicKeyDown" KeyUp="OnMicKeyUp"/>
+                </Grid>
+                <!-- LiveRegionChanged is raised from code on state changes only, not on every download percent. -->
+                <TextBlock x:Name="MicHintText" AutomationProperties.AutomationId="MeetingPrompt.MicHint" Text="{Binding MicHint}" Style="{StaticResource Text.Hint}" TextWrapping="Wrap"
+                           AutomationProperties.LiveSetting="Polite"/>
+                <Grid Margin="0,6,0,0" Visibility="{Binding IsDownloading, Converter={StaticResource Show}}">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <ProgressBar Style="{StaticResource Progress}" Minimum="0" Maximum="1" VerticalAlignment="Center"
+                                 Value="{Binding DownloadProgress, Mode=OneWay}" AutomationProperties.Name="Speech model download"/>
+                    <Button Grid.Column="1" Style="{StaticResource Button.Ghost.Small}" Content="Cancel" Margin="8,0,0,0"
+                            Click="OnCancelDownload" AutomationProperties.Name="Cancel the speech model download"/>
+                </Grid>
+                <!-- "Try again" follows the error, under it when the two don't fit side by side. -->
+                <WrapPanel Margin="0,4,0,0"
+                           Visibility="{Binding HasError, Converter={StaticResource Show}}">
+                    <TextBlock x:Name="ErrorText" AutomationProperties.AutomationId="MeetingPrompt.Error" Text="{Binding Error}" Style="{StaticResource Text.Error}" MaxWidth="400"
+                               VerticalAlignment="Center" AutomationProperties.LiveSetting="Assertive"/>
+                    <Button Style="{StaticResource Button.Ghost.Small}" Content="Try again" Margin="8,0,0,0" VerticalAlignment="Center"
+                            Click="OnRetryDownload" AutomationProperties.Name="Try the speech model download again"
+                            Visibility="{Binding CanRetryDownload, Converter={StaticResource Show}}"/>
+                </WrapPanel>
+                <!-- The same row as the quick-capture and screen-capture boxes: primary, dismiss, then the keys as
+                     keycaps, which wrap in the width the buttons leave. -->
+                <DockPanel Margin="0,12,0,0" LastChildFill="False">
+                    <StackPanel Orientation="Horizontal" DockPanel.Dock="Left">
+                        <Button Style="{StaticResource Button.Primary}" Content="Add task" AutomationProperties.AutomationId="MeetingPrompt.Add" Click="OnAdd" Margin="0,0,6,0"
+                                IsEnabled="{Binding CanAdd}"/>
+                        <Button Style="{StaticResource Button.Ghost}" Content="Nothing" AutomationProperties.AutomationId="MeetingPrompt.Nothing" Click="OnNothing"/>
+                    </StackPanel>
+                    <Border x:Name="HintsHost" DockPanel.Dock="Right" VerticalAlignment="Center"/>
+                </DockPanel>
+            </StackPanel>
+        </Border>
+    </Grid>
+</Window>

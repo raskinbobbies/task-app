@@ -1,0 +1,138 @@
+using System.Windows;
+using System.Windows.Automation;
+using System.Windows.Automation.Peers;
+using System.Windows.Controls;
+using TaskApp.App.Shell;
+using TaskApp.Ui;
+using Stage = TaskApp.App.Tests.FocusAfterActionsTests.Stage;
+
+namespace TaskApp.App.Tests;
+
+/// <summary>One name per action (audit F22, F23, F25, F26), on the real main window off screen, narrow and wide. The
+/// timeline's wording (F24) is in <c>TaskDetailViewModelTests</c>.</summary>
+public class NamesTests
+{
+    private const double Narrow = 440, Wide = 1280;
+
+    [SkippableTheory]
+    [InlineData(Narrow)]
+    [InlineData(Wide)]
+    public void Each_button_has_its_one_name(double width) => FocusAfterActionsTests.Run(async t =>
+    {
+        await At(t, width);
+
+        Assert.Equal(["Menu"], Buttons(t, "Header.Menu").Select(AutomationProperties.GetName));
+        // The card's and the ended timer's More: one id, two buttons.
+        Assert.Equal(["More actions", "More actions"], Buttons(t, "Now.More").Concat(Buttons(t, "Now.EndedMore"))
+            .Select(AutomationProperties.GetName));
+        Assert.Equal("Stop for now", One(t, "Copilot.Card.DoneForNow").Content);
+
+        foreach (var (id, tip) in new[]
+        {
+            ("Triage.Undo", "Undo (U)"), ("Triage.OpenInOutlook", "Open in Outlook (O)"), ("Triage.Keep", "Keep (K or Enter)"),
+            ("Triage.Snooze", "Snooze till tomorrow (S)"), ("Triage.NotForMe", "Not for me (N)"), ("Triage.Done", "Already done (D)"),
+            ("Triage.KeepGoing", "Keep going (G)"), ("EndOfDay.Carry", "Carry over (C or Enter)"), ("EndOfDay.Undo", "Undo (U)"),
+        })
+            Assert.Equal(tip, One(t, id).ToolTip);
+    });
+
+    [SkippableTheory]
+    [InlineData(Narrow)]
+    [InlineData(Wide)]
+    public void Add_update_and_Draft_a_reply_are_their_own_group_in_More(double width) => FocusAfterActionsTests.Run(async t =>
+    {
+        t.Add("Send the deck");
+        await At(t, width);
+        await t.Open(Screen.Now);
+        await t.Until(() => t.Now.CanDraftReply);
+        await t.Press("Now.More");
+
+        var rows = t.Menu(t.Window.NowView).Items.Cast<object>()
+            .Select(i => i is MenuItem item ? (string)item.Header : (string?)((Separator)i).Tag ?? "---").ToList();
+        Assert.Equal(["---", "Add update…", "Draft a reply…", "---", "Not for me"], rows.TakeLast(5));
+        Assert.Equal("Set status", rows[rows.FindLastIndex(rows.Count - 6, r => r == "---") + 1]);
+    });
+
+    [SkippableTheory]
+    [InlineData(Narrow)]
+    [InlineData(Wide)]
+    public void Both_menus_say_Add_a_task_with_the_capture_shortcut(double width) => FocusAfterActionsTests.Run(async t =>
+    {
+        await At(t, width);
+        await t.Open(Screen.Now);
+        await t.Press("Header.Menu");
+        var header = (MenuItem)t.Menu(t.Window.NowView).Items[0];
+        Assert.Equal(("Add a task", "Ctrl+Alt+Space"), ((string)header.Header, header.InputGestureText));
+
+        var tray = TrayIcon.FixedItems((id, text, _) =>
+        {
+            var item = new MenuItem { Header = text };
+            AutomationProperties.SetAutomationId(item, id);
+            return item;
+        }, Nothing, Nothing, Nothing, Nothing, Nothing, Nothing);
+        Assert.Equal("Add a task", tray.OfType<MenuItem>().Single(i => AutomationProperties.GetAutomationId(i) == "QuickCapture").Header);
+    });
+
+    /// <summary>Copilot's "this task is done" offer stands on the page with its Done: two buttons, two names.</summary>
+    [SkippableTheory]
+    [InlineData(Narrow)]
+    [InlineData(Wide)]
+    public void Copilots_done_offer_has_its_own_name(double width) => FocusAfterActionsTests.Run(async t =>
+    {
+        var task = t.Add("Send the deck");
+        await At(t, width);
+        await t.Window.ShowDetail(task.Id);
+        await t.Settle();
+        await t.Press("Detail.Ask");
+        t.Host.Clipboard = "STATUS | done";
+        await t.Press("Detail.Ask.Paste");
+        await t.Until(() => t.Shown<Button>().Any(b => AutomationProperties.GetAutomationId(b) == "Detail.Ask.MarkDone"));
+
+        Assert.Equal(("Mark this task done", "Yes, it's done"),
+            (Spoken(t.Find<Button>("Detail.Done")), Spoken(t.Find<Button>("Detail.Ask.MarkDone"))));
+    });
+
+    private static string Spoken(Button button) => UIElementAutomationPeer.CreatePeerForElement(button).GetName();
+
+    /// <summary>A day picker asked for in a window the owner has left takes no focus.</summary>
+    [SkippableFact]
+    public void The_day_picker_takes_no_focus_in_an_inactive_window() => FocusAfterActionsTests.Run(async t =>
+    {
+        t.Add("Send the deck");
+        await t.Open(Screen.Now);
+        await t.Press("Now.More");
+        var pick = t.Menu(t.Window.NowView).Items.OfType<MenuItem>().First(i => Equals(i.Header, "Pick a day…"));
+        await t.LeaveAndComeBack(async () =>
+        {
+            pick.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            await t.Until(() => t.Picker is { IsOpen: true, Child: Calendar { IsLoaded: true } });
+            Assert.False(t.Picker!.Child.IsKeyboardFocusWithin);
+            t.Picker.IsOpen = false;
+        });
+    });
+
+    private static void Nothing() { }
+
+    private static async Task At(Stage t, double width)
+    {
+        t.Window.Width = width;
+        t.Window.Height = 800;
+        await t.Settle();
+        Assert.Equal(width == Wide, t.Window.Layout.IsWide);
+    }
+
+    private static Button One(Stage t, string id) => Assert.Single(Buttons(t, id));
+
+    /// <summary>Every button with that id in the window, shown or not.</summary>
+    private static List<Button> Buttons(Stage t, string id) =>
+        [.. Tree(t.Window).OfType<Button>().Where(b => AutomationProperties.GetAutomationId(b) == id)];
+
+    private static IEnumerable<DependencyObject> Tree(DependencyObject root)
+    {
+        foreach (var child in LogicalTreeHelper.GetChildren(root).OfType<DependencyObject>())
+        {
+            yield return child;
+            foreach (var inner in Tree(child)) yield return inner;
+        }
+    }
+}

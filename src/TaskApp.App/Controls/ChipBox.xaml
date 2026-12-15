@@ -1,0 +1,97 @@
+<UserControl x:Class="TaskApp.App.Controls.ChipBox"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:ui="clr-namespace:TaskApp.App.Controls"
+             xmlns:vm="clr-namespace:TaskApp.Ui.Settings;assembly=TaskApp.Ui"
+             Focusable="False" IsTabStop="False">
+    <!-- A list typed into one field: DataContext is a ChipList. The chips and the text box share one edge, like an
+         address line in mail: the chips wrap along the top of the field and the box (no edge of its own) is its last
+         line. An entry that can't be used has an Error edge and says why in the line under the field; a comma, Enter
+         or leaving the box makes the typed text a chip. The box's id is the control's id + ".Input". -->
+    <Grid>
+        <!-- Said by screen readers when typing makes a chip or one goes ("Added x"); not seen. -->
+        <TextBlock x:Name="Said" Text="{Binding Announcement, NotifyOnTargetUpdated=True}" Binding.TargetUpdated="OnSaid"
+                   Width="1" Height="1" Opacity="0" IsHitTestVisible="False" AutomationProperties.LiveSetting="Polite"
+                   HorizontalAlignment="Left" VerticalAlignment="Top"/>
+        <!-- A click on the field's empty space goes to the box. -->
+        <Border x:Name="Field" CornerRadius="{StaticResource Radius.Control}" BorderThickness="1" Background="{DynamicResource Brush.Card}"
+                SnapsToDevicePixels="True" MouseLeftButtonDown="OnFieldClick">
+            <Border.Style>
+                <Style TargetType="Border">
+                    <Setter Property="BorderBrush" Value="{DynamicResource Brush.Stroke}"/>
+                    <Style.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter Property="BorderBrush" Value="{DynamicResource Brush.Faint}"/>
+                        </Trigger>
+                    </Style.Triggers>
+                </Style>
+            </Border.Style>
+            <StackPanel>
+                <ItemsControl x:Name="Chips" ItemsSource="{Binding Chips}" Focusable="False" IsTabStop="False" Margin="6,6,0,0">
+                    <ItemsControl.Style>
+                        <Style TargetType="ItemsControl">
+                            <Style.Triggers>
+                                <Trigger Property="HasItems" Value="False">
+                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                </Trigger>
+                            </Style.Triggers>
+                        </Style>
+                    </ItemsControl.Style>
+                    <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                            <WrapPanel/>
+                        </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate DataType="{x:Type vm:Chip}">
+                            <!-- Filled with the page colour, so a chip reads as an entry inside the field. -->
+                            <Border x:Name="Edge" Margin="0,0,6,6" CornerRadius="{StaticResource Radius.Small}" BorderThickness="1"
+                                    BorderBrush="{DynamicResource Brush.Line}" Background="{DynamicResource Brush.Bg}">
+                                <StackPanel Orientation="Horizontal">
+                                    <!-- Clicking the text puts it back in the box to change. -->
+                                    <Button x:Name="Text" Content="{Binding Text}" Command="{Binding EditCommand}"
+                                            ToolTip="Change" AutomationProperties.Name="{Binding Name}" AutomationProperties.HelpText="Press to change it">
+                                        <!-- Ink from a style, so the Error trigger below can still colour it. -->
+                                        <Button.Style>
+                                            <Style TargetType="Button" BasedOn="{StaticResource Button.Ghost.Small}">
+                                                <Setter Property="Foreground" Value="{DynamicResource Brush.Ink}"/>
+                                                <Setter Property="FontWeight" Value="Normal"/>
+                                            </Style>
+                                        </Button.Style>
+                                    </Button>
+                                    <Button Style="{StaticResource Button.Ghost.Small}" Padding="4,3" Command="{Binding RemoveCommand}"
+                                            ui:ButtonIcon.Data="{StaticResource Icon.Close}" ToolTip="Remove"
+                                            AutomationProperties.Name="{Binding Text, StringFormat=Remove {0}}"/>
+                                </StackPanel>
+                            </Border>
+                            <DataTemplate.Triggers>
+                                <DataTrigger Binding="{Binding IsValid}" Value="False">
+                                    <Setter TargetName="Edge" Property="BorderBrush" Value="{DynamicResource Brush.Error}"/>
+                                    <Setter TargetName="Text" Property="Foreground" Value="{DynamicResource Brush.Error}"/>
+                                </DataTrigger>
+                            </DataTemplate.Triggers>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+                <!-- No edge of its own (the field has it); 34 + the field's 2 px edge = the 36 px of a single-line box. -->
+                <TextBox x:Name="Input" Text="{Binding Draft, UpdateSourceTrigger=PropertyChanged}" BorderThickness="0" Background="Transparent"
+                         MinHeight="34" PreviewKeyDown="OnInputKey" LostKeyboardFocus="OnInputLostFocus"
+                         DataObject.Pasting="OnInputPaste"/>
+            </StackPanel>
+        </Border>
+        <!-- Focus on the box rings the whole field (the box's own ring goes with its edge). -->
+        <Border CornerRadius="{StaticResource Radius.Control}" BorderThickness="2" BorderBrush="{DynamicResource Brush.Focus}"
+                IsHitTestVisible="False" SnapsToDevicePixels="True">
+            <Border.Style>
+                <Style TargetType="Border">
+                    <Setter Property="Visibility" Value="Hidden"/>
+                    <Style.Triggers>
+                        <DataTrigger Binding="{Binding IsKeyboardFocused, ElementName=Input}" Value="True">
+                            <Setter Property="Visibility" Value="Visible"/>
+                        </DataTrigger>
+                    </Style.Triggers>
+                </Style>
+            </Border.Style>
+        </Border>
+    </Grid>
+</UserControl>

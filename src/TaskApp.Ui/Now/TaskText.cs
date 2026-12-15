@@ -1,0 +1,95 @@
+using System.Globalization;
+using System.Text.RegularExpressions;
+using TaskApp.Core;
+
+namespace TaskApp.Ui.Now;
+
+/// <summary>One choice in the status control (and the Now menu's "Set status"); <paramref name="IsCurrent"/> is ticked.</summary>
+public sealed record StatusChoice(TaskProgress Progress, string Label, bool IsCurrent)
+{
+    public string AutomationId => "Status." + Progress;
+}
+
+/// <summary>Words for a task's status and the ranker's explanation, shared by Now, All tasks and the detail page.</summary>
+public static partial class TaskText
+{
+    /// <summary>"No status", "In progress", "Waiting on someone".</summary>
+    public static string StatusLabel(TaskProgress progress) => progress switch
+    {
+        TaskProgress.InProgress => "In progress",
+        TaskProgress.Waiting => "Waiting on someone",
+        _ => "No status",
+    };
+
+    /// <summary>The three choices, with the task's current one ticked.</summary>
+    public static IReadOnlyList<StatusChoice> StatusChoices(TaskProgress current) =>
+        [.. Enum.GetValues<TaskProgress>().Select(p => new StatusChoice(p, StatusLabel(p), p == current))];
+
+    /// <summary>
+    /// The ranker's explanation as card text. Its "waiting 3 days" (days since the ask) read next to the status
+    /// "waiting on someone" as the same thing, so the age says "asked 3 days ago" and the status is capitalised
+    /// ("asked 3 days ago · Waiting on someone"). A status the ranker didn't name is added at the end.
+    /// </summary>
+    public static string Card(string explanation, TaskProgress progress, string? since = null)
+    {
+        var parts = explanation.Split(" · ", StringSplitOptions.RemoveEmptyEntries).Select(p =>
+            Age().Match(p) is { Success: true } m ? $"asked {m.Groups[1].Value} ago"
+            : p == "waiting on someone" ? StatusLabel(TaskProgress.Waiting)
+            : p).ToList();
+        // The ranker names Waiting itself; a task it didn't rank (snoozed, found by search) and In progress get it here.
+        var label = StatusLabel(progress);
+        if (progress != TaskProgress.None && !parts.Contains(label)) parts.Add(label);
+        // "Waiting on someone · since Tue": when the status was set, straight after it.
+        if (progress != TaskProgress.None && since is { Length: > 0 }) parts[parts.IndexOf(label)] = $"{label} · since {since}";
+        return string.Join(" · ", parts);
+    }
+
+    [GeneratedRegex(@"^waiting (\d+ days?)$")]
+    private static partial Regex Age();
+
+    /// <summary>"Fri 11 Dec", with the year when it isn't this one. Local time of the app clock.</summary>
+    public static string Day(DateTimeOffset at, TimeProvider clock)
+    {
+        var (local, now) = (TimeZoneInfo.ConvertTime(at, clock.LocalTimeZone), clock.GetLocalNow());
+        return local.ToString(local.Year == now.Year ? "ddd d MMM" : "ddd d MMM yyyy", CultureInfo.InvariantCulture);
+    }
+
+    /// <summary>"today", "yesterday", "Tue" within the last week, else "11 Dec": the day a status was set.</summary>
+    public static string Since(DateTimeOffset at, TimeProvider clock)
+    {
+        var local = TimeZoneInfo.ConvertTime(at, clock.LocalTimeZone);
+        var days = clock.GetLocalNow().Date.Subtract(local.Date).Days;
+        return days switch
+        {
+            0 => "today",
+            1 => "yesterday",
+            < 0 => local.ToString(local.Year == clock.GetLocalNow().Year ? "d MMM" : "d MMM yyyy", CultureInfo.InvariantCulture), // ahead of the clock
+            < 7 => local.ToString("ddd", CultureInfo.InvariantCulture),
+            _ => local.ToString(local.Year == clock.GetLocalNow().Year ? "d MMM" : "d MMM yyyy", CultureInfo.InvariantCulture),
+        };
+    }
+
+    /// <summary>
+    /// A time relative to the app clock (so <c>TASK_NOW</c> works): "Just now", "12 min ago", "Today 10:02",
+    /// "Yesterday 10:02", "Tue 10:02" within the last week, else "Fri 4 Dec 10:02".
+    /// </summary>
+    public static string When(DateTimeOffset at, TimeProvider clock)
+    {
+        var ago = clock.GetUtcNow() - at;
+        // Only a gap of about a minute either way is "just now"; further ahead (a clock set wrong, a mail dated
+        // tomorrow) it falls through to the date rather than claiming it happened a moment ago.
+        if (ago.Duration() < TimeSpan.FromMinutes(1)) return "Just now";
+        if (ago > TimeSpan.Zero && ago < TimeSpan.FromHours(1)) return $"{(int)ago.TotalMinutes} min ago";
+        var local = TimeZoneInfo.ConvertTime(at, clock.LocalTimeZone);
+        var days = clock.GetLocalNow().Date.Subtract(local.Date).Days;
+        var time = local.ToString("HH:mm", CultureInfo.InvariantCulture);
+        return days switch
+        {
+            < 0 => $"{Day(at, clock)} {time}",
+            0 => $"Today {time}",
+            1 => $"Yesterday {time}",
+            < 7 => $"{local.ToString("ddd", CultureInfo.InvariantCulture)} {time}",
+            _ => $"{Day(at, clock)} {time}",
+        };
+    }
+}

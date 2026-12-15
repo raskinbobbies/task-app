@@ -1,0 +1,179 @@
+using System.Globalization;
+using System.Text.RegularExpressions;
+using TaskApp.Core;
+
+namespace TaskApp.Ui.Now;
+
+/// <summary>One line of the detail page's timeline: a comment, a system line, or the "History starts" marker.</summary>
+/// <param name="When">Empty for a line with no known time (an undated backfilled follow-up, the marker).</param>
+/// <param name="MailId">The mail behind the line, for "Open in Outlook"; null when there is none or it can't be opened.</param>
+public sealed record TimelineLine(
+    long Seq, string Text, string When, bool IsComment = false, bool IsMarker = false, string? MailId = null)
+{
+    public bool HasWhen => When.Length > 0;
+    public bool HasMail => MailId is not null;
+
+    /// <summary>A system line with its time: "Follow-up from Sam · Tue 10:02" (also what a screen reader reads).</summary>
+    public string Display => HasWhen ? $"{Text} · {When}" : Text;
+
+    /// <summary>The "Open in Outlook" button's name: which line's mail it opens.</summary>
+    public string OpenName => $"Open the mail for “{Text}” in Outlook";
+
+    /// <summary>Only comments are deleted; system lines are history.</summary>
+    public bool CanDelete => IsComment;
+
+    /// <summary>The delete button's name: the comment on one line (a multi-line comment would read as several).</summary>
+    public string DeleteName
+    {
+        get
+        {
+            var one = Regex.Replace(Text, @"\s+", " ").Trim();
+            return $"Delete the comment “{(one.Length <= 40 ? one : one[..39].TrimEnd() + "…")}”";
+        }
+    }
+}
+
+/// <summary>Turns a task's events (newest first, as <c>TaskService.History</c> gives them) into timeline text.</summary>
+public static class TaskTimeline
+{
+    public const string UndonePrefix = "Undone: ";
+    public const string MarkerNoDate = "Earlier history was rebuilt from what Task kept";
+
+    public static IReadOnlyList<TimelineLine> Build(
+        TaskItem task, IReadOnlyList<TaskEvent> newestFirst, TimeProvider clock, bool canOpenMail)
+    {
+        var lines = new List<TimelineLine>(newestFirst.Count + 1);
+        var markerAt = newestFirst.ToList().FindIndex(e => e.Cause == TaskEventCause.Backfill);
+        // The oldest time the task went back to triage or was reopened by a flag: a keep newer than that isn't the adding.
+        var sentBack = newestFirst.ToList().FindLastIndex(e => e is { Kind: TaskEventKind.State, New: "new" } or { Kind: TaskEventKind.Reopened });
+        for (var i = 0; i < newestFirst.Count; i++)
+        {
+            if (i == markerAt) lines.Add(Marker(newestFirst, clock));
+            lines.Add(Line(task, newestFirst[i], clock, canOpenMail, wasSentBack: i < sentBack));
+        }
+        return lines;
+    }
+
+    /// <summary>"History starts Mon 8 Dec": the date of the oldest line written live, above the rebuilt ones.</summary>
+    private static TimelineLine Marker(IReadOnlyList<TaskEvent> events, TimeProvider clock)
+    {
+        var live = events.Where(e => e.Cause != TaskEventCause.Backfill).Select(e => (DateTimeOffset?)e.At).Min();
+        var text = live is { } at ? $"History starts {TaskText.Day(at, clock)}" : MarkerNoDate;
+        return new TimelineLine(0, text, string.Empty, IsMarker: true);
+    }
+
+    private static TimelineLine Line(TaskItem task, TaskEvent e, TimeProvider clock, bool canOpenMail, bool wasSentBack)
+    {
+        if (e.Kind == TaskEventKind.Comment)
+            return new TimelineLine(e.Seq, e.Text ?? string.Empty, TaskText.When(e.At, clock), IsComment: true);
+
+        var text = Text(task, e, clock, wasSentBack);
+        if (e.Cause == TaskEventCause.Undo) text = UndonePrefix + char.ToLowerInvariant(text[0]) + text[1..];
+        // A mail line is dated by when the mail came; a rebuilt follow-up with no time says nothing rather than guess.
+        var undated = e.Cause == TaskEventCause.Backfill && e.Kind == TaskEventKind.SourceAdded && e.SourceAt is null;
+        var byMail = e.Cause == TaskEventCause.Mail || e.Kind is TaskEventKind.Created or TaskEventKind.SourceAdded;
+        var at = byMail ? e.SourceAt ?? e.At : e.At;
+        var mail = canOpenMail && task.SourceKind == SourceKind.Email && e.Kind is TaskEventKind.Created or TaskEventKind.SourceAdded
+            ? e.SourceId?.Split('#')[0] : null;
+        return new TimelineLine(e.Seq, text, undated ? string.Empty : TaskText.When(at, clock), MailId: mail is { Length: > 0 } ? mail : null);
+    }
+
+    private static string Text(TaskItem task, TaskEvent e, TimeProvider clock, bool wasSentBack) => e.Kind switch
+    {
+        TaskEventKind.Created => Created(task.SourceKind),
+        TaskEventKind.SourceAdded => FollowUp(task.SourceKind),
+        TaskEventKind.Reopened => e.Old is { Length: > 0 } was ? $"Reopened by a new flag (was {State(was).ToLowerInvariant()})" : "Reopened by a new flag",
+        // Triage's Keep: the task was never inactive. A Copilot task goes from new to active as it is added, with no triage,
+        // unless it was sent back there or reopened since.
+        TaskEventKind.State when e is { Old: "new", New: "active", Cause: TaskEventCause.Owner } =>
+            task.SourceKind == SourceKind.Copilot && !wasSentBack ? "Added to your tasks" : "Kept in triage",
+        TaskEventKind.State => e.New == "active" && e.Cause == TaskEventCause.Sweep ? "Woke from snooze" : State(e.New),
+        TaskEventKind.Snooze => e.Cause == TaskEventCause.Sweep
+            ? $"Carried over to {Day(e.New, clock)}"
+            : $"Snoozed until {Day(e.New, clock)}{Time(e.New, clock)}",
+        TaskEventKind.Due => e switch
+        {
+            { New: null } => "Due date removed",
+            { Old: null } => $"Due date set to {Day(e.New, clock)}",
+            _ => $"Due date moved from {Day(e.Old, clock)} to {Day(e.New, clock)}",
+        },
+        TaskEventKind.Effort => e switch
+        {
+            { New: null or "unknown" } => e.Old is null or "unknown" ? "Effort cleared" : $"Effort cleared (was {Capital(e.Old)})",
+            { Old: null or "unknown" } => $"Effort set to {Capital(e.New)}",
+            _ => $"Effort changed from {Capital(e.Old)} to {Capital(e.New)}",
+        },
+        TaskEventKind.Summary => $"Summary changed to “{e.New}”",
+        TaskEventKind.Requester => string.IsNullOrEmpty(e.Old) ? $"Requester set to {e.New}" : $"Requester changed from {e.Old} to {e.New}",
+        TaskEventKind.Notes => "Note changed",
+        TaskEventKind.Progress => e.New is "in_progress" or "waiting" ? $"Status: {Status(e.New)}"
+            : e.Cause == TaskEventCause.Mail ? "Status cleared by a new mail" : "Status cleared",
+        // Waiting on others (F7), in the words of its buttons and lines: Chase, Still waiting, "New reply on this thread".
+        TaskEventKind.Direction => e.New == "waiting" ? "Now waiting for a reply" : "Now yours to do",
+        TaskEventKind.Chase => e switch
+        {
+            { New: null } => "No chase planned",
+            { Cause: TaskEventCause.Owner } => $"Still waiting: chase again on {Day(e.New, clock)}",
+            _ => $"Chase again on {Day(e.New, clock)}",
+        },
+        TaskEventKind.Chases => e switch
+        {
+            { New: null or "0" } => "Chase count reset",
+            { Cause: TaskEventCause.Undo } => $"Chase count back to {e.New}", // "Undone: chase count back to 1"
+            { New: "1" } => "Chased once with no reply",
+            _ => $"Chased {e.New} times with no reply",
+        },
+        TaskEventKind.Answered => e.New is null ? "Asked again; earlier reply set aside" : "New reply on this thread",
+        _ => e.Kind.ToString(),
+    };
+
+    // A created line names the task's own kind, never its cause: typed, voice, meeting and screen captures are
+    // written with cause "mail" because they come through ingest.
+    private static string Created(SourceKind kind) => kind switch
+    {
+        SourceKind.Email => "Created from mail",
+        SourceKind.TeamsDigest => "Created from Teams",
+        SourceKind.Meeting => "Created from a meeting",
+        SourceKind.ManualCapture => "Created by typing it in",
+        SourceKind.Voice => "Created from a voice note",
+        SourceKind.ScreenCapture => "Created from a screen capture",
+        SourceKind.Sent => "Created from a mail you sent",
+        SourceKind.Copilot => "Created from Copilot",
+        _ => "Created",
+    };
+
+    private static string FollowUp(SourceKind kind) => kind switch
+    {
+        SourceKind.Email or SourceKind.Sent => "Follow-up mail",
+        SourceKind.TeamsDigest => "Follow-up in Teams",
+        _ => "Added to this task",
+    };
+
+    private static string State(string? state) => state switch
+    {
+        "new" => "Back to triage",
+        "active" => "Back to active",
+        "snoozed" => "Snoozed",
+        "done" => "Done",
+        "dropped" => "Dropped",
+        "not_mine" => "Not for me",
+        _ => "Changed",
+    };
+
+    private static string Status(string? name) => TaskText.StatusLabel(name switch
+    {
+        "in_progress" => TaskProgress.InProgress,
+        "waiting" => TaskProgress.Waiting,
+        _ => TaskProgress.None,
+    });
+
+    private static string Capital(string? s) => string.IsNullOrEmpty(s) ? string.Empty : char.ToUpperInvariant(s[0]) + s[1..];
+
+    private static DateTimeOffset? Parse(string? s) =>
+        DateTimeOffset.TryParse(s, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var at) ? at : null;
+
+    private static string Day(string? s, TimeProvider clock) => Parse(s) is { } at ? TaskText.Day(at, clock) : "a later day";
+
+    private static string Time(string? s, TimeProvider clock) =>
+        Parse(s) is { } at ? " " + TimeZoneInfo.ConvertTime(at, clock.LocalTimeZone).ToString("HH:mm", CultureInfo.InvariantCulture) : string.Empty;
+}

@@ -1,0 +1,52 @@
+<!--
+  Type: Inter everywhere (Assets/Fonts, SIL OFL), applied by implicit styles so nothing falls back to the system face,
+  including popups (menus, tooltips, the day picker), which don't inherit the window's font.
+  The scale (docs/ui/DESIGN.md):
+    Display  22/28 SemiBold   the Now task, ritual headings      Font.Title, Font.Heading, Font.Display
+    Title    17/24 SemiBold   sub-headings in dialogs             Font.Subtitle
+    Body     14/20 Regular    everything else                     Font.Body
+    Label    13/18 Medium     section labels, buttons in rows     Font.Small, Font.Label
+    Caption  12/16 Regular    hints, metadata, the title bar      Font.Caption
+    Numeral  44/48 Light      the focus timer, tabular figures    Font.Timer
+  Sizes and line heights are Font.* / Line.*, published (and scaled by Windows text size) by ThemeManager.
+-->
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <Style TargetType="TextBlock">
+        <Setter Property="FontFamily" Value="{StaticResource Face.Text}"/>
+    </Style>
+    <Style TargetType="AccessText">
+        <Setter Property="FontFamily" Value="{StaticResource Face.Text}"/>
+    </Style>
+
+    <Style x:Key="Text.Display" TargetType="TextBlock" BasedOn="{StaticResource Text.Title}">
+        <Setter Property="FontSize" Value="{DynamicResource Font.Display}"/>
+        <Setter Property="LineHeight" Value="{DynamicResource Line.Display}"/>
+    </Style>
+    <Style x:Key="Text.Subtitle" TargetType="TextBlock" BasedOn="{StaticResource Text.Title}">
+        <Setter Property="FontSize" Value="{DynamicResource Font.Subtitle}"/>
+        <Setter Property="LineHeight" Value="{DynamicResource Line.Subtitle}"/>
+    </Style>
+    <Style x:Key="Text.Body" TargetType="TextBlock">
+        <Setter Property="FontSize" Value="{DynamicResource Font.Body}"/>
+        <Setter Property="LineHeight" Value="{DynamicResource Line.Body}"/>
+        <Setter Property="Foreground" Value="{DynamicResource Brush.Ink}"/>
+        <Setter Property="TextWrapping" Value="Wrap"/>
+    </Style>
+    <Style x:Key="Text.Caption" TargetType="TextBlock">
+        <Setter Property="FontSize" Value="{DynamicResource Font.Caption}"/>
+        <Setter Property="LineHeight" Value="{DynamicResource Line.Caption}"/>
+        <Setter Property="Foreground" Value="{DynamicResource Brush.Muted}"/>
+    </Style>
+    <!-- The focus timer: light weight, tabular figures so 9:59 → 9:58 doesn't jitter. -->
+    <Style x:Key="Text.Numeral" TargetType="TextBlock">
+        <Setter Property="FontFamily" Value="{StaticResource Face.Display}"/>
+        <Setter Property="FontSize" Value="{DynamicResource Font.Timer}"/>
+        <Setter Property="LineHeight" Value="{DynamicResource Line.Timer}"/>
+        <Setter Property="FontWeight" Value="Light"/>
+        <Setter Property="Typography.NumeralAlignment" Value="Tabular"/>
+        <Setter Property="Typography.NumeralStyle" Value="Lining"/>
+        <Setter Property="Foreground" Value="{DynamicResource Brush.Ink}"/>
+    </Style>
+</ResourceDictionary>

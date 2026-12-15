@@ -1,0 +1,336 @@
+using TaskApp.Core;
+using TaskApp.Ui.Meetings;
+
+namespace TaskApp.Ui.Tests;
+
+public class MeetingEndSchedulerTests
+{
+    private static readonly DateTimeOffset Day = new(2026, 12, 10, 0, 0, 0, TimeSpan.FromHours(1));
+
+    private static DateTimeOffset At(int hour, int minute = 0) => Day.AddHours(hour).AddMinutes(minute);
+
+    private static CalendarMeeting M(string id, int startHour, int endHour, int endMinute = 0, string subject = "Roadmap sync") =>
+        new(id, subject, At(startHour), At(endHour, endMinute));
+
+    [Fact]
+    public void Prompts_two_minutes_after_the_end_once()
+    {
+        var s = new MeetingEndScheduler();
+        var meetings = new[] { M("a", 9, 10) };
+        Assert.Null(s.Tick(meetings, At(10, 1), inFocus: false));
+        var ended = s.Tick(meetings, At(10, 2), inFocus: false);
+        Assert.Equal(new MeetingEnded("a", "Roadmap sync", At(10)), ended);
+        Assert.Equal("Any actions from Roadmap sync?", ended!.Prompt);
+        Assert.Null(s.Tick(meetings, At(10, 3), inFocus: false));
+    }
+
+    [Fact]
+    public void Meetings_that_ended_long_ago_do_not_prompt()
+    {
+        // App started (or laptop woke) at 11:00: the 9–10 meeting is past its window.
+        Assert.Null(new MeetingEndScheduler().Tick([M("a", 9, 10)], At(11), inFocus: false));
+    }
+
+    [Fact]
+    public void Late_check_inside_window_still_prompts() =>
+        Assert.NotNull(new MeetingEndScheduler().Tick([M("a", 9, 10)], At(10, 16), inFocus: false));
+
+    public static TheoryData<CalendarMeeting, string> Skipped => new()
+    {
+        { M("x", 9, 10) with { AllDay = true }, "all-day" },
+        { M("x", 9, 10) with { Cancelled = true }, "cancelled" },
+        { M("x", 9, 10) with { Attendance = MeetingAttendance.Declined }, "declined" },
+        { M("x", 9, 10) with { Attendance = MeetingAttendance.Tentative }, "tentative" },
+        { M("x", 9, 10) with { ShowAs = MeetingBusy.Free }, "shown as free or tentative" },
+        { M("x", 9, 10) with { ShowAs = MeetingBusy.Tentative }, "shown as free or tentative" },
+        { M("x", 9, 10) with { HasAttendees = false }, "no attendees" },
+        { M("x", 9, 9, endMinute: 0) with { Start = At(9, 51) }, "shorter than 10 minutes" },
+    };
+
+    [Theory]
+    [MemberData(nameof(Skipped))]
+    public void Skip_rules(CalendarMeeting meeting, string reason)
+    {
+        Assert.Equal(reason, MeetingEndScheduler.SkipReason(meeting));
+        Assert.Null(new MeetingEndScheduler().Tick([meeting], meeting.End.AddMinutes(3), inFocus: false));
+    }
+
+    [Theory]
+    [InlineData(MeetingAttendance.Accepted, MeetingBusy.Busy)]
+    [InlineData(MeetingAttendance.Organizer, MeetingBusy.Busy)]
+    [InlineData(MeetingAttendance.NotResponded, MeetingBusy.OutOfOffice)]
+    [InlineData(MeetingAttendance.Accepted, MeetingBusy.WorkingElsewhere)]
+    public void Prompts_for_meetings_the_owner_attends(MeetingAttendance attendance, MeetingBusy showAs) =>
+        Assert.Null(MeetingEndScheduler.SkipReason(M("a", 9, 10) with { Attendance = attendance, ShowAs = showAs }));
+
+    [Fact]
+    public void Exactly_ten_minutes_counts() =>
+        Assert.Null(MeetingEndScheduler.SkipReason(M("a", 9, 9) with { End = At(9, 10) }));
+
+    [Fact]
+    public void Focus_session_skips_the_prompt_for_good()
+    {
+        var s = new MeetingEndScheduler();
+        var meetings = new[] { M("a", 9, 10) };
+        Assert.Null(s.Tick(meetings, At(10, 2), inFocus: true));
+        Assert.Null(s.Tick(meetings, At(10, 5), inFocus: false));
+    }
+
+    [Fact]
+    public void Back_to_back_due_together_latest_wins_and_earlier_is_dropped()
+    {
+        var s = new MeetingEndScheduler();
+        var meetings = new[] { M("a", 9, 10), M("b", 10, 10, 30) with { Start = At(10) } };
+        Assert.Equal("b", s.Tick(meetings, At(10, 33), inFocus: false)?.MeetingId);
+        Assert.Null(s.Tick(meetings, At(10, 34), inFocus: false));
+    }
+
+    [Fact]
+    public void Consecutive_meetings_each_prompt_in_turn()
+    {
+        var s = new MeetingEndScheduler();
+        var meetings = new[] { M("a", 9, 10), M("b", 10, 11) };
+        Assert.Equal("a", s.Tick(meetings, At(10, 2), inFocus: false)?.MeetingId);
+        Assert.Equal("b", s.Tick(meetings, At(11, 2), inFocus: false)?.MeetingId);
+    }
+
+    [Fact]
+    public void Skipped_meeting_does_not_hide_a_valid_one_due_at_the_same_time()
+    {
+        var meetings = new[] { M("a", 9, 10), M("b", 9, 10, 5) with { Attendance = MeetingAttendance.Declined } };
+        Assert.Equal("a", new MeetingEndScheduler().Tick(meetings, At(10, 8), inFocus: false)?.MeetingId);
+    }
+
+    [Theory]
+    [InlineData("  ", "your meeting")]
+    [InlineData("Design\r\nreview ", "Design review")]
+    public void Subject_is_tidied(string subject, string expected) =>
+        Assert.Equal(expected, new MeetingEndScheduler().Tick([M("a", 9, 10, subject: subject)], At(10, 2), false)?.Subject);
+
+    [Fact]
+    public void Long_subject_is_cut() =>
+        Assert.Equal(80, new MeetingEndScheduler().Tick([M("a", 9, 10, subject: new string('x', 200))], At(10, 2), false)!.Subject.Length);
+
+    [Fact]
+    public void Recurring_occurrences_with_distinct_ids_each_prompt()
+    {
+        var s = new MeetingEndScheduler();
+        Assert.NotNull(s.Tick([M("standup@20261210T090000Z", 9, 10)], At(10, 2), false));
+        var tomorrow = new CalendarMeeting("standup@20261211T090000Z", "Roadmap sync", At(9).AddDays(1), At(10).AddDays(1));
+        Assert.NotNull(s.Tick([tomorrow], At(10, 2).AddDays(1), false));
+    }
+}
+
+public class MeetingEndWatcherTests
+{
+    private sealed class Clock(DateTimeOffset now) : TimeProvider
+    {
+        public DateTimeOffset Now { get; set; } = now;
+        public override DateTimeOffset GetUtcNow() => Now;
+    }
+
+    private static readonly DateTimeOffset End = new(2026, 12, 10, 10, 0, 0, TimeSpan.Zero);
+    private static readonly CalendarMeeting Planning = new("p", "Planning", End.AddHours(-1), End);
+
+    [Fact]
+    public async Task A_solo_block_never_prompts_even_when_it_is_the_latest_to_end()
+    {
+        // The calendar now returns focus blocks (busy time); the prompt must still skip them and ask about the real meeting.
+        var focus = new CalendarMeeting("f", "Focus block", End.AddHours(-1), End.AddMinutes(-1), HasAttendees: false);
+        var clock = new Clock(End.AddMinutes(2));
+        var shown = new List<string>();
+        var w = new MeetingEndWatcher(_ => Task.FromResult<IReadOnlyList<CalendarMeeting>>([Planning, focus]), () => false, () => true, clock,
+            show: m => { shown.Add(m.MeetingId); return Task.FromResult(true); });
+        var seen = new List<MeetingEnded>();
+        w.MeetingEnded += seen.Add;
+        await w.CheckAsync(CancellationToken.None);
+        Assert.Equal(["p"], seen.Select(e => e.MeetingId));
+        Assert.Equal(["p"], shown);
+
+        var onlyFocus = new MeetingEndWatcher(_ => Task.FromResult<IReadOnlyList<CalendarMeeting>>([focus]), () => false, () => true, clock,
+            show: m => { Assert.Fail("a solo block must not prompt"); return Task.FromResult(true); });
+        onlyFocus.MeetingEnded += _ => Assert.Fail("a solo block must not prompt");
+        await onlyFocus.CheckAsync(CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task Raises_meeting_ended()
+    {
+        var clock = new Clock(End.AddMinutes(2));
+        var w = new MeetingEndWatcher(_ => Task.FromResult<IReadOnlyList<CalendarMeeting>>([Planning]), () => false, () => true, clock);
+        var seen = new List<MeetingEnded>();
+        w.MeetingEnded += seen.Add;
+        await w.CheckAsync(CancellationToken.None);
+        await w.CheckAsync(CancellationToken.None);
+        Assert.Equal(["p"], seen.Select(e => e.MeetingId));
+    }
+
+    [Fact]
+    public async Task Disabled_does_not_read()
+    {
+        var reads = 0;
+        var w = new MeetingEndWatcher(_ => { reads++; return Task.FromResult<IReadOnlyList<CalendarMeeting>>([Planning]); },
+            () => false, () => false, new Clock(End.AddMinutes(2)));
+        await w.CheckAsync(CancellationToken.None);
+        Assert.Equal(0, reads);
+    }
+
+    [Fact]
+    public async Task Read_failure_is_kept_and_retried()
+    {
+        var fail = true;
+        var w = new MeetingEndWatcher(_ => fail
+                ? throw new InvalidOperationException("Outlook is not running")
+                : Task.FromResult<IReadOnlyList<CalendarMeeting>>([Planning]),
+            () => false, () => true, new Clock(End.AddMinutes(2)));
+        MeetingEnded? seen = null;
+        w.MeetingEnded += e => seen = e;
+        await w.CheckAsync(CancellationToken.None);
+        Assert.Equal("Outlook is not running", w.LastError);
+        fail = false;
+        await w.CheckAsync(CancellationToken.None);
+        Assert.Null(w.LastError);
+        Assert.Equal("p", seen?.MeetingId);
+    }
+
+    [Fact]
+    public async Task After_a_restart_a_meeting_with_a_task_is_not_asked_again()
+    {
+        // First run: the owner adds an action from the meeting.
+        var store = TaskStore.InMemory();
+        var core = new CoreGateway(new TaskService(store, new CoreOptions(), TimeProvider.System));
+        var clock = new Clock(End.AddMinutes(2));
+        var vm = new MeetingPromptViewModel(new TaskCaptureSink(core), voice: null, clock);
+        MeetingEndWatcher Watcher() => new(_ => Task.FromResult<IReadOnlyList<CalendarMeeting>>([Planning]),
+            () => false, () => true, clock, alreadyAnswered: id => core.RunAsync(s => s.HasMeetingTask(id)));
+
+        var first = Watcher();
+        MeetingEnded? asked = null;
+        first.MeetingEnded += e => asked = e;
+        await first.CheckAsync(CancellationToken.None);
+        Assert.NotNull(asked);
+        await vm.ShowAsync(asked!);
+        vm.Text = "Send the deck to Sam";
+        await vm.AddAsync();
+
+        // Restart a minute later: a new watcher (empty memory) inside the same window.
+        clock.Now = End.AddMinutes(3);
+        var second = Watcher();
+        var askedAgain = false;
+        second.MeetingEnded += _ => askedAgain = true;
+        await second.CheckAsync(CancellationToken.None);
+        Assert.False(askedAgain);
+    }
+
+    [Fact]
+    public async Task Answered_check_failure_still_asks()
+    {
+        var w = new MeetingEndWatcher(_ => Task.FromResult<IReadOnlyList<CalendarMeeting>>([Planning]), () => false,
+            () => true, new Clock(End.AddMinutes(2)),
+            alreadyAnswered: _ => throw new InvalidOperationException("store closed"));
+        MeetingEnded? seen = null;
+        w.MeetingEnded += e => seen = e;
+        await w.CheckAsync(CancellationToken.None);
+        Assert.Equal("p", seen?.MeetingId);
+    }
+
+    [Fact]
+    public async Task After_a_restart_a_meeting_answered_nothing_is_not_asked_again()
+    {
+        var dir = Directory.CreateTempSubdirectory("task-meetings-");
+        try
+        {
+            var path = Path.Combine(dir.FullName, "meetings-asked.json");
+            var clock = new Clock(End.AddMinutes(2));
+            MeetingEndWatcher Watcher() => new(_ => Task.FromResult<IReadOnlyList<CalendarMeeting>>([Planning]),
+                () => false, () => true, clock, alreadyAnswered: _ => Task.FromResult(false),
+                asked: new MeetingsAsked(path, clock));
+
+            var first = Watcher();
+            var vm = new MeetingPromptViewModel(new TaskCaptureSink(new CoreGateway(
+                new TaskService(TaskStore.InMemory(), new CoreOptions(), clock))), voice: null, clock);
+            first.MeetingEnded += e => _ = vm.ShowAsync(e);
+            await first.CheckAsync(CancellationToken.None);
+            Assert.True(vm.IsOpen);
+            vm.Dismiss(); // Nothing
+
+            clock.Now = End.AddMinutes(3); // restart: new watcher, new file reader
+            var second = Watcher();
+            var askedAgain = false;
+            second.MeetingEnded += _ => askedAgain = true;
+            await second.CheckAsync(CancellationToken.None);
+            Assert.False(askedAgain);
+
+            // Past the window the entry is dropped on the next save; the next day's occurrence is a new id anyway.
+            clock.Now = End.AddHours(1);
+            Assert.False(new MeetingsAsked(path, clock).Contains(Planning.Id));
+        }
+        finally { dir.Delete(recursive: true); }
+    }
+
+    [Fact]
+    public async Task Unreadable_asked_file_still_asks()
+    {
+        var dir = Directory.CreateTempSubdirectory("task-meetings-");
+        try
+        {
+            var path = Path.Combine(dir.FullName, "meetings-asked.json");
+            File.WriteAllText(path, "{ not json");
+            var w = new MeetingEndWatcher(_ => Task.FromResult<IReadOnlyList<CalendarMeeting>>([Planning]), () => false,
+                () => true, new Clock(End.AddMinutes(2)), asked: new MeetingsAsked(path, TimeProvider.System));
+            MeetingEnded? seen = null;
+            w.MeetingEnded += e => seen = e;
+            await w.CheckAsync(CancellationToken.None);
+            Assert.Equal("p", seen?.MeetingId);
+        }
+        finally { dir.Delete(recursive: true); }
+    }
+
+    [Fact]
+    public async Task A_refused_prompt_is_not_recorded_and_is_asked_again()
+    {
+        var dir = Directory.CreateTempSubdirectory("task-meetings-");
+        try
+        {
+            var path = Path.Combine(dir.FullName, "meetings-asked.json");
+            var clock = new Clock(End.AddMinutes(2));
+            var inUse = true; // the owner is typing in the prompt for an earlier meeting
+            var offered = 0;
+            var raised = 0;
+            var w = new MeetingEndWatcher(_ => Task.FromResult<IReadOnlyList<CalendarMeeting>>([Planning]), () => false,
+                () => true, clock, asked: new MeetingsAsked(path, clock),
+                show: _ => { offered++; return Task.FromResult(!inUse); });
+            w.MeetingEnded += _ => raised++;
+
+            await w.CheckAsync(CancellationToken.None);
+            Assert.Equal((1, 0), (offered, raised));
+            Assert.False(new MeetingsAsked(path, clock).Contains(Planning.Id));
+
+            inUse = false;
+            clock.Now = End.AddMinutes(3);
+            await w.CheckAsync(CancellationToken.None);
+            Assert.Equal((2, 1), (offered, raised));
+            Assert.True(new MeetingsAsked(path, clock).Contains(Planning.Id));
+
+            await w.CheckAsync(CancellationToken.None); // shown: not offered again
+            Assert.Equal(2, offered);
+        }
+        finally { dir.Delete(recursive: true); }
+    }
+
+    [Fact]
+    public async Task A_prompt_that_fails_to_show_is_tried_again()
+    {
+        var fail = true;
+        var w = new MeetingEndWatcher(_ => Task.FromResult<IReadOnlyList<CalendarMeeting>>([Planning]), () => false,
+            () => true, new Clock(End.AddMinutes(2)),
+            show: _ => fail ? throw new InvalidOperationException("window closed") : Task.FromResult(true));
+        MeetingEnded? seen = null;
+        w.MeetingEnded += e => seen = e;
+        await w.CheckAsync(CancellationToken.None);
+        Assert.Null(seen);
+        fail = false;
+        await w.CheckAsync(CancellationToken.None);
+        Assert.Equal("p", seen?.MeetingId);
+    }
+}

@@ -1,0 +1,174 @@
+using Microsoft.Data.Sqlite;
+
+namespace TaskApp.Core;
+
+/// <summary>
+/// Contacts, their keys and the "not the same person" pairs, in the <see cref="TaskStore"/> file. Every call runs in
+/// <see cref="TaskStore.Atomic{T}"/>, so it joins a caller's transaction. Never log names or addresses.
+/// </summary>
+public sealed class ContactStore(TaskStore store)
+{
+    private const string Columns =
+        "id, display_name, is_owner, shared, weight, confirmed, created_at, updated_at";
+
+    /// <summary>
+    /// Adds a contact with no keys. Throws if the id exists; <see cref="InvalidOperationException"/> if it would be a
+    /// second owner.
+    /// </summary>
+    public void Add(Contact contact)
+    {
+        Check(contact);
+        store.Atomic(() =>
+        {
+            CheckOwner(contact);
+            return store.Exec(
+                $"INSERT INTO contacts ({Columns}) VALUES ($id, $name, $owner, $shared, $weight, $confirmed, $created, $updated);",
+                [.. Values(contact), ("$created", TaskStore.Write(contact.CreatedAt))]);
+        });
+    }
+
+    /// <summary>
+    /// Saves every field but <see cref="Contact.CreatedAt"/>. False if the contact is gone.
+    /// <see cref="InvalidOperationException"/> if it would be a second owner.
+    /// </summary>
+    public bool Update(Contact contact)
+    {
+        Check(contact);
+        return store.Atomic(() =>
+        {
+            if (Get(contact.Id) is null) return false;
+            CheckOwner(contact);
+            return store.Exec(
+                "UPDATE contacts SET display_name = $name, is_owner = $owner, shared = $shared, weight = $weight, " +
+                "confirmed = $confirmed, updated_at = $updated WHERE id = $id;",
+                Values(contact)) > 0;
+        });
+    }
+
+    /// <summary>
+    /// Removes the contact, its keys and its not-the-same pairs. Its tasks stay, with their requester text and no
+    /// contact. False if there was none.
+    /// </summary>
+    public bool Delete(Guid id) =>
+        store.Atomic(() => store.Exec("DELETE FROM contacts WHERE id = $id;", ("$id", id.ToString())) > 0);
+
+    public Contact? Get(Guid id) => Query("WHERE id = $id", ("$id", id.ToString())).SingleOrDefault();
+
+    public Contact? Owner() => Query("WHERE is_owner = 1").SingleOrDefault();
+
+    public IReadOnlyList<Contact> All() => Query("");
+
+    /// <summary>The contacts holding this key, oldest first (then by name); at most one for an address or alias.</summary>
+    public IReadOnlyList<Contact> FindByKey(ContactKeyKind kind, string value) =>
+        ContactKeys.Normalize(kind, value) is { } norm
+            ? Query("WHERE id IN (SELECT contact_id FROM contact_keys WHERE kind = $kind AND norm = $norm)",
+                ("$kind", Text(kind)), ("$norm", norm))
+            : [];
+
+    /// <summary>
+    /// Gives the contact a key. Returns null when it now holds it. An address or alias another contact holds is
+    /// refused: nothing is written and that contact is returned. Adding a held key again changes nothing, except
+    /// that the owner's spelling and origin replace an automatic one. Throws <see cref="ArgumentException"/> for a
+    /// value <see cref="ContactKeys.Normalize"/> refuses, so check that first for anything read from a message.
+    /// </summary>
+    public Contact? AddKey(ContactKey key)
+    {
+        var norm = ContactKeys.Normalize(key.Kind, key.Value)
+            ?? throw new ArgumentException("Not a usable contact key.", nameof(key));
+        var value = key.Kind == ContactKeyKind.Address ? ContactKeys.PlainAddress(key.Value)! : key.Value.Trim();
+        return store.Atomic(() =>
+        {
+            if (key.Kind != ContactKeyKind.Name
+                && FindByKey(key.Kind, key.Value).FirstOrDefault(c => c.Id != key.ContactId) is { } holder)
+                return holder;
+            store.Exec("""
+                INSERT INTO contact_keys (kind, norm, value, contact_id, origin, added_at)
+                VALUES ($kind, $norm, $value, $id, $origin, $added)
+                ON CONFLICT(kind, norm, contact_id) DO UPDATE SET value = excluded.value, origin = excluded.origin
+                    WHERE excluded.origin = 'owner';
+                """,
+                ("$kind", Text(key.Kind)), ("$norm", norm), ("$value", value),
+                ("$id", key.ContactId.ToString()), ("$origin", Text(key.Origin)), ("$added", TaskStore.Write(key.AddedAt)));
+            return null;
+        });
+    }
+
+    /// <summary>False if the contact didn't hold it.</summary>
+    public bool RemoveKey(Guid contactId, ContactKeyKind kind, string value) =>
+        ContactKeys.Normalize(kind, value) is { } norm && store.Atomic(() => store.Exec(
+            "DELETE FROM contact_keys WHERE contact_id = $id AND kind = $kind AND norm = $norm;",
+            ("$id", contactId.ToString()), ("$kind", Text(kind)), ("$norm", norm)) > 0);
+
+    public IReadOnlyList<ContactKey> Keys(Guid contactId) => Read(
+        "SELECT kind, value, origin, added_at FROM contact_keys WHERE contact_id = $id ORDER BY kind, added_at, norm;",
+        r => new ContactKey(contactId, Enum.Parse<ContactKeyKind>(r.GetString(0), ignoreCase: true), r.GetString(1),
+            Enum.Parse<ContactKeyOrigin>(r.GetString(2), ignoreCase: true), TaskStore.ReadTime(r, 3)!.Value),
+        ("$id", contactId.ToString()));
+
+    /// <summary>Records the pair in either order; recording it again keeps the first time.</summary>
+    public void MarkNotSame(Guid one, Guid other, DateTimeOffset at)
+    {
+        if (one == other) throw new ArgumentException("A pair needs two different contacts.", nameof(other));
+        var (a, b) = (one.ToString(), other.ToString());
+        if (string.CompareOrdinal(a, b) > 0) (a, b) = (b, a);
+        store.Atomic(() => store.Exec(
+            "INSERT INTO contact_not_same (a, b, decided_at) VALUES ($a, $b, $at) ON CONFLICT(a, b) DO NOTHING;",
+            ("$a", a), ("$b", b), ("$at", TaskStore.Write(at))));
+    }
+
+    public IReadOnlyList<NotSamePair> NotSame() => Read(
+        "SELECT a, b, decided_at FROM contact_not_same ORDER BY decided_at, a, b;",
+        r => new NotSamePair(Guid.Parse(r.GetString(0)), Guid.Parse(r.GetString(1)), TaskStore.ReadTime(r, 2)!.Value));
+
+    private IReadOnlyList<Contact> Query(string where, params (string Name, object Value)[] args) => Read(
+        $"SELECT {Columns} FROM contacts {where} ORDER BY created_at, display_name COLLATE NOCASE, id;",
+        r => new Contact
+        {
+            Id = Guid.Parse(r.GetString(0)),
+            DisplayName = r.GetString(1),
+            IsOwner = r.GetInt32(2) != 0,
+            Shared = r.GetInt32(3) != 0,
+            Weight = r.IsDBNull(4) ? null : r.GetDouble(4),
+            Confirmed = r.GetInt32(5) != 0,
+            CreatedAt = TaskStore.ReadTime(r, 6)!.Value,
+            UpdatedAt = TaskStore.ReadTime(r, 7)!.Value,
+        },
+        args);
+
+    private IReadOnlyList<T> Read<T>(string sql, Func<SqliteDataReader, T> row, params (string Name, object Value)[] args) =>
+        store.Atomic(() =>
+        {
+            using var cmd = store.Command(sql, args);
+            using var r = cmd.ExecuteReader();
+            var rows = new List<T>();
+            while (r.Read()) rows.Add(row(r));
+            return (IReadOnlyList<T>)rows;
+        });
+
+    private void CheckOwner(Contact contact)
+    {
+        if (contact.IsOwner && Owner() is { } owner && owner.Id != contact.Id)
+            throw new InvalidOperationException("There is already an owner contact.");
+    }
+
+    private static void Check(Contact contact)
+    {
+        if (string.IsNullOrWhiteSpace(contact.DisplayName))
+            throw new ArgumentException("A contact needs a name.", nameof(contact));
+        if (contact.Weight is { } w && (!(w > 0) || double.IsInfinity(w)))
+            throw new ArgumentOutOfRangeException(nameof(contact), "A contact weight must be above 0.");
+    }
+
+    private static (string Name, object Value)[] Values(Contact c) =>
+    [
+        ("$id", c.Id.ToString()),
+        ("$name", c.DisplayName),
+        ("$owner", c.IsOwner ? 1 : 0),
+        ("$shared", c.Shared ? 1 : 0),
+        ("$weight", (object?)c.Weight ?? DBNull.Value),
+        ("$confirmed", c.Confirmed ? 1 : 0),
+        ("$updated", TaskStore.Write(c.UpdatedAt)),
+    ];
+
+    private static string Text<T>(T value) where T : struct, Enum => value.ToString().ToLowerInvariant();
+}

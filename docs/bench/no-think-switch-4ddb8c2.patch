@@ -1,0 +1,185 @@
+diff --git a/src/TaskApp.Extraction/ExtractorOptions.cs b/src/TaskApp.Extraction/ExtractorOptions.cs
+index 1c3d0b8..3f571b0 100644
+--- a/src/TaskApp.Extraction/ExtractorOptions.cs
++++ b/src/TaskApp.Extraction/ExtractorOptions.cs
+@@ -53,6 +53,11 @@ public sealed class ExtractorOptions
+ 
+     public LlamaBackendPreference Backend { get; init; } = LlamaBackendPreference.Auto;
+ 
++    /// <summary>Qwen3 hybrid models (Qwen3-8B, not the 2507 Instruct 4B the app ships) think first unless the prompt ends
++    /// with an empty think block. True adds it after the chat template (see <see cref="PromptPieces.WithEmptyThink"/>).
++    /// For benchmarking a bigger model only; the app never sets it and the grammar already forces a JSON start.</summary>
++    public bool NoThink { get; init; }
++
+     /// <summary>Where <see cref="ModelLoadMarker"/> keeps its file; null turns the crash fallback off.</summary>
+     public string? LoadMarkerPath { get; init; }
+ 
+diff --git a/src/TaskApp.Extraction/ITextGenerator.cs b/src/TaskApp.Extraction/ITextGenerator.cs
+index 087cf0d..84fc2c8 100644
+--- a/src/TaskApp.Extraction/ITextGenerator.cs
++++ b/src/TaskApp.Extraction/ITextGenerator.cs
+@@ -48,6 +48,13 @@ public sealed class UserTurnNotFoundException() : Exception("the message text co
+ /// </summary>
+ public static class PromptPieces
+ {
++    /// <summary>What Qwen3's own template appends for <c>enable_thinking=false</c>.</summary>
++    public const string EmptyThink = "<think>\n\n</think>\n\n";
++
++    /// <summary>The prompt with an empty think block after the assistant turn opens. It lands in the template text after
++    /// the user text, so <see cref="Split"/> still tokenizes it as special tokens.</summary>
++    public static string WithEmptyThink(string prompt) => prompt + EmptyThink;
++
+     /// <summary>Template text before the user text (special), the user text (plain), template text after it
+     /// (special). Throws <see cref="UserTurnNotFoundException"/> unless the user text is in the prompt exactly once:
+     /// a template that altered or repeated it gives no safe way to tell message from template.</summary>
+diff --git a/src/TaskApp.Extraction/LlamaTextGenerator.cs b/src/TaskApp.Extraction/LlamaTextGenerator.cs
+index b9bf3ed..e3801bb 100644
+--- a/src/TaskApp.Extraction/LlamaTextGenerator.cs
++++ b/src/TaskApp.Extraction/LlamaTextGenerator.cs
+@@ -35,6 +35,7 @@ public sealed class LlamaTextGenerator : ITextGenerator, IResidentModel, IDispos
+     private readonly IdleUnload<LoadedModel> _model;
+     private readonly CancellationTokenSource _disposing = new();
+     private readonly ILogger? _log;
++    private readonly bool _noThink;
+     private int _disposeStarted;
+ 
+     private sealed class LoadedModel(LLamaWeights weights, LLamaContext context) : IDisposable
+@@ -60,6 +61,7 @@ public sealed class LlamaTextGenerator : ITextGenerator, IResidentModel, IDispos
+         (Backend, first) = LoadMarked(options);
+         options.Logger?.LogInformation("{Line}", LlamaBackend.LoadedLine(Backend, LlamaBackend.OffloadedLayers, started.Elapsed, Path.GetFileName(options.ModelPath)));
+         _log = options.Logger;
++        _noThink = options.NoThink;
+         // A reload uses the native library already in the process, so the backend can't change. Each reload logs the
+         // same line as the first load, so a reload that offloads fewer layers (VRAM taken meanwhile) shows up.
+         _model = new IdleUnload<LoadedModel>(() =>
+@@ -125,9 +127,9 @@ public sealed class LlamaTextGenerator : ITextGenerator, IResidentModel, IDispos
+ 
+     public Task<GenerationResult> GenerateAsync(GenerationRequest request, CancellationToken cancellationToken) =>
+         ModelCall.RunAsync(_model, request, cancellationToken, _disposing.Token, this, _log,
+-            (model, ct) => RunAsync(model, request, ct));
++            (model, ct) => RunAsync(model, request, _noThink, ct));
+ 
+-    private static async Task<GenerationResult> RunAsync(LoadedModel model, GenerationRequest request, CancellationToken ct)
++    private static async Task<GenerationResult> RunAsync(LoadedModel model, GenerationRequest request, bool noThink, CancellationToken ct)
+     {
+         var weights = model.Weights;
+         var context = model.Context;
+@@ -137,6 +139,7 @@ public sealed class LlamaTextGenerator : ITextGenerator, IResidentModel, IDispos
+         template.Add("system", request.System);
+         template.Add("user", user);
+         var prompt = Encoding.UTF8.GetString(template.Apply());
++        if (noThink) prompt = PromptPieces.WithEmptyThink(prompt);
+ 
+         var tokens = Tokenize(context, prompt, user);
+         var available = (int)context.ContextSize - request.MaxTokens;
+diff --git a/tests/TaskApp.Extraction.Tests/LlamaAskExtractorTests.cs b/tests/TaskApp.Extraction.Tests/LlamaAskExtractorTests.cs
+index 8f8c54a..1bfe67e 100644
+--- a/tests/TaskApp.Extraction.Tests/LlamaAskExtractorTests.cs
++++ b/tests/TaskApp.Extraction.Tests/LlamaAskExtractorTests.cs
+@@ -530,6 +530,22 @@ public class LlamaAskExtractorTests
+         Assert.Equal(prompt, string.Concat(pieces.Select(p => p.Text)));
+     }
+ 
++    [Fact]
++    public void The_empty_think_block_goes_after_the_assistant_turn_as_template_text_not_user_text()
++    {
++        const string user = "Source: email\nhello";
++        var prompt = $"<|im_start|>system\nrules<|im_end|>\n<|im_start|>user\n{user}<|im_end|>\n<|im_start|>assistant\n";
++
++        var withThink = PromptPieces.WithEmptyThink(prompt);
++        var pieces = PromptPieces.Split(withThink, user);
++
++        Assert.EndsWith("<|im_start|>assistant\n<think>\n\n</think>\n\n", withThink);
++        Assert.Equal([true, false, true], pieces.Select(p => p.Special));
++        Assert.Equal(user, pieces[1].Text);
++        Assert.EndsWith("</think>\n\n", pieces[2].Text);
++        Assert.False(new ExtractorOptions { ModelPath = "x" }.NoThink);
++    }
++
+     [Fact]
+     public void A_user_turn_that_is_missing_altered_or_repeated_is_refused()
+     {
+diff --git a/tools/ExtractionBench/Program.cs b/tools/ExtractionBench/Program.cs
+index 4f3987d..f996b65 100644
+--- a/tools/ExtractionBench/Program.cs
++++ b/tools/ExtractionBench/Program.cs
+@@ -11,14 +11,16 @@ if (args.Contains("--draft-reply")) return await TaskApp.Extraction.Bench.DraftB
+ 
+ if (args.Contains("--memory")) return await TaskApp.Extraction.Bench.MemoryBench.RunAsync(args, Console.Out, Console.Error);
+ 
+-// Usage: dotnet run --project tools/ExtractionBench -c Release -- <model.gguf> [more.gguf ...] [--eval path] [--cpu] [--no-owner-name]
++// Usage: dotnet run --project tools/ExtractionBench -c Release -- <model.gguf> [more.gguf ...] [--eval path] [--cpu] [--no-owner-name] [--no-think]
+ // Loads one model at a time, runs the eval set, prints per-message latency and an accuracy summary.
++// --no-think: add Qwen3's empty think block to the prompt (for Qwen3-8B and other hybrid models; leave off for 2507 Instruct).
+ // --no-owner-name: as an owner who left Settings > You empty (the prompt says "the owner"; only the addresses are known).
+ 
+ var models = new List<string>();
+ var evalPath = EvalFile.DefaultPath;
+ var backend = LlamaBackendPreference.Auto;
+ var ownerName = true;
++var noThink = false;
+ for (var i = 0; i < args.Length; i++)
+ {
+     switch (args[i])
+@@ -26,13 +28,14 @@ for (var i = 0; i < args.Length; i++)
+         case "--eval": evalPath = args[++i]; break;
+         case "--cpu": backend = LlamaBackendPreference.Cpu; break;
+         case "--no-owner-name": ownerName = false; break;
++        case "--no-think": noThink = true; break;
+         default: models.Add(args[i]); break;
+     }
+ }
+ 
+ if (models.Count == 0)
+ {
+-    Console.Error.WriteLine("usage: ExtractionBench <model.gguf> [more.gguf ...] [--eval eval-set.json] [--cpu]");
++    Console.Error.WriteLine("usage: ExtractionBench <model.gguf> [more.gguf ...] [--eval eval-set.json] [--cpu] [--no-owner-name] [--no-think]");
+     return 2;
+ }
+ 
+@@ -49,6 +52,7 @@ foreach (var model in models)
+         OwnerAddresses = eval.Owner.Addresses,
+         DueDates = eval.Owner.DueDates,
+         Backend = backend,
++        NoThink = noThink,
+         GpuLayerCount = backend == LlamaBackendPreference.Cpu ? 0 : 99,
+     });
+     Console.WriteLine($"load {load.Elapsed.TotalSeconds:F1} s | backend {extractor.Backend}, GPU layers {(backend == LlamaBackendPreference.Cpu ? 0 : 99)} | {System.Runtime.InteropServices.RuntimeInformation.OSDescription} {System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture}");
+diff --git a/tools/ExtractionBench/Sent/SentBench.cs b/tools/ExtractionBench/Sent/SentBench.cs
+index fe87425..cbeebcb 100644
+--- a/tools/ExtractionBench/Sent/SentBench.cs
++++ b/tools/ExtractionBench/Sent/SentBench.cs
+@@ -20,7 +20,7 @@ namespace TaskApp.Extraction.Bench;
+ public static class SentBench
+ {
+     public const string Usage =
+-        "usage: ExtractionBench --sent [model.gguf] [--heldout] [--format plain|html] [--cpu] [--backend-name mac-metal] [--out docs/bench] [--show]\n"
++        "usage: ExtractionBench --sent [model.gguf] [--heldout] [--format plain|html] [--cpu] [--no-think] [--backend-name mac-metal] [--out docs/bench] [--show]\n"
+         + "  --format: the mail format the body cut assumes (default plain); html writes its report with an -html suffix.\n"
+         + "  dev half by default; --heldout runs the held-out half once and logs the run (don't tune on it).\n"
+         + "  --show prints each mail's outcome; the report file has the scores and the outcome lines (fictional eval text only).";
+@@ -31,7 +31,7 @@ public static class SentBench
+         string? backendName = null, string? commit = null)
+     {
+         string? model = null, outDir = null;
+-        bool heldout = false, cpu = false, show = false, plainText = true;
++        bool heldout = false, cpu = false, show = false, plainText = true, noThink = false;
+         for (var i = 0; i < args.Length; i++)
+         {
+             switch (args[i])
+@@ -39,6 +39,7 @@ public static class SentBench
+                 case "--sent": break;
+                 case "--heldout": heldout = true; break;
+                 case "--cpu": cpu = true; break;
++                case "--no-think": noThink = true; break;
+                 case "--show": show = true; break;
+                 case "--format" when i + 1 < args.Length && args[i + 1] is "plain" or "html": plainText = args[++i] == "plain"; break;
+                 case "--out" when i + 1 < args.Length: outDir = args[++i]; break;
+@@ -72,6 +73,7 @@ public static class SentBench
+                 DueDates = set.Owner.DueDates,
+                 Backend = cpu ? LlamaBackendPreference.Cpu : LlamaBackendPreference.Auto,
+                 GpuLayerCount = cpu ? 0 : 99,
++                NoThink = noThink,
+             });
+             extract = async (m, ct) => (await llama.ExtractAsync(m, ct)).Asks;
+             backendName ??= $"{Os()}-{(llama.Backend?.Name ?? (cpu ? "cpu" : "auto")).ToLowerInvariant()}";

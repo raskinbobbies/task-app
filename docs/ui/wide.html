@@ -1,0 +1,188 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Task mock: wide mode</title>
+<!--
+  Wide mode (docs/ui/WIDE-MODE.md, approved 2026-12-14): mock renders, not the app. weeksections was not chosen. The 440 px screens stay in mock.html; this file is only for windows of 900 px
+  and up. Open with a hash: #now-light, #alltasks-dark, #triage-light ... (the list is S, at the end) and resize the browser.
+  Rendered by render-wide.sh to wide-<screen>-<theme>.png.
+  The tokens and the shared control styles below are copied unchanged from mock.html (so this file opens on its own with a
+  double-click); everything new is under "Wide mode".
+-->
+<style>
+@font-face{font-family:Inter;font-weight:300;src:url(../../src/TaskApp.App/Assets/Fonts/Inter-Light.ttf)}
+@font-face{font-family:Inter;font-weight:400;src:url(../../src/TaskApp.App/Assets/Fonts/Inter-Regular.ttf)}
+@font-face{font-family:Inter;font-weight:500;src:url(../../src/TaskApp.App/Assets/Fonts/Inter-Medium.ttf)}
+@font-face{font-family:Inter;font-weight:600;src:url(../../src/TaskApp.App/Assets/Fonts/Inter-SemiBold.ttf)}
+:root{--bg:#F6F4EE;--card:#FFFEFB;--ink:#1F2421;--muted:#55635B;--faint:#626E67;--line:#DAD6CC;--stroke:#868C84;--accent:#2F5D4A;--accent-ink:#FFFFFF;--accent-soft:#E4EDE7;--nudge:#8A5A12;--nudge-soft:#F6ECDC;--focus:#2F5D4A;--error:#A04646;
+  --shadow-card:0 6px 24px rgba(0,0,0,.08)}
+.dark{--bg:#141716;--card:#1C201E;--ink:#E9ECE8;--muted:#A3AEA7;--faint:#8E9992;--line:#343B37;--stroke:#666E69;--accent:#8CC4A8;--accent-ink:#0F1A14;--accent-soft:#22302A;--nudge:#E3B66E;--nudge-soft:#2E2618;--focus:#8CC4A8;--error:#E59A9A;
+  --shadow-card:0 6px 24px rgba(0,0,0,.45)}
+*{box-sizing:border-box;margin:0}
+html{background:var(--bg)}
+svg.i{flex:none;fill:none;stroke:currentColor;stroke-linecap:round;stroke-linejoin:round}
+.bar{height:40px;flex:none;display:flex;align-items:center;padding:0 0 0 16px}
+.bar .name{font-size:12px;line-height:16px;font-weight:400;color:var(--muted);margin-left:8px;flex:1}
+.bar .cap{width:46px;height:40px;align-self:flex-start;display:grid;place-items:center;color:var(--muted)}
+.bar .cap span{width:36px;height:28px;border-radius:6px;display:grid;place-items:center}
+.mark{width:16px;height:16px;color:var(--accent)}
+.top{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;min-height:28px}
+.label{font-size:13px;line-height:18px;font-weight:500;color:var(--muted)}
+.link{display:inline-flex;align-items:center;gap:6px;font-size:13px;line-height:18px;font-weight:500;color:var(--muted);padding:4px 8px;border-radius:6px;margin-right:-8px}
+.link b{color:var(--ink);font-weight:600}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:20px;box-shadow:var(--shadow-card)}
+.nudge{display:inline-block;font-size:12px;line-height:16px;color:var(--nudge);background:var(--nudge-soft);padding:2px 8px 3px;border-radius:6px;margin-bottom:12px}
+.display{font-size:22px;line-height:28px;font-weight:600;text-wrap:balance}
+.subtitle{font-size:17px;line-height:24px;font-weight:600}
+.why{color:var(--muted);margin-top:8px}
+.actions{display:flex;gap:6px;margin-top:20px;align-items:center}
+button{all:unset;box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;gap:6px;white-space:nowrap;font:500 13px/18px Inter,sans-serif;border-radius:8px;padding:8px 12px;border:1px solid var(--stroke);color:var(--ink);background:transparent}
+button.primary{background:var(--accent);color:var(--accent-ink);border-color:var(--accent);font-weight:600;padding:8px 14px}
+button.ghost{border-color:transparent;color:var(--muted)}
+button.focus{outline:2px solid var(--focus);outline-offset:2px}
+button.off{opacity:.4}
+.section{font-size:12px;line-height:16px;font-weight:500;color:var(--faint);margin:0 0 8px 2px}
+.row{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:9px 2px;border-top:1px solid var(--line)}
+.row .hint{color:var(--faint);white-space:nowrap;font-size:12px;line-height:16px}
+.row .rm{display:grid;place-items:center;width:32px;height:32px;flex:none;margin:-6px -6px -6px 0;color:var(--muted)}
+.switch{display:flex;align-items:center;gap:10px;font-weight:400;font-size:13px;line-height:18px;color:var(--muted)}
+.sw{width:36px;height:20px;border-radius:10px;border:1.5px solid var(--stroke);position:relative}
+.sw:after{content:"";position:absolute;width:12px;height:12px;border-radius:50%;background:var(--stroke);top:2.5px;left:2.5px}
+.hint2{font-size:12px;line-height:16px;color:var(--faint)}
+.thenhead{display:flex;justify-content:space-between;align-items:center;margin-bottom:4px}.thenhead .section{margin:0 0 0 2px}.thenhead .link{margin:-4px -6px 0 0}
+.big3{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-top:20px}
+.big3 button{padding:12px 0 10px;flex-direction:column;gap:2px}.big3 .lbl{display:flex;align-items:center;gap:6px}
+.big3 .k2{font-size:12px;line-height:16px;font-weight:400;opacity:.7}
+.dl div{display:flex;align-items:flex-start;gap:8px;color:var(--muted);margin-bottom:6px}.dl svg{color:var(--accent);margin-top:2px}
+.chips{display:flex;align-items:center;gap:6px}
+.chip{font-size:13px;line-height:18px;font-weight:500;color:var(--muted);border:1px solid var(--stroke);border-radius:6px;padding:4px 10px}
+.chip.on{background:var(--accent-soft);border-color:var(--accent);color:var(--accent)}
+.in{border:1px solid var(--stroke);border-radius:8px;padding:7px 10px;background:var(--card);min-height:36px}.ph{color:var(--faint)}
+.ib{width:28px;height:28px;border-radius:6px;display:grid;place-items:center;color:var(--muted)}
+.dbox{min-height:72px;padding:8px 10px;border:1px solid var(--stroke);border-radius:8px;background:var(--card);color:var(--faint)}
+.ro{border:1px solid var(--line);border-radius:8px;padding:8px 10px;color:var(--muted);font-size:13px;line-height:18px;white-space:pre-wrap;overflow:hidden;position:relative}
+.prow{display:grid;grid-template-columns:92px 1fr;margin-bottom:12px}.prow .pt{font-size:12px;line-height:16px;color:var(--faint);padding-top:2px;font-variant-numeric:tabular-nums}
+.prow .pn{min-width:0}.prow.pm .pn>div:first-child{color:var(--muted)}.prow .pw{font-size:12px;line-height:16px;color:var(--faint)}
+.prow.pp{grid-template-columns:92px 1fr 28px}.prow.pp .ib{margin:-4px 0}
+
+/* ---------- Wide mode ---------- */
+body{background:var(--bg);color:var(--ink);font:400 14px/20px Inter,sans-serif;width:100vw;min-width:900px;height:100vh;display:flex;flex-direction:column;-webkit-font-smoothing:antialiased;overflow:hidden}
+/* Back keeps one place on every screen: the window's top left, whatever the page under it does. */
+.backrow{flex:none;height:26px;margin:4px 24px 4px 16px}.backrow .link{margin:0}
+/* One column: Now, End of day, the focus timer, From Copilot. 560 wide, starts at a fixed share of the height so a status line only pushes down. */
+.one{width:560px;margin:0 auto;padding-top:8vh}.one.top0{margin-top:34px} /* Now has no Back: the same start as the others */
+.one .card{padding:24px}
+.under{display:flex;justify-content:space-between;align-items:center;margin-top:20px}
+.then{margin-top:28px}
+/* List and task: the list on the paper, the task on one raised sheet that starts under the title bar. */
+.split{flex:1;min-height:0;display:grid;grid-template-columns:clamp(340px,32vw,440px) minmax(0,1fr)}
+.list{display:flex;flex-direction:column;min-height:0;min-width:0}
+.list .head{flex:none;padding:0 24px}.list .rows{flex:1;min-height:0;overflow:hidden;padding:0 12px;margin-top:12px}
+.list .lfoot{flex:none;padding:10px 24px 20px;display:flex;justify-content:flex-end}
+.rows.more+.lfoot{border-top:1px solid var(--line)}
+.li{position:relative;padding:9px 14px;border-radius:8px}.li .hint2{margin-top:1px}
+.li+.li:before{content:"";position:absolute;left:14px;right:14px;top:0;height:1px;background:var(--line)}
+.li.sel{background:var(--accent-soft)}.li.sel>div:first-child{color:var(--accent)}.li.sel .hint2{color:var(--muted)}
+.li.sel:before,.li.sel+.li:before{background:transparent!important}
+.li.kf{outline:2px solid var(--focus);outline-offset:-2px}
+.rows .section{margin:20px 0 6px 14px}
+.sheet{min-height:0;overflow:hidden;background:var(--card);border:1px solid var(--line);border-right:0;border-bottom:0;border-top-left-radius:12px;padding:32px 32px 0}
+.sheet .inner{max-width:680px;margin:0 auto}
+.sheet .h{margin:24px 0 8px 2px}.sheet .dbox{background:transparent}
+.sheet .addrow{display:flex;gap:6px;margin-top:8px}
+/* Triage: the card decides, the mail beside it explains on a quiet sheet (no shadow) down to the window's bottom, so the
+   card is still the one thing in front. Changed 2026-12-15: buttons each as wide as their words, in one line. */
+.tri{width:min(1000px,100% - 48px);margin:0 auto;padding-top:8vh;display:grid;grid-template-columns:500px minmax(0,1fr);column-gap:40px;height:100%;box-sizing:border-box}
+.tri .big3{grid-template-columns:auto 1fr auto auto}.tri .big3 button{padding:12px 8px 10px}
+.mail{margin-top:40px;margin-bottom:20px;min-width:0;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:20px;display:flex;flex-direction:column;min-height:0}
+.mail .subtitle{font-weight:500}.mail .body{color:var(--muted);margin-top:12px;overflow:auto}.mail .body p+p{margin-top:10px}.mail .link{margin:10px 0 0 -8px}
+/* Pages that use the width: Week and Plan. */
+.wpage{flex:1;min-height:0;width:min(1288px,100%);margin:0 auto;padding:4px 24px 20px;display:flex;flex-direction:column;overflow:hidden}
+.days{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:24px;margin-top:24px}
+.day .dh{font-size:13px;line-height:18px;font-weight:500;color:var(--muted);padding-bottom:8px;border-bottom:1px solid var(--line);margin-bottom:10px;font-variant-numeric:tabular-nums}
+.day.today .dh{color:var(--ink);font-weight:600}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:40px;margin-top:44px}.three{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:40px;margin-top:24px}
+.h2{font-size:13px;line-height:18px;font-weight:500;color:var(--muted);margin-bottom:8px}
+.plan{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);column-gap:56px;margin-top:24px}.wpage.narrow{width:min(1080px,100%)}
+.plan .ro{max-height:calc(100vh - 312px)} /* scrolls inside, so Copy stays in view */
+.ro.more{padding-right:16px}.ro.more:after{content:"";position:absolute;right:3px;top:4px;width:4px;height:60%;border-radius:2px;background:var(--faint)}
+.copy{margin:8px 0 0 -13px}
+</style></head><body>
+<script>
+const [screen,theme]=(location.hash.slice(1)||'alltasks-light').split('-');
+if(theme==='dark')document.documentElement.classList.add('dark');
+const L={'external-link':'<path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>',
+check:'<path d="M20 6 9 17l-5-5"/>',ellipsis:'<circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/>',
+inbox:'<polyline points="22 12 16 12 14 15 10 15 8 12 2 12"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/>',
+minus:'<path d="M5 12.75h14"/>',x:'<path d="M18 6 6 18"/><path d="m6 6 12 12"/>','arrow-left':'<path d="m12 19-7-7 7-7"/><path d="M19 12H5"/>',
+play:'<polygon points="6 3 20 12 6 21 6 3"/>',copy:'<rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>',
+'trash-2':'<path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/><line x1="10" x2="10" y1="11" y2="17"/><line x1="14" x2="14" y1="11" y2="17"/>',
+'chevron-down':'<path d="m6 9 6 6 6-6"/>',
+// New for wide mode: maximise and restore, drawn to the weight of the minimise and close glyphs.
+maximise:'<rect x="5.25" y="5.25" width="13.5" height="13.5" rx="2"/>',restore:'<rect x="5.25" y="8.25" width="10.5" height="10.5" rx="2"/><path d="M9 5.25h7.75a2 2 0 0 1 2 2V15"/>'};
+const I=(n,s=16)=>`<svg class="i" width="${s}" height="${s}" viewBox="0 0 24 24" stroke-width="${((s>=20?1.75:1.5)*24/s).toFixed(3)}">${L[n]}</svg>`;
+const MARK='<svg class="mark" viewBox="0 0 16 16"><circle cx="4.5" cy="8" r="3.25" fill="currentColor"/><rect x="9.5" y="6.75" width="5.5" height="2.5" rx="1.25" fill="currentColor"/></svg>';
+const bar=()=>`<div class="bar">${MARK}<span class="name">Task</span>${['minus',maxed()?'restore':'maximise','x'].map(n=>`<span class="cap"><span>${I(n)}</span></span>`).join('')}</div>`;
+// Maximised (a full-HD monitor, or the laptop's work area at 150 %) shows Restore; a window dragged wide shows Maximise.
+const maxed=()=>innerWidth>=1920||(innerWidth===1280&&innerHeight<700);
+const back=`<div class="backrow"><span class="link">${I('arrow-left')}<span>Back</span></span></div>`;
+const link=(i,t)=>`<span class="link">${I(i)}<span>${t}</span></span>`;
+const CHEV=`<svg class="i" width="16" height="16" viewBox="0 0 24 24" stroke-width="2.25" style="margin:0 -2px 0 -2px"><path d="m6 9 6 6 6-6"/></svg>`;
+const row=(t,w)=>`<div class="row"><span>${t}</span><span class="hint">${w}</span></div>`;
+
+/* All tasks: the list, and the task page (today's "Details") beside it. */
+const OWED=[['Send Sam the revised Q1 staffing numbers','Due tomorrow · from Sam Rivers · waiting 4 days'],['Approve the vendor invoice for the March offsite','Due Fri 18 Dec · from Priya Nair · waiting 1 day'],
+['Book the room for the design review','from Sam Rivers · waiting 2 days'],['Reply about the Tuesday call','from Jonas Berg · asked today'],['Order the new badge printer','from Jonas Berg · waiting 5 days']];
+const WAIT=[['Send me the vendor quote for the March offsite','Waiting on Sam Rivers · asked 7 days ago'],['Confirm the catering numbers','Waiting on Priya Nair · asked 2 days ago'],['Get the lease copy from facilities','from Alex Kim · asked 3 days ago · Waiting on someone']];
+const li=(sel,kf)=>([t,w],i)=>`<div class="li${i===sel?' sel'+(kf?' kf':''):''}"><div>${t}</div><div class="hint2">${w}</div></div>`;
+const list=(sel,wsel,kf)=>`<div class="list">${back}<div class="head"><div class="top"><span class="label">All tasks</span></div><div class="in"><span class="ph">Search tasks and contacts</span></div><button style="margin-top:12px">Everyone ${CHEV}</button></div>
+<div class="rows">${OWED.map(li(sel,kf)).join('')}<div class="section">Waiting on</div>${WAIT.map(li(wsel,kf)).join('')}</div>
+<div class="lfoot"><span class="switch"><span class="sw"></span>Include done and dropped</span></div></div>`;
+const line=([k,t,w,mail])=>k==='c'?`<div class="row" style="align-items:flex-start"><div>${t}<div class="hint2">${w}</div></div><span class="rm">${I('trash-2')}</span></div>`
+:`<div class="row"><div class="hint2">${t} · ${w}</div>${mail?`<span class="rm">${I('external-link')}</span>`:''}</div>`;
+const task=({title,meta,acts,chip=-1,lines,quiet})=>`<div class="sheet"><div class="inner"><div class="display">${title}</div><div class="why" style="margin-top:4px">${meta}</div><div class="actions" style="margin-top:16px">${acts}</div>
+${chip<0?'':`<div class="section h">Status</div><div class="chips">${['No status','In progress','Waiting on someone'].map((c,i)=>`<span class="chip${i===chip?' on':''}">${c}</span>`).join('')}</div>`}
+<div class="section h">Update</div><div class="dbox">Add an update, like “Sam says Friday”</div><div class="addrow"><button class="off${quiet?'':' primary'}">Add</button><button class="ghost">Ask Copilot about this</button></div>
+<div class="section h" style="margin-bottom:4px">Timeline</div>${lines.map(line).join('')}</div></div>`;
+const T1=task({title:OWED[0][0],meta:'from Sam Rivers · In progress',acts:`<button>Done</button><button class="ghost">${I('external-link')}Open in Outlook</button>`,chip:1,
+lines:[['c','Sam says Friday works, but wants the regional split first. Priya has the split from last quarter, so start from hers.','Today 09:40'],['s','Status: In progress','Today 09:38'],['c','Sent the draft to Priya for a check','Fri 11 Dec 16:12'],['s','Follow-up mail','Fri 11 Dec 10:02',1],['s','Due date moved from Fri 11 Dec to Tue 15 Dec','Thu 10 Dec 08:15'],['s','Created from mail','Thu 10 Dec 08:15',1]]});
+const T2=task({title:WAIT[0][0],meta:'Waiting on Sam Rivers · asked 7 days ago · due Friday',acts:`<button class="primary">${I('external-link')}Chase</button><button>Still waiting</button><button>Done</button><button>Drop</button>`,quiet:true,
+lines:[['c','Sam is out until Wednesday','Fri 11 Dec 14:20'],['s','Created from a mail you sent','Mon 7 Dec 11:05',1]]});
+
+/* Week. */
+const done=a=>`<div class="dl">${a.map(t=>`<div>${I('check')}<span>${t}</span></div>`).join('')}</div>`;
+const DAYS=[['Tue 8',['File the travel receipts','Reply to Robin about parking']],['Wed 9',['Send the Q4 staffing numbers','Book the train for the customer visit']],['Thu 10',[]],['Fri 11',['Send the onboarding pack to Priya','Reply to Priya about the budget','Check the badge list with Jonas','Move the design review to Monday','Order the name cards']],['Today',['Confirm the room for the design review','Thank Maya for the venue list']]];
+const slipped=`<div class="h2">Slipped</div>${row('Reply to Jonas about the lease','Due Tue 8 Dec')}${row('Send the vendor pack to Priya','Due Wed 9 Dec · snoozed 3 times')}${row('Confirm the venue for the offsite','Due Fri 11 Dec')}${row('Review the onboarding checklist','Snoozed 4 times')}`;
+const owed=`<div class="h2">Who you owe most</div>${row('Sam Rivers','3 open · oldest 5 days')}${row('Priya Nair','2 open · oldest 2 days')}${row('Robin Vale','2 open · oldest 4 days')}${row('Jonas Berg','1 open · oldest today')}`;
+const whead=`<div class="top" style="margin-bottom:8px"><span class="label">This week <span class="hint2" style="margin-left:8px;font-weight:400">8 – 14 Dec</span></span><span class="link">Earlier</span></div><div class="display">11 done this week.</div>`;
+
+/* Plan. */
+const p=(t,title,why,m,prep)=>`<div class="prow${m?' pm':''}${prep?' pp':''}"><span class="pt">${t}</span><div class="pn"><div>${title}</div>${why?`<div class="pw">${why}</div>`:''}</div>${prep?`<span class="ib">${I('copy')}</span>`:''}</div>`;
+const PROMPT='Help me plan today, Monday 14 December 2026 (2026-12-14). Look at my calendar for today. These are my open tasks, most important first:\n1. "Reply to Alex about the Tuesday call" (from "Alex Kim"; due today; about 5 minutes)\n2. "Send Sam the revised Q1 staffing numbers" (from "Sam Rivers"; due Tuesday 15 December 2026; about 30 minutes)\n3. "Draft the vendor summary for Priya" (from "Priya Nair"; due Wednesday 16 December 2026; about 1 hour 30 minutes)\n4. "Order the new badge printer" (from "Jonas Berg"; about 5 minutes)\n5. "Review the onboarding checklist" (from "Priya Nair"; about 1 hour 30 minutes)\n6. "Compare the three venue offers" (from "Robin Vale"; about 2 hours)\nFit them into today\'s free time around my meetings, the most important first. Leave 15 minutes before each meeting I organise. Don\'t create, move or decline any meeting. Answer as a short list: start time, then what to do.';
+
+const S={
+now:()=>`<div class="one top0"><div class="top"><span class="label">Now</span><span style="display:flex;align-items:center;margin-right:-6px"><span class="link" style="margin:0">${I('inbox')}<span><b>4</b> to triage</span></span><span class="ib">${I('ellipsis')}</span></span></div>
+<div class="card"><span class="nudge">Sam asked again today</span><div class="display">Send Sam the revised Q1 staffing numbers</div><div class="why">Due tomorrow · from Sam · waiting 4 days</div><div class="actions"><button class="primary focus">${I('play')}Start 10 min</button><button>Done</button><button>More ${CHEV}</button></div></div>
+<div class="then"><div class="thenhead"><div class="section">Then</div><span class="link">All tasks</span></div>${row("Review Priya's onboarding checklist",'Due in 2 days')}${row('Book the room for the design review','Waiting 2 days')}</div>
+<div class="under"><span class="switch"><span class="sw"></span>Quick wins first</span><span class="hint2">Ctrl+Alt+Space to capture</span></div></div>`,
+alltasks:()=>`<div class="split">${list(0)}${T1}</div>`,
+waiting:()=>`<div class="split">${list(-1,0)}${T2}</div>`,
+triage:()=>`${back}<div class="tri"><div><div class="top"><span class="label">Morning triage</span><span class="hint2">3 of 7</span></div>
+<div class="card"><div class="display">Approve the vendor invoice for the March offsite</div><div class="why">Due in 4 days · from Jordan · asked today</div>
+<div class="big3"><button class="primary focus"><span class="lbl">${I('check')}Keep</span></button><button>Snooze till tomorrow</button><button>Not for me</button><button>Already done</button></div></div>
+<div class="under"><span class="hint2">K keep · S snooze · D done · N not for me · Esc stop</span><span class="link">Undo</span></div></div>
+<div class="mail"><div class="subtitle">Invoice for the March offsite</div><div class="hint2" style="margin-top:4px">Jordan Lee · Today 07:42</div>
+<div class="body"><p>Hi Alex,</p><p>Could you approve the invoice for the March offsite by Friday? Priya needs it to book the venue, and they only hold the date until the weekend.</p><p>The total is unchanged from the quote. The PO number is 4471-B, and the cost centre is the same as last year. I can send the signed quote again if that helps.</p></div>${link('external-link','Open in Outlook')}</div></div>`,
+week:()=>`${back}<div class="wpage">${whead}<div class="days">${DAYS.map(([d,a])=>`<div class="day${d==='Today'?' today':''}"><div class="dh">${d}</div>${done(a)}</div>`).join('')}</div><div class="two"><div>${slipped}</div><div>${owed}</div></div></div>`,
+weeksections:()=>`${back}<div class="wpage">${whead}<div class="three"><div><div class="h2">Done</div>${done(DAYS.flatMap(d=>d[1]).reverse().slice(0,5))}<span class="link" style="margin-left:-8px">and 6 more</span></div><div class="stack">${slipped}</div><div class="stack">${owed}</div></div></div>`,
+plan:()=>`${back}<div class="wpage narrow"><div class="top" style="margin-bottom:8px"><span class="label">Plan my day</span></div><div class="display">4 tasks fit before 17:30.</div><div class="hint2" style="margin-top:6px">A suggestion only. Nothing is added to your calendar.</div>
+<div class="plan"><div>${p('10:15–10:20','Reply to Alex about the Tuesday call','Due today · from Alex Kim · asked today')}${p('10:20–10:25','Order the new badge printer','from Jonas Berg · waiting 5 days')}${p('10:30–11:00','Team sync','',1,1)}${p('11:00–11:30','Send Sam the revised Q1 staffing numbers','Due tomorrow · from Sam Rivers · waiting 4 days')}${p('11:30–13:00','Draft the vendor summary for Priya','Due Wed 16 Dec · from Priya Nair · waiting 1 day')}${p('13:00–14:00','Design review','',1,1)}${p('14:00–15:30','Customer visit','',1,1)}${p('16:00–16:30','1:1 with Robin','',1,1)}
+<div class="label" style="margin:24px 0 10px">Won't fit today</div>${p('1 h 30 min','Review the onboarding checklist','from Priya Nair · waiting 2 days')}${p('2 h','Compare the three venue offers','from Robin Vale · waiting 4 days')}</div>
+<div><div class="label">For Copilot</div><div class="hint2" style="margin:4px 0 10px">Copilot sees your meetings; Task doesn't. Copy this, then paste it into Copilot.</div><div class="ro">${PROMPT}</div><button class="ghost copy">Copy for Copilot</button></div></div></div>`,
+copilot:()=>`${back}<div class="one"><div class="top"><span class="label">From Copilot</span><span class="hint2">1 of 3</span></div><div class="subtitle" style="margin-bottom:10px">3 things to look at from Copilot.</div>
+<div class="card"><div class="display">Send Priya the updated vendor shortlist</div><div class="why">from Priya Nair · due Wed 16 Dec · in a Teams chat</div><div style="display:flex;align-items:center;gap:8px;margin:8px 0 0 -8px"><span class="link" style="margin:0">${I('external-link')}<span>Open in Teams</span></span><span class="hint2">opens teams.microsoft.com</span></div>
+<div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:20px"><button class="primary">${I('check')}Keep</button><button>Dismiss</button></div></div>
+<div class="under"><span></span><span class="link">Dismiss the rest</span></div></div>`
+};
+// Drawn again on every resize: the Restore glyph, and the edge lines and scroll thumbs that show only when something scrolls.
+const draw=()=>{document.body.innerHTML=bar()+S[screen]();
+for(const e of document.querySelectorAll('.list .rows,.ro'))e.classList.toggle('more',e.scrollHeight>e.clientHeight+1);};
+draw();addEventListener('resize',draw);document.fonts.ready.then(draw);
+</script></body></html>

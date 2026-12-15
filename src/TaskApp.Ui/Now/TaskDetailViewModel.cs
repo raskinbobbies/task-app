@@ -1,0 +1,511 @@
+using System.Collections.ObjectModel;
+using TaskApp.Core;
+using TaskApp.Ui.Copilot;
+
+namespace TaskApp.Ui.Now;
+
+/// <summary>
+/// One task's page: its status, a comment box and the timeline of everything that happened to it
+/// (<c>TaskService.History</c>, newest first). Opened from an All tasks row and the Now card's menu.
+/// </summary>
+public sealed class TaskDetailViewModel : Observable
+{
+    public const string CommentErrorText = "Couldn't save that comment. Try again.";
+    public const string GoneText = "That task no longer exists.";
+    public const string CommentGoneText = "That comment was already gone.";
+
+    private readonly CoreGateway _core;
+    private readonly TimeProvider _clock;
+    private IMailOpener? _opener;
+    private TaskItem? _task;
+    private AllTasksViewModel? _list;
+    private bool _beside;
+    private TaskRow? _row; // the list's row for the task last shown
+    private readonly List<(Func<AllTasksViewModel, AsyncCommand> Theirs, AsyncCommand Ours)> _onRow = [];
+    private string _comment = string.Empty;
+    private readonly Dictionary<Guid, string> _drafts = []; // updates not added yet, per task; gone when Task closes
+    private string? _error;
+    private string? _note;
+    private Guid? _openId;
+    private bool _loaded;
+    private int _refresh;
+    private (TaskItem Before, TaskItem After)? _undo;
+    private TaskEvent? _deleted; // the comment just deleted, kept in memory only while its Undo shows
+
+    public TaskDetailViewModel(CoreGateway core, TimeProvider clock)
+    {
+        _core = core;
+        _clock = clock;
+        AddCommentCommand = new AsyncCommand(AddComment, () => HasComment);
+        DeleteCommentCommand = new AsyncCommand(p => DeleteComment(p as TimelineLine));
+        SetStatusCommand = new AsyncCommand(p => SetStatus(p as StatusChoice), () => CanSetStatus);
+        OpenInOutlookCommand = new AsyncCommand(p => OpenInOutlook((p as TimelineLine)?.MailId));
+        OpenTaskMailCommand = new AsyncCommand(() => OpenInOutlook(_task is null ? null : TaskMail.IdOf(_task)));
+        DoneCommand = new AsyncCommand(Done, () => CanDone);
+        UndoCommand = new AsyncCommand(Undo, () => _undo is not null);
+        RestoreCommentCommand = new AsyncCommand(RestoreComment, () => _deleted is not null);
+        ChaseCommand = OnRow(list => list.ChaseCommand);
+        StillWaitingCommand = OnRow(list => list.StillWaitingCommand);
+        ShowReplyCommand = OnRow(list => list.ShowReplyCommand);
+        NotYetCommand = OnRow(list => list.NotYetCommand, after: async (done, _) => { await done; await RefreshAsync(); });
+        DropCommand = OnRow(list => list.DropWaitingCommand, closes: true);
+        CloseCommand = new AsyncCommand(() => { SetDeleted(null); Closed?.Invoke(); return Task.CompletedTask; });
+        RetryCommand = new AsyncCommand(() => RefreshAsync(), () => CanRetry);
+    }
+
+    /// <summary>"Back": the view returns to where it came from.</summary>
+    public event Action? Closed;
+
+    /// <summary>Wires "Open in Outlook" on mail lines (null: no buttons). Set before <see cref="OpenAsync"/>.</summary>
+    public void UseMailOpener(IMailOpener? opener) => _opener = opener;
+
+    /// <summary>Wires "Ask Copilot about this" (null: no button). Set before <see cref="OpenAsync"/>. The panel reads the
+    /// clipboard only when the owner presses Paste, and never contacts Copilot.</summary>
+    public void UseCopilot(ICopilotHost? host) =>
+        Ask = host is null ? null : new AskCopilotViewModel(_core, host, _clock, () => RefreshAsync());
+
+    /// <summary>The "Ask Copilot about this" panel (<c>docs/COPILOT.md</c>, F12); null when the app has no clipboard.</summary>
+    public AskCopilotViewModel? Ask { get; private set; }
+
+    public bool HasAsk => Ask is not null && _task is not null;
+
+    public AsyncCommand AddCommentCommand { get; }
+
+    /// <summary>Parameter: a comment's <see cref="TimelineLine"/>.</summary>
+    public AsyncCommand DeleteCommentCommand { get; }
+
+    /// <summary>Parameter: a <see cref="StatusChoice"/> from <see cref="StatusChoices"/>. The current one does nothing; "No status" clears.</summary>
+    public AsyncCommand SetStatusCommand { get; }
+
+    /// <summary>Parameter: a mail <see cref="TimelineLine"/>.</summary>
+    public AsyncCommand OpenInOutlookCommand { get; }
+
+    /// <summary>Done, as on Now and in All tasks: the same <c>TaskService.Done</c> (so the timeline gets its "Done" line) and
+    /// the same Undo. The page stays on the closed task.</summary>
+    public AsyncCommand DoneCommand { get; }
+
+    /// <summary>"Done · Undo": puts the task back as it was. Stays until the next action here or until another task opens.</summary>
+    public AsyncCommand UndoCommand { get; }
+
+    public bool CanDone => _task is { IsOpen: true };
+    public bool HasUndo => _undo is not null;
+    public string UndoText => _undo is not null ? "Done · " : string.Empty;
+
+    /// <summary>"Comment deleted · Undo": puts the comment back with its text, date and place. Like Done's Undo it has no
+    /// timer; it ends with another delete, an added update, Back or another task opening. Separate from Done's Undo.</summary>
+    public AsyncCommand RestoreCommentCommand { get; }
+
+    public bool HasDeletedComment => _deleted is not null;
+
+    public AsyncCommand CloseCommand { get; }
+
+    /// <summary>"Try again" after the first load failed.</summary>
+    public AsyncCommand RetryCommand { get; }
+
+    public bool CanRetry => _task is null && _openId is not null && _error == NowViewModel.LoadErrorText;
+
+    public ObservableCollection<TimelineLine> Lines { get; } = [];
+
+    public Guid? TaskId => _task?.Id;
+
+    /// <summary>The task this page is for, also while it loads.</summary>
+    public Guid? OpenId => _openId;
+    public string Summary => _task?.Summary ?? string.Empty;
+    public bool HasTask => _task is not null;
+
+    /// <summary>"from Sam Rivers · In progress" under the title; beside the list, an ask you sent says what its row says.</summary>
+    public string Meta => _task is null ? string.Empty : Row is { IsWaiting: true } row ? row.Explanation : string.Join(" · ", new[]
+    {
+        _task.Requester is { Length: > 0 } who ? IsAsk ? $"Waiting on {who}" : $"from {who}" : null,
+        _task.IsOpen ? (_task.Progress == TaskProgress.None ? null : TaskText.StatusLabel(_task.Progress)) : ClosedText(_task),
+    }.Where(p => p is not null));
+
+    /// <summary>The status control. Hidden for a closed task (closing reset it; comments still work) and for an ask beside the list.</summary>
+    public bool CanSetStatus => _task is { IsOpen: true } && !IsAsk;
+
+    public IReadOnlyList<StatusChoice> StatusChoices => TaskText.StatusChoices(_task?.Progress ?? TaskProgress.None);
+
+    public bool IsEmpty => _loaded && _task is not null && Lines.Count == 0;
+    public string EmptyText => "No updates yet. Add one above.";
+
+    /// <summary>The comment box. Add is enabled once it holds something other than spaces. What isn't added yet is kept for
+    /// its own task while Task runs (Back, another task, a closed window), until it is added or emptied.</summary>
+    public string CommentText
+    {
+        get => _comment;
+        set
+        {
+            if (!Set(ref _comment, value ?? string.Empty)) return;
+            if (_openId is { } id)
+            {
+                if (HasComment) _drafts[id] = _comment;
+                else _drafts.Remove(id);
+            }
+            Raise(nameof(HasComment));
+            AddCommentCommand.RaiseCanExecuteChanged();
+        }
+    }
+
+    public bool HasComment => !string.IsNullOrWhiteSpace(_comment);
+
+    /// <summary>A quiet line when something failed (a load, a save, a mail that wouldn't open); empty otherwise.</summary>
+    public string? Status => _error ?? _note;
+    public bool HasStatus => Status is not null;
+
+    /// <summary>The failure part of <see cref="Status"/> (drawn as an error), and the plain notice (drawn quietly).</summary>
+    public string? Error => _error;
+    public bool HasError => _error is not null;
+    public string? Note => _error is null ? _note : null;
+    public bool HasNote => Note is not null;
+
+    private static string ClosedText(TaskItem t) => t.State == TaskState.Done ? "Done" : t.NotMine ? "Not for me" : "Dropped";
+
+    /// <summary>Shows a task's page, with the update left unsaved on it and no error left from another task.</summary>
+    public Task OpenAsync(Guid id)
+    {
+        (_task, _loaded, _error, _note, _openId) = (null, false, null, null, id);
+        _undo = null;
+        SetDeleted(null);
+        Ask?.Clear();
+        CommentText = _drafts.GetValueOrDefault(id, string.Empty); // _openId is this task by now
+        Lines.Clear();
+        return ShowLoadingAsync(RefreshAsync(id), id);
+    }
+
+    /// <summary>Beside the wide list the page is on screen while it loads. A quick load swaps it in one go; a slow one empties it
+    /// first, so the last task never stands there as if it were this one.</summary>
+    private async Task ShowLoadingAsync(Task load, Guid id)
+    {
+        if (await Task.WhenAny(load, Task.Delay(100)) != load && _openId == id && _task is null) RaiseAll();
+        await load;
+    }
+
+    /// <summary>Shows no task (the wide list has none). Drafts are kept.</summary>
+    public void Clear()
+    {
+        _refresh++; // a load still running is for nothing now
+        (_task, _loaded, _error, _note, _openId, _undo) = (null, false, null, null, null, null);
+        SetDeleted(null);
+        Ask?.Clear();
+        CommentText = string.Empty;
+        Lines.Clear();
+        RaiseAll();
+    }
+
+    /// <summary>Takes Done over while the page stands beside the wide list, whose own Done also moves to the next row and offers
+    /// the Undo. Returns null when the page should do it itself.</summary>
+    public Func<Guid, Task?>? DoneInList { get; set; }
+
+    /// <summary>What to do once Drop has run beside the list, as after <see cref="DoneInList"/>.</summary>
+    public Func<Task, Task>? AfterDrop { get; set; }
+
+    /// <summary>The page stands beside the wide list, so it has what a row's buttons do below the breakpoint.</summary>
+    public bool Beside
+    {
+        get => _beside;
+        set
+        {
+            if (_beside == value) return;
+            (_beside, _row) = (value, null);
+            FindRow();
+            RaiseAll();
+        }
+    }
+
+    /// <summary>The list the page stands beside. Its rows say what the task offers, and its commands do it.</summary>
+    public void UseList(AllTasksViewModel list)
+    {
+        _list = list;
+        list.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == string.Empty && _task is not null && FindRow()) RaiseAll();
+        };
+        foreach (var (theirs, ours) in _onRow) theirs(list).CanExecuteChanged += (_, _) => ours.RaiseCanExecuteChanged();
+    }
+
+    /// <summary>The shown task's open row; null on a page of its own, for a closed task and while a task loads, so that no action
+    /// reaches the task before or after it.</summary>
+    public TaskRow? Row => _task is { IsOpen: true } task && _row?.Id == task.Id ? _row : null;
+
+    /// <summary>An ask you sent, beside the list: it waits on someone, so "from" and the status chips don't fit it.</summary>
+    public bool IsAsk => _beside && _task is { Direction: TaskDirection.Waiting };
+    public bool IsOpenAsk => Row is { IsWaiting: true };
+    public bool HasChase => Row is { HasChase: true };
+    public bool HasReply => Row is { HasReply: true };
+    public bool HasReplyMail => Row is { HasReplyMail: true };
+    public string DoneName => Row is { IsWaiting: true } row ? row.DoneName : "Mark this task done";
+
+    /// <summary>The row's own actions, on the task shown: the list's commands, so the Undo, the errors and the next row are the list's.</summary>
+    public AsyncCommand ChaseCommand { get; }
+    public AsyncCommand StillWaitingCommand { get; }
+    public AsyncCommand DropCommand { get; }
+    public AsyncCommand ShowReplyCommand { get; }
+    public AsyncCommand NotYetCommand { get; }
+
+    private AsyncCommand OnRow(Func<AllTasksViewModel, AsyncCommand> theirs, bool closes = false, Func<Task, Guid, Task>? after = null)
+    {
+        var ours = new AsyncCommand(() =>
+        {
+            if (_list is not { } list || Row is not { } row) return Task.CompletedTask;
+            var done = theirs(list).ExecuteAsync(row);
+            if (after is not null) return after(done, row.Id);
+            return closes && AfterDrop is { } drop ? drop(done) : done;
+        }, () => _list is { } list && Row is not null && theirs(list).CanExecute(null));
+        _onRow.Add((theirs, ours));
+        return ours;
+    }
+
+    /// <summary>Reads the shown task's row again; whether it changed. A row the list lost (another search) stays while its task is open.</summary>
+    private bool FindRow()
+    {
+        var was = _row;
+        if (_beside && _task is { } task) _row = _list?.OpenRow(task.Id) ?? (was?.Id == task.Id ? was : null);
+        return _row != was;
+    }
+
+    /// <summary>The task's own mail, for "Open in Outlook" beside Done (wide only; narrow has it on the row).</summary>
+    public AsyncCommand OpenTaskMailCommand { get; }
+    public bool HasMail => _opener is not null && _task is not null && TaskMail.IdOf(_task) is not null;
+
+    /// <summary>Reloads the page (the task or its history changed elsewhere). The latest call wins.</summary>
+    public Task RefreshAsync() => _openId is { } id ? RefreshAsync(id) : Task.CompletedTask;
+
+    private async Task RefreshAsync(Guid id)
+    {
+        var seq = ++_refresh;
+        try
+        {
+            var (task, events, offered) = await _core.RunAsync(s =>
+            {
+                var t = s.Get(id);
+                return (t, s.History(id), t is not null && s.ReplyOffered(t));
+            });
+            if (seq != _refresh) return;
+            if (task is null)
+            {
+                (_task, _note) = (null, GoneText); // a quiet, polite line (not an error): the task was deleted or never existed
+                Ask?.Clear();
+                Lines.Clear();
+            }
+            else
+            {
+                var lines = TaskTimeline.Build(task, events, _clock, _opener is not null); // can throw: before anything is set
+                // A good load ends the load errors; a save error stays until the next action.
+                (_task, _error) = (task, _error is NowViewModel.LoadErrorText ? null : _error);
+                if (_note == GoneText) _note = null;
+                FindRow();
+                // A row a search has dropped is only remembered here, so nothing else ends its reply offer.
+                if (!offered && _row is { HasReply: true } row && row.Id == id && _list?.OpenRow(id) is null)
+                    _row = row with { ReplyLine = null, ReplyId = null };
+                Ask?.Show(task);
+                if (!lines.SequenceEqual(Lines))
+                {
+                    Lines.Clear();
+                    foreach (var line in lines) Lines.Add(line);
+                }
+            }
+            _loaded = true;
+        }
+        catch (Exception ex)
+        {
+            UiLog.Error("task detail refresh", ex);
+            if (seq != _refresh) return;
+            _error ??= NowViewModel.LoadErrorText; // a save error stays the thing to read
+        }
+        RaiseAll();
+    }
+
+    private async Task AddComment()
+    {
+        if (_task is not { } task || !HasComment) return;
+        var text = _comment;
+        SetError(null);
+        _undo = null;
+        try
+        {
+            await _core.ActAsync(s => s.AddComment(task.Id, text));
+            // Only now: a save that failed leaves the deleted comment's Undo, the one copy of its text.
+            if (IsShowing(task.Id)) SetDeleted(null);
+            // Another task's page may be open by now (while this saved): leave its box alone. Nor over what was typed since.
+            if (_openId == task.Id)
+            {
+                if (_comment == text) CommentText = string.Empty;
+            }
+            else if (_drafts.GetValueOrDefault(task.Id) == text) _drafts.Remove(task.Id);
+        }
+        catch (Exception ex)
+        {
+            UiLog.Error("task comment add", ex);
+            if (IsShowing(task.Id)) SetError(CommentErrorText); // the text stays in the box
+            else SetNote($"Couldn't save your update on “{task.Summary}”."); // kept as that task's draft; say so here
+        }
+        if (IsShowing(task.Id)) await RefreshAsync(task.Id);
+    }
+
+    private async Task DeleteComment(TimelineLine? line)
+    {
+        if (_task is not { } task || line is not { IsComment: true }) return;
+        SetError(null);
+        try
+        {
+            var deleted = await _core.ActAsync(s =>
+            {
+                var comment = s.History(task.Id).FirstOrDefault(e => e.Seq == line.Seq); // the copy Undo puts back
+                return s.DeleteComment(task.Id, line.Seq) ? comment : null;
+            });
+            if (IsShowing(task.Id))
+            {
+                if (deleted is null) SetNote(CommentGoneText); // gone already (another window): the refresh drops the line
+                else
+                {
+                    SetDeleted(null); // the line goes and comes back, so a second delete is announced too
+                    SetDeleted(deleted);
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            UiLog.Error("task comment delete", ex);
+            if (IsShowing(task.Id)) SetError(NowViewModel.SaveErrorText);
+        }
+        if (IsShowing(task.Id)) await RefreshAsync(task.Id);
+    }
+
+    private async Task RestoreComment()
+    {
+        if (_deleted is not { } comment || _task?.Id != comment.TaskId) return;
+        SetError(null);
+        SetDeleted(null);
+        try
+        {
+            await _core.ActAsync(s => s.RestoreComment(comment));
+        }
+        catch (Exception ex)
+        {
+            UiLog.Error("task comment restore", ex);
+            if (IsShowing(comment.TaskId))
+            {
+                SetError(NowViewModel.SaveErrorText);
+                if (_deleted is null) SetDeleted(comment); // the text is only here now: offer it again
+            }
+        }
+        if (IsShowing(comment.TaskId)) await RefreshAsync(comment.TaskId);
+    }
+
+    private void SetDeleted(TaskEvent? comment)
+    {
+        _deleted = comment;
+        Raise(nameof(HasDeletedComment));
+        RestoreCommentCommand.RaiseCanExecuteChanged();
+    }
+
+    private async Task SetStatus(StatusChoice? choice)
+    {
+        // The ticked chip does nothing: "No status" is the way to clear it.
+        if (_task is not { IsOpen: true } task || choice is null || choice.Progress == task.Progress) return;
+        SetError(null);
+        var progress = choice.Progress;
+        try
+        {
+            await _core.ActAsync(s => s.SetProgress(task.Id, progress));
+        }
+        catch (Exception ex)
+        {
+            UiLog.Error("task status", ex);
+            if (IsShowing(task.Id)) SetError(NowViewModel.SaveErrorText);
+        }
+        if (IsShowing(task.Id)) await RefreshAsync(task.Id);
+    }
+
+    private async Task Done()
+    {
+        if (_task is not { IsOpen: true } task) return;
+        if (DoneInList?.Invoke(task.Id) is { } done)
+        {
+            await done;
+            return;
+        }
+        SetError(null);
+        _undo = null;
+        try
+        {
+            // Read again here: the page's copy may be stale (closed in another window since). Done on a closed task would
+            // re-stamp its close time, and an Undo for it would put back what the owner closed on purpose.
+            var result = await _core.ActAsync(s =>
+                s.Get(task.Id) is { IsOpen: true } before ? ((TaskItem, TaskItem)?)(before, s.Done(task.Id)) : null);
+            if (result is { } r && IsShowing(task.Id)) _undo = r;
+        }
+        catch (Exception ex)
+        {
+            UiLog.Error("task done", ex);
+            if (IsShowing(task.Id)) SetError(NowViewModel.SaveErrorText);
+        }
+        if (IsShowing(task.Id)) await RefreshAsync(task.Id);
+    }
+
+    private async Task Undo()
+    {
+        if (_undo is not { } u || _task is not { } task) return;
+        SetError(null);
+        _undo = null;
+        try
+        {
+            // Changed elsewhere since (another window, a new mail): this Undo is stale and says so instead of overwriting.
+            var restored = await _core.ActAsync(s =>
+            {
+                if (s.Get(u.Before.Id) is not { } now || !WaitingActions.StillAsLeft(now, u.After)) return false;
+                s.Restore(u.Before);
+                return true;
+            });
+            if (!restored && IsShowing(task.Id)) SetNote(WaitingActions.StaleUndoText);
+        }
+        catch (Exception ex)
+        {
+            UiLog.Error("task done undo", ex);
+            if (IsShowing(task.Id)) SetError(NowViewModel.SaveErrorText);
+        }
+        if (IsShowing(task.Id)) await RefreshAsync(task.Id);
+    }
+
+    private async Task OpenInOutlook(string? mailId)
+    {
+        if (_opener is not { } opener || mailId is not { } id || _openId is not { } task) return;
+        SetNote(null);
+        var message = TaskMail.Message(await TaskMail.OpenAsync(opener, id, "task detail"));
+        if (_openId == task) SetNote(message); // never on the next task's page
+    }
+
+    /// <summary>The page still shows this task: a save or delete that finished late must not touch another's page.</summary>
+    private bool IsShowing(Guid id) => _task?.Id == id;
+
+    private void SetNote(string? text)
+    {
+        _note = text;
+        RaiseStatus();
+    }
+
+    private void SetError(string? text)
+    {
+        _error = text;
+        RaiseStatus();
+    }
+
+    private void RaiseStatus()
+    {
+        foreach (var name in new[] { nameof(Status), nameof(HasStatus), nameof(Error), nameof(HasError), nameof(Note), nameof(HasNote) })
+            Raise(name);
+        RetryCommand.RaiseCanExecuteChanged();
+    }
+
+    private void RaiseAll()
+    {
+        Raise(string.Empty);
+        SetStatusCommand.RaiseCanExecuteChanged();
+        AddCommentCommand.RaiseCanExecuteChanged();
+        RetryCommand.RaiseCanExecuteChanged();
+        DoneCommand.RaiseCanExecuteChanged();
+        foreach (var (_, ours) in _onRow) ours.RaiseCanExecuteChanged();
+        UndoCommand.RaiseCanExecuteChanged();
+        RestoreCommentCommand.RaiseCanExecuteChanged();
+    }
+}

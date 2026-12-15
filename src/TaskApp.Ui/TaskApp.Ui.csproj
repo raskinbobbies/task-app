@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- View models and Core wiring with no WPF dependency, so they build and test on any OS. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="TaskApp.Ui.Tests" />
+    <InternalsVisibleTo Include="TaskApp.App.Tests" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\TaskApp.Core\TaskApp.Core.csproj" />
+    <ProjectReference Include="..\TaskApp.Extraction\TaskApp.Extraction.csproj" />
+    <ProjectReference Include="..\TaskApp.Pipeline\TaskApp.Pipeline.csproj" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,43 @@
+== Qwen3-4B-Instruct-2507-Q4_K_M.gguf (2381 MB)
+load 1.0 s | backend Metal (Apple Silicon), GPU layers 99 | Darwin 27.0.0 Darwin Kernel Version 27.0.0: Tue Aug 11 21:02:59 PDT 2026; root:xnu-13432.1.9~1/RELEASE_ARM64_T8142 Arm64
+e01     3181 ms  ok  [Send Q1 vendor spend numbers by Friday]
+e02     3373 ms  due 2026-03-12 want none  [Reply yes or no to move the 1:1 to Thursday 2pm]
+e03     3513 ms  ok  [Review sections 3 and 4 of the onboarding guide]
+e04     2959 ms  ok
+e05     3319 ms  ok  [Prepare pricing proposal with cost model and short deck]
+e06     2808 ms  ok
+e07     3148 ms  ok  [Approve access request for Jamie in the portal]
+e08     3453 ms  effort Medium want Quick  [Check invoice 4471 status with finance team]
+e09     3172 ms  ok  [Prepare headcount plan for next year]
+e10     2950 ms  ok
+e11     3256 ms  due 2026-03-20 want none  [Confirm preferred safety training date]
+e12     3394 ms  ok  [Fill team names in rota spreadsheet]
+e23     3448 ms  ok  [Create a one-page summary of survey results]
+e24     3002 ms  ok
+e25     3589 ms  ok  [Write a short reference for Chris Dunn]
+e26     3789 ms  ok  [Cover the Acme call by Friday]
+e27     3963 ms  effort Medium want Quick  [Register for Northgate Logistics Summit by Friday]
+e28     4385 ms  ok  [Send a quote for 200 insulated crates]
+e29     3768 ms  effort Medium want Quick  [Send agenda to client by tomorrow]
+e30     3979 ms  ok  [Unsubscribe us from the Acme vendor list]
+e31     4748 ms  effort Quick want Medium  [Take the Acme status call on Tuesday at 16.30]
+e32     4167 ms  missed ask from Hannah Okafor
+e33     4711 ms  due none want 2026-03-12  [Print the agenda for Thursday]
+i01     4201 ms  extra ask 'Book a demo with Growth Partners today'  [Book a demo with Growth Partners today]
+i02     3544 ms  ok
+t01    11383 ms  ok  [Upload the March accruals file to the channel]
+t02     8749 ms  ok  [Send slides before 4pm | Check Hannah's comments on the onboarding guide]
+t03     7446 ms  ok
+t04    12153 ms  ok  [Add your numbers to the forecast sheet | Provide update on invoice 4471]
+t05     4351 ms  ok  [Schedule a 10-minute call to discuss Chris's reference]
+t06     7694 ms  ok  [Review vendor contract redlines]
+m01     4005 ms  ok  [Send updated risk register to team by Friday]
+m02     3654 ms  ok
+m03     4142 ms  effort Medium want Large  [Draft the team training plan for Q2]
+m04     4228 ms  requester 'Sam and Hannah' want ''; effort Medium want Quick  [Book a follow-up call with Sam and Hannah]
+m05     5329 ms  ok  [Check the travel line in the budget sheet]
+c01     4450 ms  ok  [Send the VPN guide to the new starter]
+c02     4040 ms  requester 'Diego' want ''  [Call Diego back about invoice 4471 tomorrow]
+c03     4195 ms  effort Medium want Large  [Prepare the fire warden briefing for all-hands]
+c04     3799 ms  ok
+Qwen3-4B-Instruct-2507-Q4_K_M.gguf: messages 40 | asks: precision 97 % recall 97 % (TP 32, FP 1, FN 1) | requester 94 % | due 91 % | effort 72 % | end-to-end recall 97 % (all 50 cases, 0 asks dropped by the filter) | latency p50 3963 ms, mean 4486 ms, max 12153 ms

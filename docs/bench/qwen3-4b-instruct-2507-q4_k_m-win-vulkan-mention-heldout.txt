@@ -1,0 +1,106 @@
+== Qwen3-4B-Instruct-2507-Q4_K_M.gguf (2381 MB)
+load 5.7 s | backend Vulkan (GPU offload), GPU layers 99 | Microsoft Windows 10.0.26300 X64
+e01      784 ms  ok  [Send Q1 vendor spend numbers by Friday]
+e02      897 ms  due 2026-03-12 want none  [Reply yes or no to move the 1:1 to Thursday 2pm]
+e03     1506 ms  ok  [Review sections 3 and 4 of the onboarding guide]
+e04      621 ms  ok
+e05      846 ms  ok  [Prepare pricing proposal with cost model and short deck]
+e06     2305 ms  ok
+e07      790 ms  ok  [Approve access request for Jamie in the portal]
+e08      858 ms  effort Medium want Quick  [Check invoice 4471 status with finance team]
+e09     2968 ms  ok  [Prepare headcount plan for next year]
+e10      586 ms  ok
+e11      772 ms  due 2026-03-20 want none  [Confirm preferred safety training date]
+e12     3353 ms  ok  [Fill team names in rota spreadsheet]
+e23      797 ms  ok  [Create a one-page summary of survey results]
+e24      585 ms  ok
+e25      824 ms  ok  [Write a short reference for Chris Dunn]
+e26     1534 ms  ok  [Cover the Acme call by Friday]
+e27      755 ms  effort Medium want Quick  [Register for Northgate Logistics Summit by Friday]
+e28     5164 ms  ok  [Send a quote for 200 insulated crates]
+e29      782 ms  ok  [Send agenda to client by tomorrow]
+e30      779 ms  ok  [Unsubscribe us from the Acme vendor list]
+e31      925 ms  effort Quick want Medium  [Take the Acme status call on Tuesday at 16.30]
+e32      794 ms  missed ask from Hannah Okafor
+e33      743 ms  due none want 2026-03-12  [Print the agenda for Thursday]
+i01      764 ms  extra ask 'Book a demo with Growth Partners today'  [Book a demo with Growth Partners today]
+i02      479 ms  ok
+t01     1828 ms  ok  [Upload the March accruals file to the channel]
+t02     1581 ms  ok  [Send slides before 4pm | Check Hannah's comments on the onboarding guide]
+t03     1196 ms  ok
+t04     2077 ms  ok  [Add your numbers to the forecast sheet | Provide update on invoice 4471]
+t05      841 ms  ok  [Schedule a 10-minute call to discuss Chris's reference]
+t06     1346 ms  ok  [Review vendor contract redlines]
+m01      724 ms  ok  [Send updated risk register to team]
+m02      589 ms  ok
+m03      748 ms  effort Medium want Large  [Draft team training plan for Q2]
+m04      780 ms  requester 'Sam and Hannah' want ''; effort Medium want Quick  [Book a follow-up call with Sam and Hannah]
+m05      778 ms  ok  [Check the travel line in the budget sheet]
+c01      738 ms  ok  [Send the VPN guide to the new starter]
+c02      795 ms  requester 'Diego' want ''  [Call Diego back about invoice 4471 tomorrow]
+c03      792 ms  effort Medium want Large  [Prepare the fire warden briefing for all-hands]
+c04      584 ms  ok
+f01     1309 ms  ok  [Forward the signed cleaning agreement PDF to Nadia]
+f02      721 ms  ok  [Confirm if Northgate Logistics proposal went out]
+f03      780 ms  ok  [Approve leave request in HR portal by Friday]
+f04      715 ms  ok  [Restart floor 3 printer today]
+f05      718 ms  ok  [Send last year's headcount plan]
+f06      716 ms  ok  [Confirm which delivery address to use]
+f07      746 ms  ok  [Add Sam Gutierrez to the report walkthrough invite]
+f08      792 ms  ok  [Review supplier code of conduct for errors]
+f09     2382 ms  ok  [Add April to June courses and costs to training budget sheet]
+f10      865 ms  ok  [Write a short handover note for the support inbox]
+f11     1784 ms  ok  [Update emergency contact list with current directory info]
+f12     1641 ms  ok  [List open actions from last three ops sync minutes]
+f13     1403 ms  ok  [Check board deck figures against ledger by tomorrow]
+f14     1227 ms  ok  [Select two CVs to interview and explain why]
+f15      855 ms  ok  [Fill in the attached supplier questionnaire]
+f16      750 ms  ok  [Test expense app with receipts and send list of issues]
+f17      795 ms  ok  [Write a one-page recap of the customer call for Sam]
+f18      726 ms  ok  [Rewrite three out-of-date induction FAQs]
+f19      785 ms  ok  [Write response to warehousing tender]
+f20      721 ms  ok  [Prepare business case for ticketing system replacement]
+f21      854 ms  ok  [Reconcile payments for 140 suppliers]
+f22      801 ms  ok  [Design half-day induction workshop with agenda, exercises and handouts]
+f23      740 ms  effort Medium want Large  [Write team's section of annual report with charts]
+f24     1823 ms  effort Medium want Large  [Analyze free-text survey answers and report main themes]
+f25      761 ms  ok  [Create a new rota model and cost each option]
+f26      808 ms  effort Medium want Large  [Conduct and write up fire risk assessment]
+f27      784 ms  ok  [Draft plan for shared drive move with cutover checklist and rollback]
+f28      780 ms  effort Medium want Large  [Prepare interview pack for two analyst openings]
+f29      875 ms  ok  [Send a full proposal for supply agreement by 24 March]
+f30      737 ms  ok  [Build a board presentation on Acme renewal]
+f31      769 ms  ok  [Reconcile last twelve months of account statements]
+f32      822 ms  ok  [Prepare a 12-month hiring and budget plan]
+f33      689 ms  ok  [Build training deck from scratch]
+f34      820 ms  ok  [Rewrite the travel policy by 20 March]
+x01      749 ms  ok  [Provide the signed forms]
+x02      768 ms  ok
+x03      852 ms  ok  [Share the updated budget sheet by Thursday]
+x04      902 ms  ok
+x05      779 ms  ok  [Fill in the travel survey by Friday]
+x06      764 ms  ok  [Send the signed NDA for the Lisbon catering supplier]
+x07      797 ms  ok  [Send guest list to reception by tomorrow]
+hm01     833 ms  ok  [Send updated vendor contract to Legal by Friday]
+hm02     592 ms  ok
+hm03     553 ms  missed ask from Ines Carvalho
+hm04     826 ms  ok  [Review remote work policy draft and add comments]
+hm05     822 ms  ok  [Send Q2 travel headcount figures by Friday]
+hm06     676 ms  ok
+hm07     838 ms  ok  [Draft agenda for vendor review and send by Friday]
+hm08     779 ms  ok  [Check the travel policy for rail tickets]
+hm09     803 ms  ok  [Send footfall numbers for Leeds store]
+hm10     812 ms  ok  [Send dietary requirements to Sofia by Thursday]
+hm11     782 ms  ok
+hm12     756 ms  ok
+hm13     596 ms  ok
+hm14     840 ms  ok  [Sign off the printing budget line by tomorrow]
+hm15     693 ms  ok
+hm16     773 ms  ok  [Check courier invoice for February against delivery log]
+Qwen3-4B-Instruct-2507-Q4_K_M.gguf: messages 97 | asks: precision 99 % recall 98 % (TP 80, FP 1, FN 2) | requester 97 % | due 96 % | effort 83 % | end-to-end recall 98 % (all 107 cases, 0 asks dropped by the filter) | latency p50 790 ms, mean 997 ms, max 5164 ms
+effort (correct/labelled) dev         heldout     all
+Quick                     7/10 70%    9/10 90%    16/20 80%
+Medium                    10/10 100%  9/10 90%    19/20 95%
+Large                     8/10 80%    6/10 60%    14/20 70%
+total                     25/30 83%   24/30 80%   49/60 82%
+ask not found, counted wrong: e32

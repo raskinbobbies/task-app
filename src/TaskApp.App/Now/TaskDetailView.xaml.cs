@@ -1,0 +1,179 @@
+using System.Windows;
+using System.Windows.Automation;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Input;
+using TaskApp.Ui.Copilot;
+using TaskApp.Ui.Now;
+
+namespace TaskApp.App.Now;
+
+/// <summary>One task's page. Logic lives in <see cref="TaskDetailViewModel"/>; this holds keys and focus.</summary>
+public partial class TaskDetailView : UserControl
+{
+    public TaskDetailView()
+    {
+        InitializeComponent();
+        PreviewKeyDown += OnKey;
+        PreviewMouseDown += OnMouseDownBeside; // this one tunnels; PreviewMouseLeftButtonDown only reaches each element by itself
+        DataContextChanged += (_, e) =>
+        {
+            if (e.OldValue is TaskDetailViewModel old) old.PropertyChanged -= OnVmChanged;
+            if (e.NewValue is TaskDetailViewModel vm) vm.PropertyChanged += OnVmChanged;
+        };
+        // Which status chip has keyboard focus: a refresh rebuilds the chips, and focus must come back to the same one.
+        GotKeyboardFocus += (_, e) =>
+        {
+            _chipFocus = e.NewFocus is FrameworkElement { DataContext: StatusChoice choice } ? choice.Progress : null;
+            _focused = e.NewFocus as UIElement;
+        };
+    }
+
+    private UIElement? _focused;
+    private bool _side;
+
+    /// <summary>Wide All tasks: the page fills the sheet beside the list. The list has Back, and the text is centred at 680.</summary>
+    public bool Side
+    {
+        get => _side;
+        set
+        {
+            if (_side == value) return;
+            _side = value;
+            BackButton.Visibility = value ? Visibility.Collapsed : Visibility.Visible;
+            PageScroll.Margin = value ? default : new Thickness(0, 0, -12, 0);
+            Page.Margin = value ? new Thickness(32, 28, 32, 20) : new Thickness(0, 0, 12, 0);
+            DeletedLine.Margin = value ? new Thickness(32, 8, 32, 12) : new Thickness(0, 8, 0, 0);
+            Page.MaxWidth = DeletedLine.MaxWidth = value ? TaskApp.Ui.WideLayout.TaskPage : double.PositiveInfinity;
+            if (value) OpenMail.SetBinding(VisibilityProperty, new System.Windows.Data.Binding(nameof(TaskDetailViewModel.HasMail)) { Converter = new BooleanToVisibilityConverter() });
+            else OpenMail.Visibility = Visibility.Collapsed;
+            if (Vm is { } vm) vm.Beside = value;
+            AutomationProperties.SetName(this, value ? "Task" : string.Empty);
+        }
+    }
+
+    /// <summary>Esc with nothing left to empty or close, beside the list.</summary>
+    public event Action? ListRequested;
+
+    /// <summary>Whether a focus that got lost was this page's: beside the list it may have been the list's.</summary>
+    public Func<bool> TakesFocus { get; set; } = () => true;
+
+    /// <summary>The second click of a double-click: after Done the next task stands here, and it isn't that one's.</summary>
+    private void OnDoneMouseDown(object sender, MouseButtonEventArgs e) => e.Handled = e.ClickCount > 1;
+
+    /// <summary>Beside the list: whether the task shown is the one selected. Until it is, a click on a button would land on another task's.</summary>
+    public Func<bool> TakesClicks { get; set; } = () => true;
+
+    /// <summary>As <see cref="OnDoneMouseDown"/>, for every button beside the list: after "Not yet" others move up under the pointer.</summary>
+    private void OnMouseDownBeside(object sender, MouseButtonEventArgs e)
+    {
+        if (!Side || e.ChangedButton != MouseButton.Left || e.ClickCount == 1 && TakesClicks()) return;
+        var at = e.OriginalSource as DependencyObject;
+        while (at is System.Windows.Media.Visual and not ButtonBase) at = System.Windows.Media.VisualTreeHelper.GetParent(at);
+        e.Handled = at is ButtonBase and not RepeatButton; // a scroll bar's arrows may be pressed fast
+    }
+
+    /// <summary>Chase, Still waiting, Show my reply, Not yet: focus goes on to the update box, so Enter on coming back from Outlook
+    /// doesn't do it again.</summary>
+    private void OnRowActionClick(object sender, RoutedEventArgs e) => Shell.DeferredFocus.InActiveWindow(this, CommentBox);
+
+    private void OnAskChanged(object sender, DependencyPropertyChangedEventArgs e)
+    {
+        if (e.OldValue is AskCopilotViewModel old) old.PropertyChanged -= OnAskPropertyChanged;
+        if (e.NewValue is AskCopilotViewModel ask) ask.PropertyChanged += OnAskPropertyChanged;
+    }
+
+    /// <summary>Discard, or Esc closing the panel, hides what had focus, and Esc and Ctrl+Enter work only from inside the page:
+    /// focus goes to "Ask Copilot about this". A button only disabled while it ran (Paste) gets it back.</summary>
+    private void OnAskPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName is not ("" or nameof(AskCopilotViewModel.IsOpen))) return;
+        Shell.DeferredFocus.RepairIfLost(this, () =>
+        {
+            // Only its own: a page refresh raises this too, and Done's or a comment delete's lost focus goes to their Undo.
+            if (!ReferenceEquals(_focused, AskButton) && !(_focused is { } last && AskPanel.IsAncestorOf(last))) return null;
+            if (Vm is not { HasAsk: true, Ask: { } ask } || !ask.PasteCommand.CanExecute(null)) return null; // busy: raised again at the end
+            return Shell.DeferredFocus.CanReturnTo(_focused, this) ? _focused : AskButton;
+        });
+    }
+
+    private TaskApp.Core.TaskProgress? _chipFocus;
+
+    /// <summary>A refresh replaces the status chips (and can remove the page's task): keep keyboard focus on the page,
+    /// or Esc and Ctrl+Enter stop working until the next click. Only inside the active window, never stealing focus.</summary>
+    private void OnVmChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName != string.Empty) return;
+        Dispatcher.BeginInvoke(() =>
+        {
+            if (Vm is not { } vm || !IsVisible || !TakesFocus() || Window.GetWindow(this)?.IsActive != true) return;
+            // Focus still on something shown (here or elsewhere): leave it. The window itself counts as lost.
+            if (Keyboard.FocusedElement is UIElement { IsVisible: true } and not Window) return;
+            // After Done the button is gone: focus goes to Undo, as in All tasks (where it goes to the list). After a delete
+            // it goes to that delete's Undo, and after that Undo to the box (never on to Done's Undo).
+            IInputElement target = !vm.HasTask ? BackButton
+                : vm.HasDeletedComment && _focused is FrameworkElement f && AutomationProperties.GetAutomationId(f) == "Detail.DeleteComment" ? RestoreButton
+                : ReferenceEquals(_focused, RestoreButton) ? CommentBox
+                : vm.HasUndo ? UndoButton
+                : _chipFocus is { } p && vm.CanSetStatus && ChipFor(p) is { } chip ? chip : CommentBox;
+            Keyboard.Focus(target);
+        }, System.Windows.Threading.DispatcherPriority.Loaded);
+    }
+
+    private RadioButton? ChipFor(TaskApp.Core.TaskProgress progress)
+    {
+        for (var i = 0; i < StatusList.Items.Count; i++)
+            if (StatusList.Items[i] is StatusChoice c && c.Progress == progress
+                && StatusList.ItemContainerGenerator.ContainerFromIndex(i) is DependencyObject box)
+                return Find(box);
+        return null;
+
+        static RadioButton? Find(DependencyObject at)
+        {
+            if (at is RadioButton r) return r;
+            for (var i = 0; i < System.Windows.Media.VisualTreeHelper.GetChildrenCount(at); i++)
+                if (Find(System.Windows.Media.VisualTreeHelper.GetChild(at, i)) is { } found) return found;
+            return null;
+        }
+    }
+
+    private TaskDetailViewModel? Vm => DataContext as TaskDetailViewModel;
+
+    /// <summary>Focus goes to the comment box: adding an update is what this page is mostly for.</summary>
+    public void FocusMainAction()
+    {
+        if (MainAction is { } target) Shell.DeferredFocus.InActiveWindow(this, target);
+    }
+
+    public IInputElement? MainAction => Vm is not { } vm ? null : vm.CanRetry ? RetryButton : vm.HasTask ? CommentBox : BackButton;
+
+    private void OnKey(object sender, KeyEventArgs e)
+    {
+        if (Vm is not { } vm) return;
+        if (e.Key == Key.Enter && Keyboard.Modifiers == ModifierKeys.Control)
+        {
+            // In the Copilot proposal's box Ctrl+Enter adds that update; anywhere else it adds the page's own.
+            if (e.OriginalSource is DependencyObject source && AskProposal.IsAncestorOf(source) || ReferenceEquals(e.OriginalSource, AskProposal))
+                vm.Ask?.AddCommand.Execute(null);
+            else vm.AddCommentCommand.Execute(null);
+            e.Handled = true;
+        }
+        else if (e.Key == Key.Escape && Keyboard.Modifiers == ModifierKeys.None)
+        {
+            // The first Esc empties a draft (wherever focus is), then closes the Copilot panel, the next goes back:
+            // one key press never loses a draft. A proposal is put away with Discard, not by Esc.
+            if (vm.HasComment) vm.CommentText = string.Empty;
+            else if (vm.Ask is { IsOpen: true } ask) ask.IsOpen = false;
+            else if (Side) ListRequested?.Invoke(); // not Close, which ends "Comment deleted · Undo"
+            else vm.CloseCommand.Execute(null);
+            e.Handled = true;
+        }
+    }
+
+    /// <summary>Pressing the chip sets it; "No status" clears it (the view model decides).</summary>
+    private void OnStatusClick(object sender, RoutedEventArgs e) =>
+        Vm?.SetStatusCommand.Execute(((FrameworkElement)sender).DataContext);
+
+    /// <summary>Back to writing: Add was pressed (either of its two looks), so the next update starts in the box.</summary>
+    private void OnAddClick(object sender, RoutedEventArgs e) => Shell.DeferredFocus.InActiveWindow(this, CommentBox);
+}

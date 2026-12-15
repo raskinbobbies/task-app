@@ -1,0 +1,42 @@
+<Window x:Class="TaskApp.App.QuickCaptureWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:ui="clr-namespace:TaskApp.App.Controls"
+        AutomationProperties.AutomationId="QuickCaptureWindow"
+        Style="{StaticResource Window.Popup}" Title="Quick capture" Width="552" SizeToContent="Height"
+        ShowInTaskbar="False" Topmost="True" WindowStartupLocation="CenterScreen"
+        PreviewKeyDown="OnPreviewKeyDown" Deactivated="OnDeactivated" Closing="OnClosing">
+    <!-- Margin leaves room for the shadow inside the transparent window: the card is 520 wide, like the screen-capture
+         and meeting boxes. -->
+    <Grid Margin="16,8,16,24">
+    <Border Style="{StaticResource Popup.Shadow}"/>
+    <Border Style="{StaticResource Popup.Surface}">
+        <StackPanel>
+            <TextBlock x:Name="Heading" AutomationProperties.AutomationId="QuickCapture.Heading" Text="What needs doing?" Style="{StaticResource Text.Subtitle}"/>
+            <StackPanel x:Name="OriginPanel" Orientation="Horizontal" Margin="0,8,0,0" Visibility="Collapsed">
+                <TextBlock Text="From" Style="{StaticResource Text.Label}" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                <RadioButton x:Name="TeamsOrigin" Content="Teams" GroupName="Origin" IsChecked="True" Margin="0,0,6,0"/>
+                <RadioButton x:Name="EmailOrigin" Content="Email" GroupName="Origin" Margin="0,0,6,0"/>
+                <RadioButton x:Name="OtherOrigin" Content="Other" GroupName="Origin"/>
+            </StackPanel>
+            <!-- The box itself is the input: no inner border, the caret and text sit on the card. -->
+            <Grid Margin="0,12,0,12">
+                <TextBox x:Name="CaptureText" Style="{StaticResource TextBox.Capture}" MinHeight="80" MaxHeight="260"
+                         AutomationProperties.Name="Capture text"
+                         AutomationProperties.AutomationId="QuickCapture.Text" ui:Placeholder.Text="Type the task…"/>
+            </Grid>
+            <!-- A failed save: its own line above the actions, in plain words (the details go to the log). -->
+            <TextBlock x:Name="StatusText" Style="{StaticResource Text.Error}" Margin="0,0,0,10" Visibility="Collapsed"
+                       AutomationProperties.LiveSetting="Assertive"/>
+            <!-- The same row as the screen-capture and meeting boxes: primary, dismiss, then the keys as keycaps. -->
+            <DockPanel LastChildFill="False">
+                <Button x:Name="AddButton" Style="{StaticResource Button.Primary}" Content="Add task" Click="OnAddClick" IsEnabled="False"
+                        AutomationProperties.AutomationId="QuickCapture.Add"/>
+                <Button Style="{StaticResource Button.Ghost}" Content="Discard" Margin="6,0,0,0" Click="OnDiscardClick" AutomationProperties.AutomationId="QuickCapture.Discard"
+                        ToolTip="Clear the box and close it"/>
+                <Border x:Name="HintsHost" DockPanel.Dock="Right" VerticalAlignment="Center"/>
+            </DockPanel>
+        </StackPanel>
+    </Border>
+    </Grid>
+</Window>

@@ -1,0 +1,6 @@
+TASK | 2026-12-18 | José Ramírez Núñez | teams | 2026-12-08 | Send José the revised Lumora rollout checklist with the Quillstack export steps and the open questions from the pilot group before Friday's review | none
+TASK | none | María Inés Gallardo Peñalver | meeting | 2026-12-09 | Follow up with the Brightfold support team about the duplicated invoices in the sandbox tenant and share what they say in the channel | none
+TASK | none | me | meeting | 2026-12-10 | Draft the one-page summary of the Orchard Lane migration options that I offered to write at the end of the weekly sync | none
+TASK | 2026-12-16 | Chloé Lefèvre-Durand | teams | 2026-12-11 | Review the Tallowmere pricing sheet and confirm whether the discount for the second year applies to the extended licence | none
+TASK | none | Avery Quinn | email | 2026-12-11 | Reply to Avery about the venue for the January planning day | none
+END TASKS 5

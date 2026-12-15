@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\TaskApp.Extraction\TaskApp.Extraction.csproj" />
+    <ProjectReference Include="..\..\src\TaskApp.Pipeline\TaskApp.Pipeline.csproj" />
+    <Compile Include="..\..\tests\TaskApp.Extraction.Tests\EvalSet.cs" Link="EvalSet.cs" />
+    <Compile Include="..\..\tests\TaskApp.Extraction.Tests\DraftEval.cs" Link="DraftEval.cs" />
+    <Compile Include="..\..\tests\TaskApp.Extraction.Tests\SentEval.cs" Link="SentEval.cs" />
+    <!-- Sent mail reaches the model through the app's cleaner, so the bench measures what ships. -->
+    <Compile Include="..\..\src\TaskApp.Outlook\Mapping\BodyCleaner.cs" Link="BodyCleaner.cs" />
+    <None Include="..\..\tests\TaskApp.Extraction.Tests\eval\sent-*.json" Link="eval\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\tests\TaskApp.Extraction.Tests\eval\draft-reply-*.json" Link="eval\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\tests\TaskApp.Extraction.Tests\eval\eval-set.json" Link="eval\eval-set.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\tests\TaskApp.Extraction.Tests\eval\profile-history*.json" Link="eval\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="TaskApp.ExtractionBench.Tests" />
+  </ItemGroup>
+</Project>

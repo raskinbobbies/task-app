@@ -1,0 +1,635 @@
+using TaskApp.Core;
+using TaskApp.Ui.Rituals;
+
+namespace TaskApp.Ui.Tests;
+
+public class TriageViewModelTests : IDisposable
+{
+    private readonly Harness _h = new();
+    private TriageViewModel Vm() => new(_h.Core);
+
+    [Fact]
+    public async Task Shows_oldest_ask_first_with_progress_and_meta()
+    {
+        _h.Add("Newest", TaskState.New);
+        _h.Add("Oldest", TaskState.New, daysAgo: 2, requester: "Jordan Lee");
+        _h.Add("Middle", TaskState.New, daysAgo: 1);
+        _h.Add("Already active");
+        var vm = Vm();
+
+        await vm.StartAsync();
+
+        Assert.Equal("Oldest", vm.Summary);
+        Assert.Equal("1 of 3", vm.ProgressText);
+        Assert.Equal("from Jordan Lee · asked 2 days ago", vm.Meta);
+    }
+
+    [Fact]
+    public async Task Keep_snooze_not_for_me_apply_in_order_and_finish()
+    {
+        var a = _h.Add("A", TaskState.New, daysAgo: 3);
+        var b = _h.Add("B", TaskState.New, daysAgo: 2);
+        var c = _h.Add("C", TaskState.New, daysAgo: 1);
+        var vm = Vm();
+        var closed = false;
+        vm.Closed += () => closed = true;
+        await vm.StartAsync();
+
+        await vm.KeepCommand.ExecuteAsync();
+        Assert.Equal("B", vm.Summary);
+        Assert.Equal("2 of 3", vm.ProgressText);
+        await vm.SnoozeCommand.ExecuteAsync();
+        await vm.NotForMeCommand.ExecuteAsync();
+
+        Assert.True(vm.IsFinished);
+        Assert.False(vm.HasCurrent);
+        Assert.Equal("All sorted.", vm.FinishedText);
+        Assert.False(vm.ShowsStopHint);
+        Assert.True(vm.CanUndo); // the finished screen stays, so the last decision can still be undone
+        Assert.Equal(TaskState.Active, _h.Service.Get(a.Id)!.State);
+        var later = _h.Service.Get(b.Id)!;
+        Assert.Equal(TaskState.Snoozed, later.State);
+        Assert.Equal(new DateTimeOffset(2025, 12, 11, 9, 0, 0, TimeSpan.FromHours(1)), later.SnoozedUntil);
+        Assert.True(_h.Service.Get(c.Id)!.NotMine);
+        Assert.False(closed);
+        await vm.CloseCommand.ExecuteAsync();
+        Assert.True(closed);
+    }
+
+    [Fact]
+    public async Task The_bottom_hint_names_the_keys_on_a_card_and_only_Esc_otherwise()
+    {
+        _h.Add("A", TaskState.New);
+        var vm = Vm();
+        await vm.StartAsync();
+        Assert.Equal("K keep · S snooze · D done · N not for me · Esc stop", vm.KeyHint);
+
+        await vm.KeepCommand.ExecuteAsync();
+
+        Assert.Equal("Esc to stop", vm.KeyHint);
+    }
+
+    [Fact]
+    public async Task Undo_puts_decisions_back_one_at_a_time()
+    {
+        var a = _h.Add("A", TaskState.New, daysAgo: 2);
+        var b = _h.Add("B", TaskState.New, daysAgo: 1);
+        var vm = Vm();
+        await vm.StartAsync();
+        Assert.False(vm.CanUndo);
+
+        await vm.KeepCommand.ExecuteAsync();
+        await vm.NotForMeCommand.ExecuteAsync();
+        Assert.True(vm.IsFinished);
+
+        await vm.UndoCommand.ExecuteAsync();
+        Assert.Equal("B", vm.Summary);
+        Assert.False(vm.IsFinished);
+        var restored = _h.Service.Get(b.Id)!;
+        Assert.Equal(TaskState.New, restored.State);
+        Assert.Null(restored.ClosedAt);
+        Assert.False(restored.NotMine);
+
+        await vm.UndoCommand.ExecuteAsync();
+        Assert.Equal("A", vm.Summary);
+        Assert.Equal(TaskState.New, _h.Service.Get(a.Id)!.State);
+        Assert.False(vm.CanUndo);
+    }
+
+    [Fact]
+    public async Task A_sitting_stops_after_five_and_can_keep_going()
+    {
+        for (var i = 0; i < 7; i++) _h.Add($"Item {i}", TaskState.New, daysAgo: 10 - i);
+        var vm = Vm();
+        await vm.StartAsync();
+
+        for (var i = 0; i < 5; i++) await vm.KeepCommand.ExecuteAsync();
+
+        Assert.True(vm.IsPaused);
+        Assert.False(vm.HasCurrent);
+        Assert.False(vm.IsFinished);
+        Assert.Equal("5 sorted — 2 more tomorrow.", vm.PausedText);
+        Assert.False(vm.KeepCommand.CanExecute(null));
+
+        await vm.KeepGoingCommand.ExecuteAsync();
+        Assert.Equal("Item 5", vm.Summary);
+        Assert.Equal("6 of 7", vm.ProgressText);
+        await vm.KeepCommand.ExecuteAsync();
+        await vm.KeepCommand.ExecuteAsync();
+        Assert.True(vm.IsFinished);
+    }
+
+    [Fact]
+    public async Task Items_arriving_mid_triage_are_appended_not_lost()
+    {
+        _h.Add("A", TaskState.New, daysAgo: 2);
+        var vm = Vm();
+        await vm.StartAsync();
+        await vm.KeepCommand.ExecuteAsync();
+        Assert.True(vm.IsFinished);
+
+        _h.Add("Earlier ask that arrived late", TaskState.New, daysAgo: 5);
+        await vm.RefreshAsync();
+
+        Assert.False(vm.IsFinished);
+        Assert.Equal("Earlier ask that arrived late", vm.Summary);
+        Assert.Equal("2 of 2", vm.ProgressText);
+
+        await vm.RefreshAsync(); // no duplicates
+        Assert.Equal("2 of 2", vm.ProgressText);
+    }
+
+    [Fact]
+    public async Task A_failed_action_shows_an_error_and_retry_repeats_it()
+    {
+        var a = _h.Add("A", TaskState.New);
+        var vm = Vm();
+        await vm.StartAsync();
+        _h.Clock.Broken = true;
+
+        await vm.KeepCommand.ExecuteAsync();
+        Assert.Equal("That didn't work.", vm.Status);
+        Assert.True(vm.CanRetry);
+        Assert.Equal("A", vm.Summary);
+
+        _h.Clock.Broken = false;
+        await vm.RetryCommand.ExecuteAsync();
+        Assert.False(vm.HasStatus);
+        Assert.False(vm.CanRetry);
+        Assert.True(vm.IsFinished);
+        Assert.Equal(TaskState.Active, _h.Service.Get(a.Id)!.State);
+    }
+
+    [Fact]
+    public async Task The_same_failure_again_empties_the_error_line_first()
+    {
+        _h.Add("A", TaskState.New);
+        var vm = Vm();
+        await vm.StartAsync();
+        _h.Clock.Broken = true;
+        await vm.KeepCommand.ExecuteAsync();
+        var seen = new List<string?>();
+        vm.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(vm.Status)) seen.Add(vm.Status); };
+
+        await vm.KeepCommand.ExecuteAsync(); // the card's button, not only "Try again"
+
+        Assert.Equal(["", "That didn't work."], seen);
+    }
+
+    [Fact]
+    public async Task Two_decisions_at_once_apply_only_the_first()
+    {
+        var a = _h.Add("A", TaskState.New, daysAgo: 3);
+        var b = _h.Add("B", TaskState.New, daysAgo: 2);
+        _h.Add("C", TaskState.New, daysAgo: 1);
+        var vm = Vm();
+        await vm.StartAsync();
+
+        // K then S before Core answers the first: S must not act on A (or on B, which the owner hasn't seen yet).
+        var keep = vm.KeepCommand.ExecuteAsync();
+        var snooze = vm.SnoozeCommand.ExecuteAsync();
+        await Task.WhenAll(keep, snooze);
+
+        Assert.Equal(TaskState.Active, _h.Service.Get(a.Id)!.State);
+        Assert.Equal(TaskState.New, _h.Service.Get(b.Id)!.State);
+        Assert.Equal("2 of 3", vm.ProgressText);
+        Assert.True(vm.SnoozeCommand.CanExecute(null));
+    }
+
+    [Fact]
+    public async Task A_failed_load_shows_the_error_not_the_empty_state()
+    {
+        var vm = Vm();
+        _h.Dispose(); // the store is gone: every read fails
+        await vm.StartAsync();
+        Assert.Equal("Couldn't load triage.", vm.Status);
+        Assert.True(vm.CanRetry);
+        Assert.False(vm.IsEmpty);
+        Assert.False(vm.ShowsStopHint);
+    }
+
+    [Fact]
+    public async Task Empty_queue_is_neither_current_nor_finished()
+    {
+        var vm = Vm();
+        await vm.StartAsync();
+        Assert.True(vm.IsEmpty);
+        Assert.False(vm.IsFinished);
+        Assert.False(vm.ShowsStopHint);
+        Assert.False(vm.KeepCommand.CanExecute(null));
+    }
+
+    public void Dispose() => _h.Dispose();
+}
+
+public class TriageBackKeyTests : IDisposable
+{
+    private readonly Harness _h = new();
+
+    [Fact]
+    public async Task Back_to_now_is_offered_only_once_loaded_with_nothing_left()
+    {
+        var vm = new TriageViewModel(_h.Core);
+        Assert.False(vm.CanGoBack); // still loading
+        await vm.StartAsync();
+        Assert.True(vm.CanGoBack); // loaded and empty
+
+        _h.Add("New thing", TaskState.New);
+        await vm.StartAsync();
+        Assert.True(vm.HasCurrent);
+        Assert.False(vm.CanGoBack);
+    }
+
+    public void Dispose() => _h.Dispose();
+}
+
+public class EndOfDayViewModelTests : IDisposable
+{
+    private readonly Harness _h = new();
+
+    [Fact]
+    public async Task Opening_only_reads_then_carry_over_moves_what_is_open()
+    {
+        var old = _h.Add("Done yesterday");
+        _h.Service.Done(old.Id);
+        _h.Clock.Advance(TimeSpan.FromDays(1));
+        foreach (var s in new[] { "Book the room", "Reply to Alex", "Send the pack" }) _h.Service.Done(_h.Add(s).Id);
+        var a = _h.Add("Send the staffing numbers");
+        _h.Add("Review the checklist");
+        var fresh = _h.Add("Still new", TaskState.New);
+        var vm = new EndOfDayViewModel(_h.Core);
+
+        await vm.LoadAsync();
+
+        Assert.Equal("3 done today. 2 still open.", vm.Summary);
+        Assert.Equal(3, vm.Done.Count);
+        Assert.True(vm.CanCarryOver);
+        Assert.Equal("Carry over 2 to tomorrow", vm.CarryOverText);
+        Assert.False(vm.CanUndo);
+        Assert.Equal(TaskState.Active, _h.Service.Get(a.Id)!.State);
+
+        await vm.CarryOverCommand.ExecuteAsync();
+        Assert.Equal("3 done today. 2 carry over to tomorrow at 9.", vm.Summary);
+        Assert.False(vm.CanCarryOver);
+        Assert.True(vm.CanUndo);
+        Assert.Equal(TaskState.Snoozed, _h.Service.Get(a.Id)!.State);
+        Assert.Equal(TaskState.New, _h.Service.Get(fresh.Id)!.State);
+
+        await vm.LoadAsync(); // reopening counts what already moved, and offers no stale undo
+        Assert.Equal("3 done today. 2 carry over to tomorrow at 9.", vm.Summary);
+        Assert.False(vm.CanUndo);
+    }
+
+    [Fact]
+    public async Task Carry_over_counts_only_what_it_carried_not_tasks_already_snoozed_to_the_morning()
+    {
+        var already = _h.Add("Already snoozed to the morning");
+        _h.Service.SnoozeUntilNextMorning(already.Id);
+        _h.Add("Send the staffing numbers");
+        var vm = new EndOfDayViewModel(_h.Core, _h.Clock);
+        await vm.LoadAsync();
+        Assert.Equal("Nothing ticked off today — 1 still open.", vm.Summary);
+
+        await vm.CarryOverCommand.ExecuteAsync();
+        Assert.Equal("Nothing ticked off today — 1 carries over to tomorrow at 9.", vm.Summary);
+        await vm.LoadAsync();
+        Assert.Equal("Nothing ticked off today — 1 carries over to tomorrow at 9.", vm.Summary);
+    }
+
+    [Fact]
+    public async Task After_a_restart_end_of_day_counts_only_what_carry_over_moved()
+    {
+        _h.Service.SnoozeUntilNextMorning(_h.Add("Owner snoozed it").Id);
+        _h.Add("Send the staffing numbers");
+        _h.Add("Review the checklist");
+        var first = new EndOfDayViewModel(_h.Core, _h.Clock);
+        await first.LoadAsync();
+        await first.CarryOverCommand.ExecuteAsync();
+        Assert.Equal("Nothing ticked off today — 2 carry over to tomorrow at 9.", first.Summary);
+
+        var restarted = new EndOfDayViewModel(_h.Core, _h.Clock);
+        await restarted.LoadAsync();
+        Assert.Equal("Nothing ticked off today — 2 carry over to tomorrow at 9.", restarted.Summary);
+    }
+
+    [Fact]
+    public async Task First_open_of_the_day_does_not_count_tasks_the_owner_snoozed_to_the_morning()
+    {
+        _h.Service.SnoozeUntilNextMorning(_h.Add("Snoozed one").Id);
+        _h.Service.SnoozeUntilNextMorning(_h.Add("Snoozed two").Id);
+        var vm = new EndOfDayViewModel(_h.Core, _h.Clock);
+        await vm.LoadAsync();
+        Assert.Equal("Nothing ticked off today — nothing carries over.", vm.Summary);
+    }
+
+    [Fact]
+    public async Task Undo_after_carrying_one_does_not_count_owner_snoozes()
+    {
+        _h.Service.SnoozeUntilNextMorning(_h.Add("Snoozed one").Id);
+        _h.Service.SnoozeUntilNextMorning(_h.Add("Snoozed two").Id);
+        _h.Add("Send the staffing numbers");
+        var vm = new EndOfDayViewModel(_h.Core, _h.Clock);
+        await vm.LoadAsync();
+        await vm.CarryOverCommand.ExecuteAsync();
+        Assert.Equal("Nothing ticked off today — 1 carries over to tomorrow at 9.", vm.Summary);
+
+        await vm.UndoCommand.ExecuteAsync();
+        Assert.Equal("Nothing ticked off today — 1 still open.", vm.Summary);
+        _h.Service.Done(_h.Service.EndOfDay()[0].Item.Id); // nothing open now: only owner snoozes wait
+        await vm.LoadAsync();
+        Assert.Equal("1 done today. Nothing carries over.", vm.Summary);
+    }
+
+    [Fact]
+    public async Task After_midnight_the_morning_is_this_morning()
+    {
+        _h.Clock.Advance(TimeSpan.FromHours(15)); // Thursday 01:00
+        _h.Add("Send the staffing numbers");
+        var vm = new EndOfDayViewModel(_h.Core, _h.Clock);
+        await vm.LoadAsync();
+        Assert.Equal("Carry over 1 to this morning", vm.CarryOverText);
+        await vm.CarryOverCommand.ExecuteAsync();
+        Assert.Equal("Nothing ticked off today — 1 carries over to this morning at 9.", vm.Summary);
+    }
+
+    [Fact]
+    public async Task Opening_end_of_day_changes_nothing()
+    {
+        var t = _h.Add("Open task");
+        var before = _h.Service.Get(t.Id)!;
+        var changed = 0;
+        _h.Core.Changed += () => changed++;
+        var vm = new EndOfDayViewModel(_h.Core);
+
+        await vm.LoadAsync();
+        await vm.LoadAsync();
+
+        var after = _h.Service.Get(t.Id)!;
+        Assert.Equal(before.State, after.State);
+        Assert.Equal(before.SnoozedUntil, after.SnoozedUntil);
+        Assert.Equal(before.LastTouchedAt, after.LastTouchedAt);
+        Assert.Equal(0, changed);
+    }
+
+    [Fact]
+    public async Task Undo_puts_carried_tasks_back()
+    {
+        var t = _h.Add("Open task");
+        var vm = new EndOfDayViewModel(_h.Core);
+        await vm.LoadAsync();
+        await vm.CarryOverCommand.ExecuteAsync();
+
+        await vm.UndoCommand.ExecuteAsync();
+
+        Assert.Equal(TaskState.Active, _h.Service.Get(t.Id)!.State);
+        Assert.Null(_h.Service.Get(t.Id)!.SnoozedUntil);
+        Assert.Equal("Nothing ticked off today — 1 still open.", vm.Summary);
+        Assert.True(vm.CanCarryOver);
+        Assert.False(vm.CanUndo);
+    }
+
+    [Fact]
+    public async Task Zero_done_is_said_kindly_and_the_done_list_is_capped()
+    {
+        _h.Add("One open thing");
+        var vm = new EndOfDayViewModel(_h.Core);
+        await vm.LoadAsync();
+        Assert.Equal("Nothing ticked off today — 1 still open.", vm.Summary);
+        Assert.False(vm.HasDone);
+        await vm.CarryOverCommand.ExecuteAsync();
+        Assert.Equal("Nothing ticked off today — 1 carries over to tomorrow at 9.", vm.Summary);
+
+        for (var i = 0; i < 7; i++) _h.Service.Done(_h.Add($"Done {i}").Id);
+        await vm.LoadAsync();
+        Assert.Equal(EndOfDayViewModel.DoneShown, vm.Done.Count);
+        Assert.Equal("and 2 more", vm.MoreDoneText);
+        Assert.Equal("7 done today. 1 carries over to tomorrow at 9.", vm.Summary);
+    }
+
+    [Fact]
+    public async Task Nothing_open_and_nothing_done()
+    {
+        var vm = new EndOfDayViewModel(_h.Core);
+        await vm.LoadAsync();
+        Assert.Equal("Nothing ticked off today — nothing carries over.", vm.Summary);
+        Assert.True(vm.HasSummary);
+        Assert.False(vm.CanCarryOver);
+    }
+
+    [Fact]
+    public async Task A_carry_over_that_fails_the_same_way_empties_the_error_line_first()
+    {
+        _h.Add("Open task");
+        var vm = new EndOfDayViewModel(_h.Core);
+        await vm.LoadAsync();
+        _h.Clock.Broken = true;
+        await vm.CarryOverCommand.ExecuteAsync();
+        var seen = new List<string?>();
+        vm.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(vm.Status)) seen.Add(vm.Status); };
+
+        await vm.RetryCommand.ExecuteAsync();
+
+        Assert.Equal("", seen[0]);
+        Assert.Equal("Couldn't move them to tomorrow.", seen[^1]);
+    }
+
+    [Fact]
+    public async Task Try_again_on_an_Undo_that_ran_out_shows_the_day_again()
+    {
+        _h.Add("Open task");
+        var clock = new FakeClock(Harness.Wed10am); // its own: only Core's breaks
+        var vm = new EndOfDayViewModel(_h.Core, clock);
+        await vm.LoadAsync();
+        await vm.CarryOverCommand.ExecuteAsync();
+        _h.Clock.Broken = true;
+        await vm.UndoCommand.ExecuteAsync();
+        Assert.Equal("Couldn't undo.", vm.Status);
+        _h.Clock.Broken = false;
+        clock.Advance(EndOfDayViewModel.UndoWindow + TimeSpan.FromMinutes(1));
+
+        await vm.RetryCommand.ExecuteAsync();
+
+        Assert.False(vm.HasStatus);
+        Assert.True(vm.HasSummary);
+        Assert.False(vm.CanUndo);
+    }
+
+    [Fact]
+    public async Task A_failed_carry_over_shows_an_error_and_retry_repeats_it()
+    {
+        var t = _h.Add("Open task");
+        var vm = new EndOfDayViewModel(_h.Core);
+        await vm.LoadAsync();
+        _h.Clock.Broken = true;
+
+        await vm.CarryOverCommand.ExecuteAsync();
+        Assert.Equal("Couldn't move them to tomorrow.", vm.Status);
+        Assert.False(vm.HasSummary);
+
+        _h.Clock.Broken = false;
+        await vm.RetryCommand.ExecuteAsync();
+        Assert.False(vm.HasStatus);
+        Assert.Equal(TaskState.Snoozed, _h.Service.Get(t.Id)!.State);
+        Assert.True(vm.CanUndo);
+    }
+
+    public void Dispose() => _h.Dispose();
+}
+
+public class RitualScheduleTests : IDisposable
+{
+    private readonly string _dir = Path.Combine(Path.GetTempPath(), "task-tests-" + Guid.NewGuid().ToString("N"));
+    private readonly FakeClock _clock = new(Harness.Wed10am);
+    private string StatePath => Path.Combine(_dir, "state.json");
+    private RitualSchedule Schedule(RitualSettings? s = null) => new(new RitualStateStore(StatePath), s ?? new(), _clock);
+
+    [Fact]
+    public void Triage_is_offered_once_a_day_and_again_after_midnight()
+    {
+        var schedule = Schedule();
+        Assert.False(schedule.TryClaimTriageOffer(0));
+        Assert.True(schedule.TryClaimTriageOffer(3));
+        Assert.False(schedule.TryClaimTriageOffer(3));
+        Assert.False(Schedule().TryClaimTriageOffer(3)); // survives a restart
+
+        _clock.Advance(TimeSpan.FromHours(14.5)); // 00:30 Thursday: too early to start the morning
+        Assert.False(Schedule().TryClaimTriageOffer(1));
+        _clock.Advance(TimeSpan.FromHours(5.5)); // 06:00
+        Assert.True(Schedule().TryClaimTriageOffer(1));
+    }
+
+    [Fact]
+    public void Triage_offer_respects_the_setting()
+    {
+        Assert.False(Schedule(new() { OfferTriageOnFirstOpen = false }).TryClaimTriageOffer(5));
+    }
+
+    [Fact]
+    public void End_of_day_appears_once_from_the_set_time_within_the_window()
+    {
+        var schedule = Schedule();
+        _clock.Advance(TimeSpan.FromHours(7.5) - TimeSpan.FromMinutes(1)); // 17:29
+        Assert.False(schedule.TryClaimEndOfDay());
+        _clock.Advance(TimeSpan.FromMinutes(1)); // 17:30
+        Assert.True(schedule.TryClaimEndOfDay());
+        Assert.False(schedule.TryClaimEndOfDay());
+
+        _clock.Advance(TimeSpan.FromDays(1) + TimeSpan.FromHours(4)); // Thursday 21:30, window closed
+        Assert.False(schedule.TryClaimEndOfDay());
+    }
+
+    [Fact]
+    public void End_of_day_window_that_crosses_midnight_counts_for_the_day_it_started()
+    {
+        var settings = new RitualSettings { EndOfDayAt = new TimeOnly(22, 30) };
+        _clock.Advance(TimeSpan.FromHours(15)); // Thursday 01:00, inside Wednesday's 22:30–01:30 window
+        Assert.True(Schedule(settings).TryClaimEndOfDay());
+        Assert.Equal(new DateOnly(2025, 12, 10), new RitualStateStore(StatePath).Load().EndOfDayShownOn);
+
+        _clock.Advance(TimeSpan.FromHours(1)); // Thursday 02:00: window closed
+        Assert.False(Schedule(settings).TryClaimEndOfDay());
+        _clock.Advance(TimeSpan.FromHours(20.5)); // Thursday 22:30: Thursday's own window
+        Assert.True(Schedule(settings).TryClaimEndOfDay());
+        Assert.False(Schedule(settings).TryClaimEndOfDay());
+    }
+
+    [Fact]
+    public void End_of_day_time_is_configurable()
+    {
+        var schedule = Schedule(new() { EndOfDayAt = new TimeOnly(10, 0) });
+        Assert.True(schedule.TryClaimEndOfDay());
+    }
+
+    // Wed10am is Wednesday 2025-12-10; the clock moves from there.
+    private static readonly TimeSpan ToSaturday10 = TimeSpan.FromDays(3);
+
+    [Fact]
+    public void End_of_day_is_not_offered_when_the_reminder_is_off()
+    {
+        _clock.Advance(TimeSpan.FromHours(7.5)); // 17:30
+        Assert.False(Schedule(new() { EndOfDayEnabled = false }).TryClaimEndOfDay());
+        Assert.Null(new RitualStateStore(StatePath).Load().EndOfDayShownOn); // nothing was claimed
+        Assert.True(Schedule().TryClaimEndOfDay());
+    }
+
+    [Fact]
+    public void End_of_day_and_triage_are_not_offered_on_a_day_that_is_not_a_workday()
+    {
+        _clock.Advance(ToSaturday10 + TimeSpan.FromHours(7.5)); // Saturday 17:30
+        Assert.False(Schedule().TryClaimEndOfDay());
+        _clock.Advance(TimeSpan.FromHours(-7.5));
+        Assert.False(Schedule().TryClaimTriageOffer(4));
+        Assert.Null(new RitualStateStore(StatePath).Load().TriageOfferedOn);
+    }
+
+    [Fact]
+    public void Workdays_decide_the_days_not_the_weekend()
+    {
+        var wednesdayOnly = new RitualSettings { Workdays = Workweek.Parse(["Wed"]) };
+        _clock.Advance(TimeSpan.FromHours(7.5));
+        Assert.True(Schedule(wednesdayOnly).TryClaimEndOfDay());
+
+        var weekend = new RitualSettings { Workdays = Workweek.Parse(["Sat", "Sun"]) };
+        _clock.Advance(ToSaturday10 - TimeSpan.FromHours(7.5)); // Wednesday 17:30 + this = Saturday 10:00
+        Assert.True(Schedule(weekend).TryClaimTriageOffer(2));
+        _clock.Advance(TimeSpan.FromHours(7.5)); // Saturday 17:30
+        Assert.True(Schedule(weekend).TryClaimEndOfDay());
+    }
+
+    [Fact]
+    public void No_workdays_means_neither_is_offered()
+    {
+        var none = new RitualSettings { Workdays = Workweek.Parse([]) };
+        _clock.Advance(TimeSpan.FromHours(7.5));
+        Assert.False(Schedule(none).TryClaimEndOfDay());
+        Assert.False(Schedule(none).TryClaimTriageOffer(3));
+    }
+
+    [Fact]
+    public void A_window_that_crosses_midnight_follows_the_day_it_started_on()
+    {
+        // Friday 22:30 to 01:30: the part on Saturday is Friday's, so it fires; Saturday's own window doesn't.
+        var settings = new RitualSettings { EndOfDayAt = new TimeOnly(22, 30) };
+        _clock.Advance(TimeSpan.FromDays(2) + TimeSpan.FromHours(15)); // Saturday 01:00
+        Assert.True(Schedule(settings).TryClaimEndOfDay());
+        Assert.Equal(new DateOnly(2025, 12, 12), new RitualStateStore(StatePath).Load().EndOfDayShownOn);
+
+        _clock.Advance(TimeSpan.FromHours(21.5)); // Saturday 22:30
+        Assert.False(Schedule(settings).TryClaimEndOfDay());
+        // Sunday 01:00 belongs to Saturday: still no.
+        _clock.Advance(TimeSpan.FromHours(2.5));
+        Assert.False(Schedule(settings).TryClaimEndOfDay());
+    }
+
+    [Theory]
+    [InlineData("Mon", DayOfWeek.Monday)]
+    [InlineData("monday", DayOfWeek.Monday)]
+    [InlineData(" SUN ", DayOfWeek.Sunday)]
+    public void Day_names_are_read_in_short_or_full_form_in_any_case(string name, DayOfWeek day) =>
+        Assert.Equal([day], Workweek.Parse([name]));
+
+    [Fact]
+    public void Unknown_day_names_are_ignored_and_a_missing_list_is_Monday_to_Friday()
+    {
+        Assert.Equal([DayOfWeek.Friday], Workweek.Parse(["Fri", "Someday", ""]));
+        Assert.Equal(5, Workweek.Parse(null).Count);
+        Assert.DoesNotContain(DayOfWeek.Saturday, Workweek.Parse(null));
+        Assert.Equal(["Mon", "Wed", "Sun"], Workweek.Names([DayOfWeek.Sunday, DayOfWeek.Wednesday, DayOfWeek.Monday]));
+        Assert.True(Workweek.Same(["Mon", "Tue"], ["tuesday", "Monday"]));
+    }
+
+    [Fact]
+    public void Corrupt_state_file_is_treated_as_fresh_and_rewritten()
+    {
+        Directory.CreateDirectory(_dir);
+        File.WriteAllText(StatePath, "{ not json");
+        Assert.True(Schedule().TryClaimTriageOffer(1));
+        Assert.Equal(DateOnly.FromDateTime(Harness.Wed10am.DateTime), new RitualStateStore(StatePath).Load().TriageOfferedOn);
+        Assert.Empty(Directory.GetFiles(_dir, "*.tmp"));
+    }
+
+    public void Dispose()
+    {
+        if (Directory.Exists(_dir)) Directory.Delete(_dir, recursive: true);
+    }
+}

@@ -1,0 +1,401 @@
+<Window x:Class="TaskApp.App.Contacts.ContactsWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="clr-namespace:TaskApp.Ui.Contacts;assembly=TaskApp.Ui"
+        xmlns:now="clr-namespace:TaskApp.Ui.Now;assembly=TaskApp.Ui"
+        xmlns:ui="clr-namespace:TaskApp.App.Controls"
+        AutomationProperties.AutomationId="ContactsWindow"
+        Title="Contacts" Width="480" MinWidth="480" MaxWidth="480" Height="680" MinHeight="480"
+        Style="{StaticResource Window.Panel}" WindowStartupLocation="CenterScreen" ShowInTaskbar="False">
+    <!-- Keys: Esc = one step back (a confirm to where it came from, a contact to the list), then close. Enter saves the
+         name or adds the typed address or alias. Merge, split and delete each ask on a page of their own first. -->
+    <Window.Resources>
+        <BooleanToVisibilityConverter x:Key="Show"/>
+        <Style x:Key="Contacts.Heading" TargetType="TextBlock" BasedOn="{StaticResource Text.Section}">
+            <Setter Property="Margin" Value="2,24,0,8"/>
+            <Setter Property="AutomationProperties.HeadingLevel" Value="Level2"/>
+        </Style>
+        <!-- A group with no chrome: it exists so a named block (a pair, a side of a merge) has an automation peer. -->
+        <Style x:Key="Contacts.Group" TargetType="GroupBox">
+            <Setter Property="Focusable" Value="False"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="Padding" Value="0"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="GroupBox">
+                        <ContentPresenter/>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style TargetType="TextBox" BasedOn="{StaticResource {x:Type TextBox}}">
+            <Setter Property="MinHeight" Value="36"/>
+            <Setter Property="VerticalContentAlignment" Value="Center"/>
+        </Style>
+    </Window.Resources>
+
+    <DockPanel Margin="{StaticResource Pad.Window}">
+        <!-- Back at the top left, like every other page: on a contact, a pair list or a confirm it goes up one step. -->
+        <Button x:Name="BackButton" Style="{StaticResource Button.Back}" AutomationProperties.AutomationId="Contacts.Back"
+                Command="{Binding BackCommand}" Visibility="{Binding ShowsBack, Converter={StaticResource Show}}"/>
+        <TextBlock x:Name="StatusText" DockPanel.Dock="Top" Style="{StaticResource Text.Error}" Text="{Binding Status}"
+                   TextWrapping="Wrap" Margin="0,8,0,0" AutomationProperties.LiveSetting="Assertive"
+                   Visibility="{Binding HasStatus, Converter={StaticResource Show}}"/>
+
+        <!-- Right after a merge: Undo, until the next change. -->
+        <DockPanel DockPanel.Dock="Top" Margin="0,8,0,0" LastChildFill="True"
+                   Visibility="{Binding HasUndo, Converter={StaticResource Show}}">
+            <Button x:Name="UndoButton" DockPanel.Dock="Right" Style="{StaticResource Button.Link}" Content="Undo" Margin="8,0,0,0" VerticalAlignment="Top"
+                    Command="{Binding UndoCommand}" AutomationProperties.Name="Undo the merge"
+                    AutomationProperties.AutomationId="Contacts.Undo"/>
+            <TextBlock x:Name="UndoLine" Style="{StaticResource Text.Muted}" VerticalAlignment="Center" Text="{Binding UndoText}"
+                       TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
+        </DockPanel>
+        <TextBlock x:Name="NoticeText" DockPanel.Dock="Top" Style="{StaticResource Text.Muted}" Text="{Binding Notice}"
+                   TextWrapping="Wrap" Margin="0,8,0,0" AutomationProperties.LiveSetting="Polite"
+                   Visibility="{Binding HasNotice, Converter={StaticResource Show}}"/>
+
+        <!-- The viewport is 12 px wider than the page on each side (the Grid takes it back), so the focus ring of a button
+             pulled out by a negative margin isn't cut off at the edge. -->
+        <ScrollViewer x:Name="Scroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False"
+                      Margin="-12,0">
+            <Grid Margin="12,0">
+                <!-- The list. -->
+                <StackPanel Visibility="{Binding IsList, Converter={StaticResource Show}}">
+                    <TextBlock Style="{StaticResource Text.Muted}" Margin="0,8,0,0" TextWrapping="Wrap"
+                               Text="No contacts yet. Task adds the people who ask you for things."
+                               Visibility="{Binding IsEmpty, Converter={StaticResource Show}}"/>
+                    <Button x:Name="DuplicatesLink" Style="{StaticResource Button.Link}" HorizontalAlignment="Left" Margin="-4,8,0,0"
+                            Content="{Binding DuplicatesText}" Command="{Binding DuplicatesCommand}"
+                            Visibility="{Binding HasDuplicates, Converter={StaticResource Show}}"
+                            AutomationProperties.AutomationId="Contacts.Duplicates"/>
+                    <ItemsControl x:Name="RowList" ItemsSource="{Binding Rows}" Focusable="False" AutomationProperties.Name="Contacts">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate DataType="{x:Type vm:ContactRow}">
+                                <Border Style="{StaticResource Row}">
+                                    <Button Style="{StaticResource Button.Ghost}" HorizontalContentAlignment="Left" Margin="-8,0"
+                                            Padding="8,4" ToolTip="{Binding Name}"
+                                            Command="{Binding DataContext.OpenCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                            CommandParameter="{Binding}"
+                                            AutomationProperties.Name="{Binding SpokenName}"
+                                            AutomationProperties.AutomationId="{Binding AutomationId}">
+                                        <StackPanel>
+                                            <TextBlock Text="{Binding Name}" Foreground="{DynamicResource Brush.Ink}"
+                                                       FontSize="{DynamicResource Font.Body}" FontWeight="Normal"
+                                                       TextTrimming="CharacterEllipsis"/>
+                                            <TextBlock Style="{StaticResource Text.Hint}" Text="{Binding Detail}" FontWeight="Normal"
+                                                       TextTrimming="CharacterEllipsis"/>
+                                        </StackPanel>
+                                    </Button>
+                                </Border>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </StackPanel>
+
+                <!-- Possible duplicates: never merged on their own. -->
+                <StackPanel Visibility="{Binding IsDuplicates, Converter={StaticResource Show}}" AutomationProperties.Name="Possible duplicates">
+                    <TextBlock Style="{StaticResource Text.Subtitle}" Text="Possible duplicates" Margin="0,8,0,0"
+                               AutomationProperties.HeadingLevel="Level1"/>
+                    <TextBlock Style="{StaticResource Text.Muted}" TextWrapping="Wrap" Margin="0,4,0,8"
+                               Text="Task never merges people on its own. Review a pair to see both before anything changes."/>
+                    <TextBlock Style="{StaticResource Text.Muted}" Text="{Binding NoDuplicatesText}"
+                               Visibility="{Binding NoDuplicates, Converter={StaticResource Show}}"/>
+                    <ItemsControl ItemsSource="{Binding Duplicates}" Focusable="False" AutomationProperties.Name="Possible duplicates">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate DataType="{x:Type vm:DuplicateRow}">
+                                <Border Style="{StaticResource Row}">
+                                    <GroupBox Style="{StaticResource Contacts.Group}" AutomationProperties.Name="{Binding SpokenName}">
+                                    <StackPanel>
+                                        <TextBlock Text="{Binding Title}" TextWrapping="Wrap"/>
+                                        <TextBlock Style="{StaticResource Text.Muted}" Text="{Binding Detail}" TextWrapping="Wrap"
+                                                   Visibility="{Binding HasDetail, Converter={StaticResource Show}}"/>
+                                        <TextBlock Style="{StaticResource Text.Hint}" Text="{Binding Reason}"/>
+                                        <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
+                                            <Button Style="{StaticResource Button.Secondary}" Content="Review"
+                                                    Command="{Binding DataContext.ReviewCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                    CommandParameter="{Binding}" AutomationProperties.Name="{Binding ReviewName}"
+                                                    AutomationProperties.AutomationId="{Binding ReviewId}"/>
+                                            <Button Style="{StaticResource Button.Ghost}" Content="Not the same" Margin="6,0,0,0"
+                                                    Command="{Binding DataContext.NotSameCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                    CommandParameter="{Binding}" AutomationProperties.Name="{Binding NotSameName}"
+                                                    AutomationProperties.AutomationId="{Binding NotSameId}"/>
+                                        </StackPanel>
+                                    </StackPanel>
+                                    </GroupBox>
+                                </Border>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </StackPanel>
+
+                <!-- Merge: both contacts, which one is kept, then the button. -->
+                <StackPanel Visibility="{Binding IsMerge, Converter={StaticResource Show}}" AutomationProperties.Name="Merge two contacts">
+                    <TextBlock Style="{StaticResource Text.Subtitle}" Text="Merge these two?" Margin="0,8,0,0"
+                               AutomationProperties.HeadingLevel="Level1"/>
+                    <TextBlock Style="{StaticResource Text.Muted}" TextWrapping="Wrap" Margin="0,4,0,8" Text="{Binding MergeIntro}"/>
+                    <ItemsControl ItemsSource="{Binding Sides}" Focusable="False">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate DataType="{x:Type vm:MergeSide}">
+                                <GroupBox Style="{StaticResource Contacts.Group}" Margin="0,0,0,8"
+                                          AutomationProperties.Name="{Binding SpokenName}" AutomationProperties.AutomationId="{Binding AutomationId}">
+                                <Border Style="{StaticResource Card}" Padding="14,12">
+                                    <StackPanel>
+                                        <TextBlock Style="{StaticResource Text.Hint}" Text="{Binding Role}"/>
+                                        <TextBlock Text="{Binding Name}" TextWrapping="Wrap"/>
+                                        <TextBlock Style="{StaticResource Text.Muted}" Text="{Binding KnownText}" TextWrapping="Wrap" Margin="0,4,0,0"/>
+                                        <TextBlock Style="{StaticResource Text.Hint}" Text="{Binding Active}" Margin="0,4,0,0"/>
+                                    </StackPanel>
+                                </Border>
+                                </GroupBox>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                    <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                        <Button Style="{StaticResource Button.Primary}" Content="{Binding MergeButtonText}" Command="{Binding ConfirmMergeCommand}"
+                                AutomationProperties.AutomationId="Contacts.Merge.Confirm"/>
+                        <Button x:Name="MergeCancel" Style="{StaticResource Button.Ghost}" Content="Cancel" Margin="6,0,0,0"
+                                Command="{Binding BackCommand}" AutomationProperties.AutomationId="Contacts.Merge.Cancel"/>
+                    </StackPanel>
+                    <Button Style="{StaticResource Button.Ghost}" HorizontalAlignment="Left" Margin="-12,4,0,0" Content="{Binding SwapText}"
+                            Command="{Binding SwapCommand}" Visibility="{Binding CanSwap, Converter={StaticResource Show}}"
+                            AutomationProperties.AutomationId="Contacts.Merge.Swap"/>
+                </StackPanel>
+
+                <!-- Merging into yourself asks a second time. -->
+                <StackPanel Visibility="{Binding IsOwnerConfirm, Converter={StaticResource Show}}" AutomationProperties.Name="Merge into you">
+                    <TextBlock Style="{StaticResource Text.Subtitle}" Text="Merge into you?" Margin="0,8,0,0"
+                               AutomationProperties.HeadingLevel="Level1"/>
+                    <TextBlock TextWrapping="Wrap" Margin="0,8,0,0" Text="{Binding OwnerConfirmText}"/>
+                    <StackPanel Orientation="Horizontal" Margin="0,16,0,0">
+                        <Button Style="{StaticResource Button.Secondary}" Content="{Binding OwnerMergeButtonText}"
+                                Command="{Binding OwnerConfirmCommand}" AutomationProperties.AutomationId="Contacts.Merge.OwnerConfirm"/>
+                        <Button x:Name="OwnerCancel" Style="{StaticResource Button.Ghost}" Content="Cancel" Margin="6,0,0,0"
+                                Command="{Binding BackCommand}" AutomationProperties.AutomationId="Contacts.Merge.OwnerCancel"/>
+                    </StackPanel>
+                </StackPanel>
+
+                <!-- Split: tick what moves to a new contact. -->
+                <StackPanel Visibility="{Binding IsSplit, Converter={StaticResource Show}}" AutomationProperties.Name="Move to a new contact">
+                    <TextBlock Style="{StaticResource Text.Subtitle}" Text="Move to a new contact" Margin="0,8,0,0"
+                               AutomationProperties.HeadingLevel="Level1"/>
+                    <TextBlock Style="{StaticResource Text.Muted}" TextWrapping="Wrap" Margin="0,4,0,8" Text="{Binding SplitIntro}"/>
+                    <ItemsControl ItemsSource="{Binding SplitKeys}" Focusable="False">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate DataType="{x:Type vm:SplitKey}">
+                                <Border Style="{StaticResource Row}">
+                                    <CheckBox IsChecked="{Binding IsChecked}" AutomationProperties.Name="{Binding SpokenName}"
+                                              AutomationProperties.AutomationId="{Binding AutomationId}">
+                                        <StackPanel>
+                                            <TextBlock Text="{Binding Label}" TextTrimming="CharacterEllipsis"/>
+                                            <TextBlock Style="{StaticResource Text.Hint}" Text="{Binding Caption}"/>
+                                        </StackPanel>
+                                    </CheckBox>
+                                </Border>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                    <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
+                        <Button Style="{StaticResource Button.Primary}" Content="Move to a new contact"
+                                Command="{Binding ConfirmSplitCommand}" AutomationProperties.AutomationId="Contacts.Split.Confirm"/>
+                        <Button x:Name="SplitCancel" Style="{StaticResource Button.Ghost}" Content="Cancel" Margin="6,0,0,0"
+                                Command="{Binding BackCommand}" AutomationProperties.AutomationId="Contacts.Split.Cancel"/>
+                    </StackPanel>
+                </StackPanel>
+
+                <!-- Delete: says what happens first. -->
+                <StackPanel Visibility="{Binding IsDelete, Converter={StaticResource Show}}" AutomationProperties.Name="Delete contact">
+                    <TextBlock Style="{StaticResource Text.Subtitle}" Text="Delete this contact?" Margin="0,8,0,0"
+                               AutomationProperties.HeadingLevel="Level1"/>
+                    <TextBlock TextWrapping="Wrap" Margin="0,8,0,0" Text="{Binding DeleteText}"/>
+                    <StackPanel Orientation="Horizontal" Margin="0,16,0,0">
+                        <Button Style="{StaticResource Button.Secondary}" Content="Delete contact" Command="{Binding ConfirmDeleteCommand}"
+                                AutomationProperties.Name="{Binding DeleteName}"
+                                AutomationProperties.AutomationId="Contacts.Delete.Confirm"/>
+                        <Button x:Name="DeleteCancel" Style="{StaticResource Button.Ghost}" Content="Keep contact" Margin="6,0,0,0"
+                                Command="{Binding BackCommand}" AutomationProperties.AutomationId="Contacts.Delete.Cancel"/>
+                    </StackPanel>
+                </StackPanel>
+
+                <!-- One contact. -->
+                <StackPanel Visibility="{Binding IsDetail, Converter={StaticResource Show}}" AutomationProperties.Name="{Binding Title}">
+                    <TextBlock Style="{StaticResource Text.Subtitle}" Text="You" Margin="0,8,0,0"
+                               AutomationProperties.HeadingLevel="Level1"
+                               Visibility="{Binding IsOwner, Converter={StaticResource Show}}"/>
+                    <StackPanel Visibility="{Binding CanRename, Converter={StaticResource Show}}">
+                        <TextBlock Style="{StaticResource Text.Label}" Margin="0,8,0,4" Text="Name"/>
+                        <TextBox x:Name="NameBox" Text="{Binding NameText, UpdateSourceTrigger=PropertyChanged}"
+                                 AutomationProperties.Name="Name" AutomationProperties.AutomationId="Contacts.Name"
+                                 KeyDown="OnNameKey" LostKeyboardFocus="OnNameBlur"/>
+                    </StackPanel>
+                    <StackPanel Visibility="{Binding IsOwner, Converter={StaticResource Show}}">
+                        <TextBlock Style="{StaticResource Text.Muted}" TextWrapping="Wrap" Margin="0,4,0,0"
+                                   Text="Your name and other names are set in Settings. Addresses can be added here too."/>
+                        <Button Style="{StaticResource Button.Secondary}" HorizontalAlignment="Left" Margin="0,8,0,0"
+                                Content="Open Settings" Command="{Binding OwnerSettingsCommand}"
+                                AutomationProperties.AutomationId="Contacts.OwnerSettings"/>
+                    </StackPanel>
+
+                    <TextBlock Style="{StaticResource Contacts.Heading}" Text="Known by"/>
+                    <TextBlock Style="{StaticResource Text.Muted}" Text="No addresses or names yet."
+                               Visibility="{Binding HasNoKeys, Converter={StaticResource Show}}"/>
+                    <ItemsControl ItemsSource="{Binding Keys}" Focusable="False">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate DataType="{x:Type vm:KeyRow}">
+                                <Border Style="{StaticResource Row}">
+                                    <DockPanel>
+                                        <Button DockPanel.Dock="Right" Style="{StaticResource Button.Icon}" ToolTip="Remove"
+                                                Command="{Binding DataContext.RemoveKeyCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                CommandParameter="{Binding}"
+                                                Visibility="{Binding CanRemove, Converter={StaticResource Show}}"
+                                                AutomationProperties.Name="{Binding RemoveName}"
+                                                AutomationProperties.AutomationId="{Binding AutomationId}">
+                                            <ui:Icon Data="{StaticResource Icon.Close}" Size="16"/>
+                                        </Button>
+                                        <StackPanel VerticalAlignment="Center">
+                                            <TextBlock Text="{Binding Value}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Value}"/>
+                                            <TextBlock Style="{StaticResource Text.Hint}" Text="{Binding Caption}"/>
+                                        </StackPanel>
+                                    </DockPanel>
+                                </Border>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+
+                    <Button Style="{StaticResource Button.Ghost}" HorizontalAlignment="Left" Margin="-12,4,0,0"
+                            Content="Move some to a new contact…" Command="{Binding BeginSplitCommand}"
+                            Visibility="{Binding CanSplit, Converter={StaticResource Show}}"
+                            AutomationProperties.AutomationId="Contacts.Split"/>
+
+                    <DockPanel Margin="0,8,0,0">
+                        <Button DockPanel.Dock="Right" Style="{StaticResource Button.Secondary}" Content="Add" Margin="8,0,0,0"
+                                Command="{Binding AddAddressCommand}" AutomationProperties.Name="Add address"
+                                AutomationProperties.AutomationId="Contacts.AddAddress"/>
+                        <TextBox x:Name="AddressBox" Text="{Binding NewAddress, UpdateSourceTrigger=PropertyChanged}" KeyDown="OnAddressKey"
+                                 ToolTip="New mail address" AutomationProperties.Name="New mail address"
+                                 AutomationProperties.AutomationId="Contacts.NewAddress"/>
+                    </DockPanel>
+                    <TextBlock Style="{StaticResource Text.Hint}" Margin="2,2,0,0" Text="Mail address"/>
+                    <StackPanel Visibility="{Binding CanAddAlias, Converter={StaticResource Show}}">
+                        <DockPanel Margin="0,8,0,0">
+                            <Button DockPanel.Dock="Right" Style="{StaticResource Button.Secondary}" Content="Add" Margin="8,0,0,0"
+                                    Command="{Binding AddAliasCommand}" AutomationProperties.Name="Add alias"
+                                    AutomationProperties.AutomationId="Contacts.AddAlias"/>
+                            <TextBox Text="{Binding NewAlias, UpdateSourceTrigger=PropertyChanged}" KeyDown="OnAliasKey"
+                                     ToolTip="Another name they go by" AutomationProperties.Name="New alias, another name they go by"
+                                     AutomationProperties.AutomationId="Contacts.NewAlias"/>
+                        </DockPanel>
+                        <TextBlock Style="{StaticResource Text.Hint}" Margin="2,2,0,0" Text="Another name they go by"/>
+                    </StackPanel>
+                    <StackPanel Visibility="{Binding CanRename, Converter={StaticResource Show}}">
+                        <ToggleButton Style="{StaticResource Switch}" IsChecked="{Binding IsShared, Mode=OneWay}" Margin="0,20,0,0"
+                                      Command="{Binding ToggleSharedCommand}" Content="Shared address"
+                                      AutomationProperties.AutomationId="Contacts.Shared"/>
+                        <TextBlock Style="{StaticResource Text.Hint}" TextWrapping="Wrap" Margin="2,4,0,0"
+                                   Text="Several people send from it, so Task goes by the name on each message."/>
+                    </StackPanel>
+
+                    <TextBlock Style="{StaticResource Contacts.Heading}" Text="Weight"/>
+                    <ItemsControl ItemsSource="{Binding Weights}" Focusable="False" AutomationProperties.Name="Weight">
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <WrapPanel/>
+                            </ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate DataType="{x:Type now:WeightChoice}">
+                                <RadioButton GroupName="ContactPageWeight" Content="{Binding Label}" Margin="0,0,6,0"
+                                             IsChecked="{Binding IsSelected, Mode=OneWay}" Click="OnWeightClick"
+                                             AutomationProperties.Name="{Binding SpokenName}"
+                                             AutomationProperties.AutomationId="{Binding AutomationId}"/>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+
+                    <TextBlock Style="{StaticResource Contacts.Heading}" Text="Active tasks"/>
+                    <TextBlock Style="{StaticResource Text.Muted}" Text="{Binding NoTasksText}" TextWrapping="Wrap"
+                               Visibility="{Binding HasNoTasks, Converter={StaticResource Show}}"/>
+                    <ItemsControl ItemsSource="{Binding Tasks}" Focusable="False">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate DataType="{x:Type now:TaskRow}">
+                                <Border Style="{StaticResource Row}">
+                                    <StackPanel>
+                                        <TextBlock Text="{Binding Summary}" TextWrapping="Wrap" TextTrimming="CharacterEllipsis"
+                                                   ui:TextLines.Max="2" ui:TextLines.ToolTipIfTrimmed="True"/>
+                                        <TextBlock Style="{StaticResource Text.Hint}" Text="{Binding Explanation}" TextWrapping="Wrap"/>
+                                    </StackPanel>
+                                </Border>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+
+                    <!-- Waiting on them (F7): what you asked this contact for, by when it comes back. The same rows and buttons as All tasks. -->
+                    <StackPanel Visibility="{Binding HasWaiting, Converter={StaticResource Show}}">
+                        <TextBlock Style="{StaticResource Contacts.Heading}" Text="Waiting on them"/>
+                        <ItemsControl x:Name="WaitingList" ItemsSource="{Binding WaitingTasks}" Focusable="False" AutomationProperties.AutomationId="Contacts.Waiting.List">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate DataType="{x:Type now:TaskRow}">
+                                    <Border Style="{StaticResource Row}">
+                                        <StackPanel KeyboardNavigation.TabNavigation="Local">
+                                            <TextBlock Text="{Binding Summary}" TextWrapping="Wrap" TextTrimming="CharacterEllipsis"
+                                                       ui:TextLines.Max="2" ui:TextLines.ToolTipIfTrimmed="True"/>
+                                            <TextBlock Style="{StaticResource Text.Hint}" Text="{Binding Explanation}" TextWrapping="Wrap"/>
+                                            <TextBlock Style="{StaticResource Text.Hint}" Text="{Binding ReplyLine}" TextWrapping="Wrap"
+                                                       AutomationProperties.AutomationId="Contacts.Waiting.ReplyLine" Visibility="{Binding HasReply, Converter={StaticResource Show}}"/>
+                                            <WrapPanel Margin="-8,4,0,-4">
+                                                <Button Style="{StaticResource Button.Ghost.Small}" Content="Chase" KeyboardNavigation.TabIndex="0" Margin="0,0,4,4"
+                                                        Command="{Binding DataContext.Waiting.ChaseCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                        CommandParameter="{Binding}" ToolTip="Show the mail you sent in Outlook" Visibility="{Binding HasChase, Converter={StaticResource Show}}" Click="OnWaitingActionClick"
+                                                        AutomationProperties.Name="{Binding ChaseName}" AutomationProperties.AutomationId="Contacts.Waiting.Chase"/>
+                                                <Button Style="{StaticResource Button.Ghost.Small}" Content="Still waiting" KeyboardNavigation.TabIndex="1" Margin="0,0,4,4"
+                                                        Command="{Binding DataContext.Waiting.StillWaitingCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                        CommandParameter="{Binding}" ToolTip="Ask again in two working days" Click="OnWaitingActionClick"
+                                                        AutomationProperties.Name="{Binding StillWaitingName}" AutomationProperties.AutomationId="Contacts.Waiting.StillWaiting"/>
+                                                <Button Style="{StaticResource Button.Ghost.Small}" Content="Done" KeyboardNavigation.TabIndex="2" Margin="0,0,4,4"
+                                                        Command="{Binding DataContext.Waiting.DoneCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                        CommandParameter="{Binding}" Click="OnWaitingActionClick"
+                                                        AutomationProperties.Name="{Binding DoneName}" AutomationProperties.AutomationId="Contacts.Waiting.Done"/>
+                                                <Button Style="{StaticResource Button.Ghost.Small}" Content="Drop" KeyboardNavigation.TabIndex="3" Margin="0,0,4,4"
+                                                        Command="{Binding DataContext.Waiting.DropCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                        CommandParameter="{Binding}" ToolTip="Stop waiting for an answer" Click="OnWaitingActionClick"
+                                                        AutomationProperties.Name="{Binding DropName}" AutomationProperties.AutomationId="Contacts.Waiting.Drop"/>
+                                                <!-- Only with the reply line: hides the offer (an owner action). -->
+                                                <Button Style="{StaticResource Button.Ghost.Small}" Content="Not yet" KeyboardNavigation.TabIndex="4" Margin="0,0,4,4"
+                                                        Command="{Binding DataContext.Waiting.NotYetCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                        CommandParameter="{Binding}" Visibility="{Binding HasReply, Converter={StaticResource Show}}" Click="OnWaitingActionClick"
+                                                        AutomationProperties.Name="{Binding NotYetName}" AutomationProperties.AutomationId="Contacts.Waiting.NotYet"/>
+                                            </WrapPanel>
+                                        </StackPanel>
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
+                    <TextBlock Style="{StaticResource Text.Hint}" Text="{Binding Waiting.OpenMessage}" Margin="2,8,0,0" TextWrapping="Wrap"
+                               AutomationProperties.LiveSetting="Polite" Visibility="{Binding Waiting.HasOpenMessage, Converter={StaticResource Show}}"/>
+                    <!-- After Done, Drop or Still waiting on one of those rows: outside the section, which goes with its last row. -->
+                    <StackPanel Orientation="Horizontal" Margin="2,8,0,0" Visibility="{Binding Waiting.HasUndo, Converter={StaticResource Show}}">
+                        <TextBlock Text="{Binding Waiting.UndoText}" VerticalAlignment="Center" AutomationProperties.AutomationId="Contacts.Waiting.UndoText"
+                                   Foreground="{DynamicResource Brush.Muted}" FontSize="{DynamicResource Font.Small}" LineHeight="{DynamicResource Line.Small}"
+                                   AutomationProperties.LiveSetting="Polite"/>
+                        <Button Style="{StaticResource Button.Link}" Content="Undo" AutomationProperties.AutomationId="Contacts.Waiting.Undo"
+                                Command="{Binding Waiting.UndoCommand}" Margin="-4,0,0,0" AutomationProperties.Name="Undo the last change"/>
+                    </StackPanel>
+
+                    <TextBlock Style="{StaticResource Contacts.Heading}" Text="Other"/>
+                    <StackPanel Margin="-12,0,0,0">
+                        <Button Style="{StaticResource Button.Ghost}" HorizontalAlignment="Left" Content="This is me…"
+                                ToolTip="This contact is another address or name of yours"
+                                Command="{Binding MergeIntoOwnerCommand}"
+                                Visibility="{Binding CanMergeIntoOwner, Converter={StaticResource Show}}"
+                                AutomationProperties.AutomationId="Contacts.MergeIntoOwner"/>
+                        <Button Style="{StaticResource Button.Ghost}" HorizontalAlignment="Left" Content="Delete contact…"
+                                AutomationProperties.Name="{Binding DeleteName}"
+                                Command="{Binding BeginDeleteCommand}" Visibility="{Binding CanDelete, Converter={StaticResource Show}}"
+                                AutomationProperties.AutomationId="Contacts.Delete"/>
+                    </StackPanel>
+                </StackPanel>
+            </Grid>
+        </ScrollViewer>
+    </DockPanel>
+</Window>

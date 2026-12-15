@@ -1,0 +1,13 @@
+<Window x:Class="TaskApp.App.Shell.NoticeWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        AutomationProperties.AutomationId="NoticeWindow"
+        Width="440" MinWidth="440" MaxWidth="440" SizeToContent="Height" ResizeMode="NoResize"
+        Style="{StaticResource Window.Panel}" WindowStartupLocation="CenterScreen"
+        FocusManager.FocusedElement="{Binding ElementName=OkButton}">
+    <StackPanel Margin="{StaticResource Pad.Window}">
+        <TextBlock x:Name="Message" Style="{StaticResource Text.Body}"/>
+        <Button x:Name="OkButton" Style="{StaticResource Button.Primary}" Content="OK" IsDefault="True" IsCancel="True"
+                HorizontalAlignment="Right" Margin="0,20,0,0" Click="OnOk" AutomationProperties.Name="OK"/>
+    </StackPanel>
+</Window>

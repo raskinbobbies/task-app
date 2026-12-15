@@ -1,0 +1,11 @@
+<!-- Screen-capture settings the design system doesn't have. Everything else (buttons, popup surface and shadow, text
+     box, scrollbar, Inter and the Font.* sizes) comes from Theme/Tokens.xaml and Styles/Controls.xaml. -->
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <!-- Overlay scrim: black at 45 % in every theme, so the selected area (the real screen) stands out the same way
+         on a light or dark desktop. -->
+    <SolidColorBrush x:Key="Sc.Scrim" Color="#73000000"/>
+    <Thickness x:Key="Sc.PillPadding">12,7</Thickness>
+    <!-- Keycaps in the hint rows. -->
+    <CornerRadius x:Key="Sc.KeyRadius">4</CornerRadius>
+</ResourceDictionary>

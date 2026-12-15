@@ -1,0 +1,368 @@
+<UserControl x:Class="TaskApp.App.Now.AllTasksView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:now="clr-namespace:TaskApp.Ui.Now;assembly=TaskApp.Ui"
+             xmlns:ui="clr-namespace:TaskApp.App.Controls"
+             Focusable="False">
+    <!-- Keys: Ctrl+F or / = search, E = pick a contact, Esc = clear the search (in the box), close the menu, else back to Now.
+         Arrows and Page keys scroll the list. Wide: they select, Enter on a row = its task's update box, F6 = between list and task (MainWindow.Wide.cs). -->
+    <UserControl.Resources>
+        <BooleanToVisibilityConverter x:Key="Show"/>
+        <!-- An owed task's row: the main list, and the owner's own tasks marked "Waiting on someone" in the Waiting on section. -->
+        <DataTemplate x:Key="OwedRow" DataType="{x:Type now:TaskRow}">
+            <Border Style="{StaticResource Row}">
+                <!-- Local: each row is its own tab scope, so TabIndex orders a row's buttons (Show my reply, Not yet, Done, Details, then Open in Outlook)
+                     before Tab moves on to the next row. -->
+                <DockPanel KeyboardNavigation.TabNavigation="Local">
+                    <!-- The row's buttons: at its right at 100 % text; at a larger Text size under the text, which then has the whole width
+                         (as the "Waiting on" rows below). -->
+                    <WrapPanel Tag="{DynamicResource TextScale}">
+                        <WrapPanel.Style>
+                            <Style TargetType="WrapPanel">
+                                <Setter Property="DockPanel.Dock" Value="Bottom"/>
+                                <Setter Property="Margin" Value="-12,4,0,-4"/>
+                                <Style.Triggers>
+                                    <!-- 100 %, or no theme to say otherwise. -->
+                                    <DataTrigger Binding="{Binding Tag, RelativeSource={RelativeSource Self}}" Value="1">
+                                        <Setter Property="DockPanel.Dock" Value="Right"/>
+                                        <Setter Property="Margin" Value="0"/>
+                                        <Setter Property="VerticalAlignment" Value="Center"/>
+                                    </DataTrigger>
+                                    <DataTrigger Binding="{Binding Tag, RelativeSource={RelativeSource Self}}" Value="{x:Null}">
+                                        <Setter Property="DockPanel.Dock" Value="Right"/>
+                                        <Setter Property="Margin" Value="0"/>
+                                        <Setter Property="VerticalAlignment" Value="Center"/>
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </WrapPanel.Style>
+                        <!-- Only with the reply line: hides the offer (an owner action). -->
+                        <Button Style="{StaticResource Button.Ghost.Small}" Content="Not yet" VerticalAlignment="Center"
+                                KeyboardNavigation.TabIndex="1" Margin="4,0,0,0"
+                                Command="{Binding DataContext.NotYetCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                CommandParameter="{Binding}" Visibility="{Binding HasReply, Converter={StaticResource Show}}"
+                                AutomationProperties.Name="{Binding NotYetName}" AutomationProperties.AutomationId="AllTasks.NotYet"/>
+                        <!-- Done, as on Now: the task closes and "Done · Undo" shows above the list. The row leaves, so focus goes to the list. -->
+                        <Button Style="{StaticResource Button.Ghost.Small}" Content="Done" VerticalAlignment="Center"
+                                KeyboardNavigation.TabIndex="2" Margin="4,0,0,0"
+                                Command="{Binding DataContext.DoneCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                CommandParameter="{Binding}" Click="OnWaitingActionClick"
+                                AutomationProperties.Name="{Binding MarkDoneName}" AutomationProperties.AutomationId="AllTasks.Done"/>
+                        <!-- The task's page: status, updates and history. -->
+                        <Button Style="{StaticResource Button.Ghost.Small}" Content="Details" VerticalAlignment="Center"
+                                KeyboardNavigation.TabIndex="3" Margin="4,0,0,0"
+                                Command="{Binding DataContext.OpenDetailCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                CommandParameter="{Binding}" AutomationProperties.Name="{Binding DetailsName}"
+                                AutomationProperties.AutomationId="AllTasks.Details"/>
+                        <!-- Mail rows only: the mail opens in Outlook. -->
+                        <Button Style="{StaticResource Button.Icon}" ToolTip="Open in Outlook" VerticalAlignment="Center"
+                                KeyboardNavigation.TabIndex="4"
+                                Command="{Binding DataContext.OpenInOutlookCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                CommandParameter="{Binding}" Visibility="{Binding HasMail, Converter={StaticResource Show}}"
+                                AutomationProperties.Name="{Binding OpenName}" AutomationProperties.AutomationId="AllTasks.OpenInOutlook"
+                                Click="OnOpenInOutlookClick">
+                            <ui:Icon Data="{StaticResource Icon.ExternalLink}" Size="16"/>
+                        </Button>
+                    </WrapPanel>
+                    <StackPanel VerticalAlignment="Center">
+                        <TextBlock Text="{Binding Summary}" TextWrapping="Wrap" TextTrimming="CharacterEllipsis"
+                                   ui:TextLines.Max="2" ui:TextLines.ToolTipIfTrimmed="True"/>
+                        <TextBlock Style="{StaticResource Text.Hint}" Text="{Binding Explanation}" TextWrapping="Wrap"/>
+                        <TextBlock Style="{StaticResource Text.Hint}" Text="{Binding ReplyLine}" TextWrapping="Wrap"
+                                   AutomationProperties.AutomationId="AllTasks.ReplyLine" Visibility="{Binding HasReply, Converter={StaticResource Show}}"/>
+                        <!-- The sent mail behind the line, next to "Not yet" in the tab order; nothing is read. -->
+                        <Button Style="{StaticResource Button.Link}" Content="Show my reply" ui:ButtonIcon.Data="{StaticResource Icon.ExternalLink}"
+                                KeyboardNavigation.TabIndex="0" HorizontalAlignment="Left" Margin="-8,0,0,0"
+                                Command="{Binding DataContext.ShowReplyCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                CommandParameter="{Binding}" Visibility="{Binding HasReplyMail, Converter={StaticResource Show}}"
+                                AutomationProperties.Name="{Binding ShowReplyName}" AutomationProperties.AutomationId="AllTasks.ShowReply"
+                                Click="OnOpenInOutlookClick"/>
+                    </StackPanel>
+                </DockPanel>
+            </Border>
+        </DataTemplate>
+        <!-- A "Waiting on" row's actions, below the breakpoint; wide has them on the task (TaskDetailView). -->
+        <DataTemplate x:Key="WaitingButtons" DataType="{x:Type now:TaskRow}">
+            <WrapPanel Margin="-8,4,0,-4">
+                <Button Style="{StaticResource Button.Ghost.Small}" Content="Chase" KeyboardNavigation.TabIndex="0" Margin="0,0,4,4"
+                        Command="{Binding DataContext.ChaseCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                        CommandParameter="{Binding}" Visibility="{Binding HasChase, Converter={StaticResource Show}}"
+                        ToolTip="Show the mail you sent in Outlook" Click="OnWaitingActionClick"
+                        AutomationProperties.Name="{Binding ChaseName}" AutomationProperties.AutomationId="AllTasks.Waiting.Chase"/>
+                <Button Style="{StaticResource Button.Ghost.Small}" Content="Still waiting" KeyboardNavigation.TabIndex="1" Margin="0,0,4,4"
+                        Command="{Binding DataContext.StillWaitingCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                        CommandParameter="{Binding}" ToolTip="Ask again in two working days" Click="OnWaitingActionClick"
+                        AutomationProperties.Name="{Binding StillWaitingName}" AutomationProperties.AutomationId="AllTasks.Waiting.StillWaiting"/>
+                <Button Style="{StaticResource Button.Ghost.Small}" Content="Done" KeyboardNavigation.TabIndex="2" Margin="0,0,4,4"
+                        Command="{Binding DataContext.DoneWaitingCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                        CommandParameter="{Binding}" Click="OnWaitingActionClick"
+                        AutomationProperties.Name="{Binding DoneName}" AutomationProperties.AutomationId="AllTasks.Waiting.Done"/>
+                <Button Style="{StaticResource Button.Ghost.Small}" Content="Drop" KeyboardNavigation.TabIndex="3" Margin="0,0,4,4"
+                        Command="{Binding DataContext.DropWaitingCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                        CommandParameter="{Binding}" ToolTip="Stop waiting for an answer" Click="OnWaitingActionClick"
+                        AutomationProperties.Name="{Binding DropName}" AutomationProperties.AutomationId="AllTasks.Waiting.Drop"/>
+                <!-- Only with the reply line: hides the offer (an owner action). -->
+                <Button Style="{StaticResource Button.Ghost.Small}" Content="Not yet" KeyboardNavigation.TabIndex="4" Margin="0,0,4,4"
+                        Command="{Binding DataContext.NotYetCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                        CommandParameter="{Binding}" Visibility="{Binding HasReply, Converter={StaticResource Show}}"
+                        Click="OnWaitingActionClick"
+                        AutomationProperties.Name="{Binding NotYetName}" AutomationProperties.AutomationId="AllTasks.Waiting.NotYet"/>
+            </WrapPanel>
+        </DataTemplate>
+        <!-- Wide: a row of the one list. It holds only its text; Tab stops at the selected one. -->
+        <Style x:Key="WideRow" TargetType="ListBoxItem">
+            <Setter Property="AutomationProperties.Name" Value="{Binding SpokenName}"/>
+            <Setter Property="AutomationProperties.AutomationId" Value="AllTasks.Row"/>
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+            <Setter Property="Foreground" Value="{DynamicResource Brush.Ink}"/>
+            <Setter Property="IsTabStop" Value="False"/>
+            <Setter Property="KeyboardNavigation.TabNavigation" Value="None"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ListBoxItem">
+                        <StackPanel>
+                            <TextBlock x:Name="Header" Style="{StaticResource Text.Section}" Text="{Binding Header}" Margin="14,20,0,8" Visibility="Collapsed"
+                                       AutomationProperties.HeadingLevel="Level2" IsHitTestVisible="False"/>
+                            <Grid>
+                                <Border x:Name="Line" BorderBrush="{DynamicResource Brush.Line}" BorderThickness="0,1,0,0" Margin="14,0"/>
+                                <Border x:Name="Chrome" Background="Transparent" CornerRadius="{StaticResource Radius.Control}"/>
+                                <StackPanel Margin="14,10,14,9">
+                                    <TextBlock x:Name="Summary" LineHeight="{DynamicResource Line.Body}" Text="{Binding Row.Summary}" TextWrapping="Wrap" TextTrimming="CharacterEllipsis"
+                                               ui:TextLines.Max="2" ui:TextLines.ToolTipIfTrimmed="True"/>
+                                    <TextBlock x:Name="Why" Style="{StaticResource Text.Hint}" Text="{Binding Row.Explanation}" TextWrapping="Wrap"/>
+                                    <TextBlock x:Name="Reply" Style="{StaticResource Text.Hint}" Text="{Binding Row.ReplyLine}" TextWrapping="Wrap"
+                                               Visibility="{Binding Row.HasReply, Converter={StaticResource Show}}"/>
+                                </StackPanel>
+                                <Border x:Name="Ring" BorderBrush="{DynamicResource Brush.Focus}" BorderThickness="2" CornerRadius="{StaticResource Radius.Control}"
+                                        Visibility="Collapsed" IsHitTestVisible="False"/>
+                            </Grid>
+                        </StackPanel>
+                        <ControlTemplate.Triggers>
+                            <DataTrigger Binding="{Binding HasHeader}" Value="True">
+                                <Setter TargetName="Header" Property="Visibility" Value="Visible"/>
+                            </DataTrigger>
+                            <DataTrigger Binding="{Binding IsClosed}" Value="True">
+                                <Setter TargetName="Summary" Property="Foreground" Value="{DynamicResource Brush.Muted}"/>
+                            </DataTrigger>
+                            <!-- No row is selected while a closed task is kept at the right: Tab stops at the first one. -->
+                            <MultiDataTrigger>
+                                <MultiDataTrigger.Conditions>
+                                    <Condition Binding="{Binding IsFirst}" Value="True"/>
+                                    <Condition Binding="{Binding SelectedIndex, RelativeSource={RelativeSource AncestorType=ListBox}}" Value="-1"/>
+                                </MultiDataTrigger.Conditions>
+                                <Setter Property="IsTabStop" Value="True"/>
+                                <Setter Property="KeyboardNavigation.TabNavigation" Value="Local"/>
+                            </MultiDataTrigger>
+                            <Trigger Property="IsSelected" Value="True">
+                                <Setter Property="IsTabStop" Value="True"/>
+                                <Setter Property="KeyboardNavigation.TabNavigation" Value="Local"/>
+                                <Setter TargetName="Line" Property="Visibility" Value="Hidden"/>
+                                <Setter TargetName="Chrome" Property="Background" Value="{DynamicResource Brush.AccentSoft}"/>
+                                <Setter TargetName="Summary" Property="Foreground" Value="{DynamicResource Brush.Accent}"/>
+                            </Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="Ring" Property="Visibility" Value="Visible"/>
+                            </Trigger>
+                            <!-- High contrast: the fill is Highlight, so its text is too. -->
+                            <MultiDataTrigger>
+                                <MultiDataTrigger.Conditions>
+                                    <Condition Binding="{Binding Path=(SystemParameters.HighContrast)}" Value="True"/>
+                                    <Condition Binding="{Binding IsSelected, RelativeSource={RelativeSource Self}}" Value="True"/>
+                                </MultiDataTrigger.Conditions>
+                                <Setter TargetName="Chrome" Property="Background" Value="{DynamicResource Brush.Accent}"/>
+                                <Setter TargetName="Summary" Property="Foreground" Value="{DynamicResource Brush.AccentInk}"/>
+                                <Setter TargetName="Why" Property="Foreground" Value="{DynamicResource Brush.AccentInk}"/>
+                                <Setter TargetName="Reply" Property="Foreground" Value="{DynamicResource Brush.AccentInk}"/>
+                            </MultiDataTrigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </UserControl.Resources>
+    <DockPanel KeyboardNavigation.TabNavigation="Local">
+        <Button x:Name="BackButton" Style="{StaticResource Button.Back}" AutomationProperties.AutomationId="AllTasks.Back"
+                Command="{Binding CloseCommand}" KeyboardNavigation.TabIndex="0"/>
+        <StackPanel x:Name="Top" DockPanel.Dock="Top" Margin="0,0,0,12" KeyboardNavigation.TabIndex="0">
+            <!-- The same header row as Plan and Week. -->
+            <Border MinHeight="28" Margin="0,0,0,12">
+                <TextBlock Style="{StaticResource Text.Label}" Text="All tasks" VerticalAlignment="Center" AutomationProperties.HeadingLevel="Level1"/>
+            </Border>
+
+            <!-- Search: filters as you type, after a short pause. Esc or the clear button empties it. -->
+            <Grid Margin="0,0,0,12">
+                <TextBox x:Name="SearchBox" Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}" MaxLength="100"
+                         Padding="10,8,40,8" ToolTip="Search tasks and contacts (Ctrl+F)" ui:Placeholder.Text="Search tasks and contacts"
+                         AutomationProperties.AutomationId="AllTasks.Search" AutomationProperties.Name="Search tasks and contacts"/>
+                <Button x:Name="SearchClear" Style="{StaticResource Button.Icon}" HorizontalAlignment="Right" Margin="0,0,4,0"
+                        Command="{Binding ClearSearchCommand}" Click="OnSearchClear" ToolTip="Clear the search (Esc)"
+                        Visibility="{Binding HasSearch, Converter={StaticResource Show}}"
+                        AutomationProperties.AutomationId="AllTasks.Search.Clear" AutomationProperties.Name="Clear the search"
+                        ui:ButtonIcon.Data="{StaticResource Icon.Close}"/>
+            </Grid>
+
+            <Button x:Name="FilterButton" AutomationProperties.AutomationId="AllTasks.Filter" Style="{StaticResource Button.Secondary}"
+                    HorizontalAlignment="Left" Click="OnFilterClick" ToolTip="Pick a contact (E)"
+                    AutomationProperties.Name="Everyone: filter by contact, opens a menu"
+                    Visibility="{Binding IsEveryone, Converter={StaticResource Show}}">
+                <StackPanel Orientation="Horizontal">
+                    <TextBlock Text="Everyone" VerticalAlignment="Center"/>
+                    <ui:Icon Data="{StaticResource Icon.ChevronDown}" Size="16" Margin="4,0,-2,0" VerticalAlignment="Center"/>
+                </StackPanel>
+            </Button>
+
+            <StackPanel Visibility="{Binding IsFiltered, Converter={StaticResource Show}}">
+                <!-- The chosen contact, drawn as a checked chip; pressing it clears the filter. -->
+                <Button x:Name="ContactChip" AutomationProperties.AutomationId="AllTasks.Clear" Style="{StaticResource Button.Chip.On}"
+                        HorizontalAlignment="Left" Command="{Binding ClearCommand}" ToolTip="{Binding ContactFullName}"
+                        AutomationProperties.Name="{Binding ContactFullName, StringFormat='Showing {0}. Clear the filter'}">
+                    <DockPanel>
+                        <ui:Icon DockPanel.Dock="Right" Data="{StaticResource Icon.Close}" Size="16" Margin="6,0,-4,0" VerticalAlignment="Center"/>
+                        <TextBlock Text="{Binding ContactName}" MaxWidth="330" TextTrimming="CharacterEllipsis"/>
+                    </DockPanel>
+                </Button>
+                <ItemsControl ItemsSource="{Binding Weights}" Focusable="False" Margin="0,8,0,0" AutomationProperties.Name="Weight">
+                    <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                            <WrapPanel/>
+                        </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate DataType="{x:Type now:WeightChoice}">
+                            <RadioButton GroupName="ContactWeight" Content="{Binding Label}" Margin="0,0,6,0"
+                                         IsChecked="{Binding IsSelected, Mode=OneWay}" Click="OnWeightClick"
+                                         AutomationProperties.Name="{Binding SpokenName}"
+                                         AutomationProperties.AutomationId="{Binding AutomationId}"/>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </StackPanel>
+
+            <TextBlock Style="{StaticResource Text.Hint}" Text="{Binding OpenMessage}" Margin="0,8,0,0" TextWrapping="Wrap"
+                       AutomationProperties.LiveSetting="Polite" Visibility="{Binding HasOpenMessage, Converter={StaticResource Show}}"/>
+            <TextBlock x:Name="StatusText" Style="{StaticResource Text.Error}" Text="{Binding Status}" Margin="0,8,0,0"
+                       AutomationProperties.LiveSetting="Assertive" Visibility="{Binding HasStatus, Converter={StaticResource Show}}"/>
+            <!-- After Done on any open row, or Drop or Still waiting on a "Waiting on" row (closed waiting tasks aren't in the history): outside the list, which loses the row. -->
+            <StackPanel Orientation="Horizontal" Margin="0,8,0,0" Visibility="{Binding HasUndo, Converter={StaticResource Show}}">
+                <TextBlock Text="{Binding UndoText}" VerticalAlignment="Center" AutomationProperties.AutomationId="AllTasks.UndoText"
+                           Foreground="{DynamicResource Brush.Muted}" FontSize="{DynamicResource Font.Small}" LineHeight="{DynamicResource Line.Small}"
+                           AutomationProperties.LiveSetting="Polite"/>
+                <Button Style="{StaticResource Button.Link}" Content="Undo" AutomationProperties.AutomationId="AllTasks.Undo"
+                        Command="{Binding UndoCommand}" Click="OnUndoClick" Margin="-4,0,0,0" AutomationProperties.Name="Undo the last change"/>
+            </StackPanel>
+        </StackPanel>
+
+        <Grid x:Name="Bottom" DockPanel.Dock="Bottom" Margin="0,8,0,0" KeyboardNavigation.TabIndex="2">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto"/>
+                <ColumnDefinition Width="*"/>
+            </Grid.ColumnDefinitions>
+            <!-- History: done and dropped tasks below the open ones. -->
+            <ToggleButton x:Name="HistoryToggle" Grid.Column="1" Style="{StaticResource Switch}" Content="Include done and dropped"
+                          HorizontalAlignment="Right" IsChecked="{Binding IncludeHistory, Mode=TwoWay}"
+                          ToolTip="Also list done and dropped tasks, newest first"
+                          AutomationProperties.AutomationId="AllTasks.History" AutomationProperties.Name="Include done and dropped tasks"/>
+        </Grid>
+
+        <Grid>
+        <ScrollViewer x:Name="ListScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                      AutomationProperties.Name="Tasks" KeyboardNavigation.TabIndex="1" FocusVisualStyle="{StaticResource FocusRing}">
+            <StackPanel>
+                <TextBlock Style="{StaticResource Text.Muted}" Text="{Binding EmptyText}" TextWrapping="Wrap"
+                           AutomationProperties.LiveSetting="Polite" Visibility="{Binding IsEmpty, Converter={StaticResource Show}}"/>
+                <ItemsControl x:Name="RowList" ItemsSource="{Binding Rows}" ItemTemplate="{StaticResource OwedRow}" Focusable="False"/>
+
+                <!-- Waiting on, under the owed rows: what you asked others for (F7, by when it comes back), then your own tasks marked "Waiting on someone". -->
+                <StackPanel Visibility="{Binding ShowWaiting, Converter={StaticResource Show}}" Margin="0,20,0,0">
+                    <TextBlock Style="{StaticResource Text.Section}" Text="Waiting on" Margin="2,0,0,8" AutomationProperties.HeadingLevel="Level2"/>
+                    <ItemsControl x:Name="WaitingList" ItemsSource="{Binding WaitingRows}" Focusable="False" AutomationProperties.AutomationId="AllTasks.Waiting.List">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate DataType="{x:Type now:TaskRow}">
+                                <Border Style="{StaticResource Row}">
+                                    <StackPanel KeyboardNavigation.TabNavigation="Local">
+                                        <TextBlock Text="{Binding Summary}" TextWrapping="Wrap" TextTrimming="CharacterEllipsis"
+                                                   ui:TextLines.Max="2" ui:TextLines.ToolTipIfTrimmed="True"/>
+                                        <TextBlock Style="{StaticResource Text.Hint}" Text="{Binding Explanation}" TextWrapping="Wrap"/>
+                                        <TextBlock Style="{StaticResource Text.Hint}" Text="{Binding ReplyLine}" TextWrapping="Wrap"
+                                                   AutomationProperties.AutomationId="AllTasks.Waiting.ReplyLine" Visibility="{Binding HasReply, Converter={StaticResource Show}}"/>
+                                        <ContentPresenter Content="{Binding}" ContentTemplate="{StaticResource WaitingButtons}"/>
+                                    </StackPanel>
+                                </Border>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                    <!-- The owner's own tasks marked "Waiting on someone": ordinary rows (Details), after the asks you sent. -->
+                    <ItemsControl x:Name="OwnWaitingList" ItemsSource="{Binding OwnWaitingRows}" ItemTemplate="{StaticResource OwedRow}" Focusable="False"
+                                  AutomationProperties.AutomationId="AllTasks.Waiting.OwnList"/>
+                </StackPanel>
+
+                <!-- History: read-only rows, each with its state and the day it was closed. -->
+                <StackPanel Visibility="{Binding ShowHistory, Converter={StaticResource Show}}" Margin="0,20,0,0">
+                    <TextBlock Style="{StaticResource Text.Section}" Text="Done and dropped" Margin="2,0,0,8" AutomationProperties.HeadingLevel="Level2"/>
+                    <TextBlock Style="{StaticResource Text.Muted}" Text="{Binding HistoryEmptyText}" TextWrapping="Wrap"
+                               AutomationProperties.AutomationId="AllTasks.History.Empty"
+                               Visibility="{Binding HistoryIsEmpty, Converter={StaticResource Show}}"/>
+                    <ItemsControl x:Name="HistoryList" ItemsSource="{Binding HistoryRows}" Focusable="False" AutomationProperties.AutomationId="AllTasks.History.List">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate DataType="{x:Type now:TaskRow}">
+                                <Border Style="{StaticResource Row}">
+                                    <DockPanel>
+                                        <Button DockPanel.Dock="Right" Style="{StaticResource Button.Ghost.Small}" Content="Details" VerticalAlignment="Center"
+                                                Margin="4,0,0,0"
+                                                Command="{Binding DataContext.OpenDetailCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                CommandParameter="{Binding}" AutomationProperties.Name="{Binding DetailsName}"
+                                                AutomationProperties.AutomationId="AllTasks.History.Details"/>
+                                        <StackPanel VerticalAlignment="Center">
+                                            <TextBlock Text="{Binding Summary}" TextWrapping="Wrap" TextTrimming="CharacterEllipsis"
+                                                       Foreground="{DynamicResource Brush.Muted}"
+                                                       ui:TextLines.Max="2" ui:TextLines.ToolTipIfTrimmed="True"/>
+                                            <TextBlock Style="{StaticResource Text.Hint}" Text="{Binding Explanation}" TextWrapping="Wrap"/>
+                                        </StackPanel>
+                                    </DockPanel>
+                                </Border>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                    <Button x:Name="ShowMoreButton" Style="{StaticResource Button.Ghost.Small}" Content="Show more" HorizontalAlignment="Left"
+                            Margin="-8,8,0,0" Command="{Binding ShowMoreCommand}" Click="OnShowMoreClick"
+                            Visibility="{Binding HasMoreHistory, Converter={StaticResource Show}}"
+                            AutomationProperties.AutomationId="AllTasks.History.More"
+                            AutomationProperties.Name="Show more done and dropped tasks"/>
+                </StackPanel>
+            </StackPanel>
+        </ScrollViewer>
+
+        <!-- Wide: the same rows as one list with one selected, whose task stands at the right. Its fill reaches 12 past the text. -->
+        <ListBox x:Name="WideList" PreviewKeyDown="OnListKey" SelectionChanged="OnListSelection" Visibility="Collapsed" Margin="-12,0" ItemsSource="{Binding ListRows}" SelectedItem="{Binding Selected}"
+                 ItemContainerStyle="{StaticResource WideRow}" IsTextSearchEnabled="False" KeyboardNavigation.TabIndex="1" KeyboardNavigation.TabNavigation="Local"
+                 AutomationProperties.Name="Tasks" AutomationProperties.AutomationId="AllTasks.List" IsTabStop="False">
+            <ListBox.Template>
+                <ControlTemplate TargetType="ListBox">
+                    <!-- By pixels: by items, the items would be this panel's four parts, and most of a long list out of reach. -->
+                    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" CanContentScroll="False" Focusable="False">
+                        <StackPanel>
+                            <TextBlock Style="{StaticResource Text.Muted}" Text="{Binding EmptyText}" Margin="12,0" AutomationProperties.AutomationId="AllTasks.Empty"
+                                       AutomationProperties.LiveSetting="Polite" Visibility="{Binding IsEmpty, Converter={StaticResource Show}}"/>
+                            <ItemsPresenter/>
+                            <StackPanel Margin="12,20,12,0" Visibility="{Binding HistoryIsEmpty, Converter={StaticResource Show}}">
+                                <TextBlock Style="{StaticResource Text.Section}" Text="Done and dropped" AutomationProperties.HeadingLevel="Level2"/>
+                                <TextBlock Style="{StaticResource Text.Muted}" Text="{Binding HistoryEmptyText}"/>
+                            </StackPanel>
+                            <Button x:Name="ShowMoreButton" Style="{StaticResource Button.Ghost.Small}" Content="Show more" HorizontalAlignment="Left"
+                                    Margin="4,8,0,0" Command="{Binding ShowMoreCommand}" Click="OnShowMoreClick"
+                                    Visibility="{Binding HasMoreHistory, Converter={StaticResource Show}}"
+                                    AutomationProperties.AutomationId="AllTasks.History.More"
+                                    AutomationProperties.Name="Show more done and dropped tasks"/>
+                        </StackPanel>
+                    </ScrollViewer>
+                </ControlTemplate>
+            </ListBox.Template>
+            <ListBox.ItemsPanel>
+                <ItemsPanelTemplate>
+                    <StackPanel/>
+                </ItemsPanelTemplate>
+            </ListBox.ItemsPanel>
+        </ListBox>
+        </Grid>
+    </DockPanel>
+</UserControl>

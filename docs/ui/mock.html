@@ -1,0 +1,835 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Task mock</title>
+<!--
+  Reference mock for the WPF app (docs/ui/DESIGN.md). Open with a hash: #now-light, #focus-dark, #empty-light,
+  #error-light, #menu-dark, #calendar-light, #capture-dark, #triage-light, #eod-dark, #settings-light, #traymenu-dark ... (list: README.md)
+  Rendered at real size (440×600 window including the title bar; quick capture 520 wide) to the PNGs here.
+  Uses the app's own Inter files and Lucide paths, and no letter-spacing (WPF has none).
+-->
+<style>
+@font-face{font-family:Inter;font-weight:300;src:url(../../src/TaskApp.App/Assets/Fonts/Inter-Light.ttf)}
+@font-face{font-family:Inter;font-weight:400;src:url(../../src/TaskApp.App/Assets/Fonts/Inter-Regular.ttf)}
+@font-face{font-family:Inter;font-weight:500;src:url(../../src/TaskApp.App/Assets/Fonts/Inter-Medium.ttf)}
+@font-face{font-family:Inter;font-weight:600;src:url(../../src/TaskApp.App/Assets/Fonts/Inter-SemiBold.ttf)}
+:root{--bg:#F6F4EE;--card:#FFFEFB;--ink:#1F2421;--muted:#55635B;--faint:#626E67;--line:#DAD6CC;--stroke:#868C84;--accent:#2F5D4A;--accent-ink:#FFFFFF;--accent-soft:#E4EDE7;--nudge:#8A5A12;--nudge-soft:#F6ECDC;--focus:#2F5D4A;--error:#A04646;
+  --shadow-card:0 6px 24px rgba(0,0,0,.08);--shadow-pop:0 6px 18px rgba(0,0,0,.16);--backdrop:#D8D5CC}
+.dark{--bg:#141716;--card:#1C201E;--ink:#E9ECE8;--muted:#A3AEA7;--faint:#8E9992;--line:#343B37;--stroke:#666E69;--accent:#8CC4A8;--accent-ink:#0F1A14;--accent-soft:#22302A;--nudge:#E3B66E;--nudge-soft:#2E2618;--focus:#8CC4A8;--error:#E59A9A;
+  --shadow-card:0 6px 24px rgba(0,0,0,.45);--shadow-pop:0 6px 18px rgba(0,0,0,.55);--backdrop:#0A0C0B}
+*{box-sizing:border-box;margin:0}
+html{background:var(--bg)}
+body{background:var(--bg);color:var(--ink);font:400 14px/20px Inter,sans-serif;width:440px;height:600px;display:flex;flex-direction:column;-webkit-font-smoothing:antialiased;position:relative;overflow:hidden}
+svg.i{flex:none;fill:none;stroke:currentColor;stroke-linecap:round;stroke-linejoin:round}
+/* Title bar: mark, name (Caption), minimise, close. No maximise. Caption buttons: 46x40 hit area flush to the corner, 36x28 wash inset. */
+.bar{height:40px;flex:none;display:flex;align-items:center;padding:0 0 0 16px}
+.bar .name{font-size:12px;line-height:16px;font-weight:400;color:var(--muted);margin-left:8px;flex:1}
+.bar .cap{width:46px;height:40px;align-self:flex-start;display:grid;place-items:center;color:var(--muted)}
+.bar .cap span{width:36px;height:28px;border-radius:6px;display:grid;place-items:center}
+.bar .cap.close-hover{color:var(--error)}.bar .cap.close-hover span{background:color-mix(in srgb,var(--error) 14%,transparent)}
+.mark{width:16px;height:16px;color:var(--accent)}
+.content{flex:1;display:flex;flex-direction:column;padding:4px 24px 20px;min-height:0}
+.top{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;min-height:28px}
+.label{font-size:13px;line-height:18px;font-weight:500;color:var(--muted)}
+.link{display:inline-flex;align-items:center;gap:6px;font-size:13px;line-height:18px;font-weight:500;color:var(--muted);padding:4px 8px;border-radius:6px;margin-right:-8px}
+.link b{color:var(--ink);font-weight:600}
+.cardwrap{position:relative}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:20px;box-shadow:var(--shadow-card)}
+.nudge{display:inline-block;font-size:12px;line-height:16px;color:var(--nudge);background:var(--nudge-soft);padding:2px 8px 3px;border-radius:6px;margin-bottom:12px}
+.display{font-size:22px;line-height:28px;font-weight:600;text-wrap:balance}
+.subtitle{font-size:17px;line-height:24px;font-weight:600}
+.pv{margin-top:8px}.pv .pvt{margin:2px 0 0;color:var(--muted);font-size:13px;line-height:18px;white-space:pre-wrap;max-height:116px;overflow:hidden;overflow-wrap:anywhere}.pv .pvt .gap{display:block;height:9px}.why{color:var(--muted);margin-top:8px}.msub{margin-top:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.openrow{margin-top:8px}.openrow .link{margin:0 0 0 -8px}.openrow .hint2{margin-top:2px}
+/* A capture's whole text: a quiet link under the why-line; open, Muted text, about 6 lines, then it scrolls. */
+.notelink{display:inline-flex;font-size:13px;line-height:18px;font-weight:500;color:var(--muted);padding:4px 8px;margin:6px 0 0 -8px;border-radius:6px}
+.notebody{position:relative;color:var(--muted);margin-top:4px;max-height:112px;overflow:hidden;white-space:pre-line}
+/* More than 6 lines: the scrollbar shows (the cue that more follows). The box takes keyboard focus and scrolls with the arrow keys. */
+.notebody.long{padding-right:14px}.notebody.long::after{content:'';position:absolute;right:2px;top:2px;width:4px;height:44px;border-radius:2px;background:var(--faint)}
+.actions{display:flex;gap:6px;margin-top:20px;align-items:center}.actions .ghost.end{margin-left:auto;margin-right:-12px}
+button{all:unset;box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;gap:6px;white-space:nowrap;font:500 13px/18px Inter,sans-serif;border-radius:8px;padding:8px 12px;border:1px solid var(--stroke);color:var(--ink);background:transparent}
+button.primary{background:var(--accent);color:var(--accent-ink);border-color:var(--accent);font-weight:600;padding:8px 14px}
+button.ghost{border-color:transparent;color:var(--muted)}
+button.small{font-size:13px;padding:3px 8px;border-radius:6px}
+button.focus{outline:2px solid var(--focus);outline-offset:2px}
+button.hover{background-image:linear-gradient(color-mix(in srgb,currentColor 7%,transparent),color-mix(in srgb,currentColor 7%,transparent))}
+.then{margin-top:24px}
+.section{font-size:12px;line-height:16px;font-weight:500;color:var(--faint);margin:0 0 8px 2px}
+.row{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:9px 2px;border-top:1px solid var(--line)}
+.row .rm{display:grid;place-items:center;width:32px;height:32px;flex:none;margin:-6px -6px -6px 0;color:var(--muted)}.row .hint{color:var(--faint);white-space:nowrap;font-size:12px;line-height:16px}
+.foot{margin-top:auto;display:flex;justify-content:space-between;align-items:center;font-size:13px;line-height:18px;color:var(--muted)}
+.foot .hint{font-size:12px;line-height:16px;color:var(--faint)}
+.switch{display:flex;align-items:center;gap:10px;font-weight:400}
+.sw{width:36px;height:20px;border-radius:10px;border:1.5px solid var(--stroke);position:relative}
+.sw:after{content:"";position:absolute;width:12px;height:12px;border-radius:50%;background:var(--stroke);top:2.5px;left:2.5px}
+.sw.on{background:var(--accent);border-color:var(--accent)}.sw.on:after{background:var(--accent-ink);width:14px;height:14px;top:1.5px;left:17.5px}
+.timer{font-size:44px;line-height:48px;font-weight:300;font-variant-numeric:tabular-nums;margin-top:12px}
+/* Status lines (StatusView): calm, Muted, one info glyph, at most two small actions. */
+.sl{display:flex;gap:8px;margin-bottom:12px;font-size:13px;line-height:18px;color:var(--muted)}.sl>.i{flex:none;margin-top:1px}.sl>div{flex:1}
+.sl.problem>.i{color:var(--error)}.sl .sh{font-size:12px;line-height:16px;color:var(--faint);margin-top:2px}.slmore{margin:-8px 0 8px 24px}
+.sl .items div{display:flex;font-size:12px;line-height:16px;color:var(--faint);padding:2px 0}.sl .items{margin-top:6px;min-width:0}.sl>div{min-width:0}
+.sl .items span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.sl .items span:first-child{flex:none;width:112px;margin-right:8px}.sl .items span+span{flex:1;min-width:0}.sl .link{display:inline-block;margin-top:2px}
+.sl .acts{display:flex;gap:4px;margin-top:6px}.sl .acts button{color:var(--ink)}.sl .acts button.ghost{color:var(--muted)}.sl .progress{margin-top:6px}
+.progress{height:4px;background:var(--line);border-radius:2px;margin-top:8px}.progress i{display:block;height:4px;width:38%;background:var(--accent);border-radius:2px}
+.status{color:var(--error);font-size:13px;line-height:18px;margin-bottom:8px}
+.banner{color:var(--error);font-size:13px;line-height:18px;border:1px solid var(--error);border-radius:6px;padding:8px 12px;margin-bottom:12px}
+.undo{display:inline-flex;align-items:center;margin-left:12px;font-size:13px;line-height:18px;font-weight:400;color:var(--muted)}.undo .link{margin:0 0 0 -4px}
+.note{font-size:12px;line-height:16px;color:var(--faint);margin-top:4px}
+.display.clamp{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.count{font-size:13px;line-height:18px;color:var(--muted);font-variant-numeric:tabular-nums}
+.dots{display:flex;gap:4px;margin-top:4px}.dots i{flex:1;height:3px;border-radius:2px;background:var(--line)}.dots i.d{background:var(--accent)}
+.meta{color:var(--muted);margin-top:8px}
+.excerpt{margin-top:16px;padding-top:12px;border-top:1px solid var(--line);color:var(--muted);font-size:13px;line-height:18px}
+.big3{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-top:20px}
+.big3 button{padding:10px 8px;flex-direction:column;gap:2px}
+.big3 .k{font-size:12px;line-height:16px;font-weight:400;color:var(--faint)}.big3 .primary .k{color:inherit;opacity:.75}
+.big3 .primary .lbl{display:flex;align-items:center;gap:6px}
+.sec{margin-top:20px}
+.done-row{color:var(--muted);justify-content:flex-start}.done-row svg{color:var(--accent)}
+.sub{color:var(--muted);margin-top:4px}
+/* Rituals: mirrors Rituals/TriageView.xaml and EndOfDayView.xaml. */
+.big3 .k2{font-size:12px;line-height:16px;font-weight:400;opacity:.7}
+.big3 button{padding:12px 0 10px}
+.tfoot{margin-top:auto;padding-top:12px;display:flex;justify-content:space-between;align-items:center;min-height:36px}
+.efoot{margin-top:auto;padding-top:12px;display:flex;gap:6px;align-items:center}
+.efoot .link,.tfoot .link,.errrow .link{margin-left:auto;margin-right:-8px}
+.dl{margin-top:20px}.dl div{display:flex;align-items:center;gap:8px;color:var(--muted);margin-bottom:6px}.dl svg{color:var(--accent)}
+.errrow{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px}.errrow .status{margin:0}
+.btnrow{display:flex;gap:6px;margin-top:20px}
+.hint2{font-size:12px;line-height:16px;color:var(--faint)}
+/* Weekly review ("This week"): mirrors Week/WeekView.xaml. */
+.wk{flex:1;min-height:0;overflow:hidden;position:relative}.wk .inner{position:absolute;left:0;right:0;top:0}.wk .row{display:block}.wk .row .hint{display:block;white-space:normal}
+.wk .sec2{font-size:12px;line-height:16px;font-weight:500;color:var(--faint);margin:24px 0 8px}.wk .none{color:var(--muted)}.wk .dl{margin-top:16px}.wk .dl div{margin-bottom:6px}.wk .dl span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.wk .more{margin-top:6px}.wk .wkmore{margin-top:-2px}.wk .wkmore .link{margin:0 0 0 -8px}.wk .nm{font-size:14px;line-height:20px}.wk .owed .row{display:flex;justify-content:space-between;align-items:baseline;gap:12px;padding:8px 2px}.wk .owed .row .hint{display:inline;white-space:nowrap}
+.wk.scrolled .inner{right:12px}.wk.scrolled:after{content:"";position:absolute;right:0;top:0;width:4px;height:200px;border-radius:2px;background:var(--stroke)}
+.efoot .wl{margin-left:auto;display:flex;margin-right:-8px}.efoot .wl .link{margin:0}
+/* Dialog panels (Settings): height fits the content. */
+body.dialog{height:auto}
+.field{margin-top:12px;border:1px solid var(--stroke);border-radius:8px;padding:8px 10px;background:var(--card);word-break:break-all}
+/* Settings: mirrors Settings/SettingsWindow.xaml (480 wide, scrolls). */
+body.settings{width:480px;height:680px}
+/* Settings tabs: a segmented strip (Stroke edge, the selected segment like a chosen chip); a dot marks a tab with a problem. */
+.tabs{margin:8px 24px 0;padding:3px;display:flex;border:1px solid var(--stroke);border-radius:8px;background:var(--card)}
+.tabs span{flex:1;display:flex;align-items:center;justify-content:center;font-size:13px;line-height:18px;font-weight:500;color:var(--muted);padding:7px 6px;border-radius:6px}
+.tabs span.on{background:var(--accent-soft);color:var(--accent)}.tabs span.focus{outline:2px solid var(--focus);outline-offset:-1px}
+.tabs span i{width:6px;height:6px;border-radius:50%;background:var(--error);margin:1px 6px 0 0}
+.sh{font-size:12px;line-height:16px;font-weight:500;color:var(--faint);margin:24px 0 8px 2px}.sh.first{margin-top:12px}
+.srow{display:grid;grid-template-columns:1fr 200px;align-items:center;margin-bottom:8px}
+.srow.time{grid-template-columns:1fr 88px;margin:12px 0 0}
+.srow button{justify-content:flex-start}.srow button.rec{border-color:var(--focus);outline:2px solid var(--focus);outline-offset:2px;color:var(--muted)}
+.in{border:1px solid var(--stroke);border-radius:8px;padding:7px 10px;background:var(--card);min-height:36px}.in.c{text-align:center}
+.flabel{font-size:13px;line-height:18px;font-weight:500;color:var(--muted);margin:12px 0 4px}
+.err{color:var(--error);font-size:13px;line-height:18px;margin:-2px 0 8px}
+.mrow{display:flex;gap:8px;align-items:flex-start;justify-content:space-between;margin:8px 0}
+body.memory .content{flex:1;min-height:0;overflow:hidden}
+.mline{flex:none;height:36px;margin:4px 24px 12px;color:var(--muted)}
+.mwhy{margin:0 0 8px 12px;color:var(--muted)}.mwhy span{color:var(--faint)}
+.ro{margin-top:8px;border:1px solid var(--line);border-radius:8px;padding:7px 10px;color:var(--muted);word-break:break-all;font-size:13px;line-height:18px}
+.sbtn{margin-top:8px;align-self:flex-start}
+/* Contacts page. */
+.cpage{overflow:hidden}.cpage .cscroll{flex:1;min-height:0;overflow:hidden}.cpage .row.crow{justify-content:flex-start}.cpage .rm{display:grid;place-items:center;width:32px;height:32px;color:var(--muted)}
+.cpage .addrow{display:flex;gap:8px;margin-top:8px}.cpage .addrow .in{flex:1}.cpage .sh{margin-top:20px}.cpage .allfoot{flex:none;padding-top:8px}
+.cpage .ubar{flex:none;display:flex;align-items:flex-start;gap:8px;margin:8px 0 0;font-size:13px;line-height:18px;color:var(--muted)}.cpage .ubar .link{margin:0}.cpage .gl{margin-left:-12px;margin-top:4px}
+.cpage .side{border:1px solid var(--line);border-radius:12px;background:var(--card);padding:12px 14px;margin-bottom:8px}.cpage .side .nm{font-size:14px;line-height:20px}.cpage .side .kn{white-space:pre-line;color:var(--muted);margin-top:4px}
+.cpage .cbx{display:flex;gap:10px;align-items:center}.cpage .cb{flex:none;width:18px;height:18px;border-radius:4px;border:1.5px solid var(--stroke);display:grid;place-items:center}.cpage .cb.on{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+/* Tray menu over the taskbar. */
+body.tray{width:300px;height:280px;background:var(--backdrop)}body.toastbody{width:380px;height:200px}html.tray{background:var(--backdrop)}
+.taskbar{position:absolute;left:0;right:0;bottom:0;height:48px;background:#1C1C1C;display:flex;align-items:center;justify-content:flex-end;padding-right:24px}
+html:not(.dark) .taskbar{background:#EEEEEE}
+.taskbar .tray{width:32px;height:32px;border-radius:4px;display:grid;place-items:center;outline:2px solid #FFFFFF;outline-offset:-2px;color:#FFFFFF}
+html:not(.dark) .taskbar .tray{outline-color:#000;color:#1F2421}
+.mi.kf{outline:2px solid var(--focus);outline-offset:-2px}
+body.traytall{height:440px}
+body.trayicons{width:300px;height:330px}.tihead{padding:12px 16px 4px;font-size:12px;line-height:16px;color:var(--faint)}
+.tirow{display:flex;align-items:center;gap:12px;padding:8px 16px}.tirow .ttile{flex:none;width:32px;height:32px;border-radius:4px;background:#1C1C1C;display:grid;place-items:center;color:#FFFFFF}
+html:not(.dark) .tirow .ttile{background:#EEEEEE;color:#1F2421}.tirow .tzoom{flex:none;width:64px;height:64px;border-radius:6px;background:#1C1C1C;color:#FFFFFF;display:grid;place-items:center}
+html:not(.dark) .tirow .tzoom{background:#EEEEEE;color:#1F2421}.tirow .ttip{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:4px 8px;font-size:12px;line-height:16px;color:var(--ink);box-shadow:var(--shadow-pop)}
+/* A tray balloon (drawn by Windows, shown here in its notification card): app name, title, text. */
+.toast{position:absolute;right:12px;bottom:60px;width:340px;background:var(--card);border:1px solid var(--line);border-radius:8px;box-shadow:var(--shadow-pop);padding:12px 16px 14px}
+.toast .app{display:flex;align-items:center;gap:8px;font-size:12px;line-height:16px;color:var(--muted);margin-bottom:8px}
+.toast .t{font-weight:600}.toast .x{color:var(--muted)}
+/* Popups: card + drawn shadow. */
+.pop{position:absolute;background:var(--card);border:1px solid var(--line);border-radius:8px;box-shadow:var(--shadow-pop);padding:4px;z-index:2}
+.mi{padding:8px 12px;border-radius:6px;white-space:nowrap;display:flex;justify-content:space-between;gap:36px}
+.mi .k{color:var(--faint);font-size:12px}
+.mh{padding:4px 12px 2px;font-size:12px;line-height:16px;color:var(--faint)}
+.mi.hl{background:color-mix(in srgb,var(--ink) 7%,transparent)}
+.sep{height:1px;background:var(--line);margin:4px 8px}
+.cal{border-radius:12px;padding:8px;font-size:13px;line-height:18px}
+.cal .head{display:flex;align-items:center;justify-content:space-between;margin-bottom:4px}
+.cal .nav{width:32px;height:32px;border-radius:6px;display:grid;place-items:center;color:var(--muted)}
+.cal .month{font-weight:600;padding:4px 8px}
+.cal .grid{display:grid;grid-template-columns:repeat(7,36px)}
+.cal .dow{font-size:12px;line-height:16px;font-weight:500;color:var(--faint);text-align:center;margin:6px 0 4px}
+.cal .d{width:36px;height:36px;display:grid;place-items:center;position:relative;font-variant-numeric:tabular-nums}
+.cal .d span{width:30px;height:30px;border-radius:6px;display:grid;place-items:center;border:1px solid transparent}
+.cal .d.out{color:var(--faint)}.cal .d.off{opacity:.35}
+.cal .d.today span{border-color:var(--stroke)}
+.cal .d.sel span{background:var(--accent);color:var(--accent-ink);font-weight:600}
+.cal .d.kf:before{content:"";position:absolute;inset:0;border:2px solid var(--focus);border-radius:9px}
+.tip{position:absolute;background:var(--card);border:1px solid var(--line);border-radius:6px;box-shadow:var(--shadow-pop);padding:4px 8px 5px;font-size:12px;line-height:16px;z-index:2}
+/* Quick capture: borderless popup over the desktop. */
+body.capture{width:552px;height:330px;background:var(--backdrop)}html.capture{background:var(--backdrop)}
+.qc{margin:8px 16px 24px;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:18px 20px 16px;box-shadow:var(--shadow-pop)}
+.chips{display:flex;align-items:center;gap:6px;margin-top:8px}
+.chip{font-size:13px;line-height:18px;font-weight:500;color:var(--muted);border:1px solid var(--stroke);border-radius:6px;padding:4px 10px}
+.chip.on{background:var(--accent-soft);border-color:var(--accent);color:var(--accent)}
+.qtext{margin:12px 0;min-height:80px;white-space:pre-wrap}
+.qtext .caret{display:inline-block;width:1px;height:18px;background:var(--ink);vertical-align:-3px}
+.qtext ::selection{background:transparent}
+/* Meeting-end prompt: bottom-right of the work area, next to the tray; never takes focus. */
+body.meeting{width:552px;height:300px;background:var(--backdrop)}html.meeting{background:var(--backdrop)}
+.mp{position:absolute;left:16px;right:16px;bottom:24px;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:18px 20px 16px;box-shadow:var(--shadow-pop)}
+.mp .row2{display:flex;gap:8px;margin:12px 0 8px;align-items:flex-start}.mp .qtext{flex:1;margin:0;min-height:44px}
+.mp .ph{color:var(--faint)}
+.mic{width:32px;height:32px;border-radius:6px;display:grid;place-items:center;color:var(--muted)}
+.mic.on{background:var(--accent);color:var(--accent-ink)}.mic.off{opacity:.45}
+.mp .hint{font-size:12px;line-height:16px;color:var(--faint)}
+.mp .dl{display:flex;align-items:center;gap:8px;margin-top:6px}
+.mp .bar2{flex:1;height:4px;border-radius:2px;background:var(--line);overflow:hidden}.mp .bar2 i{display:block;height:100%;width:42%;background:var(--accent)}
+.mp .err{display:flex;align-items:center;gap:8px;margin-top:4px}.mp .err span{font-size:13px;line-height:18px;color:var(--error);max-width:400px}
+.mp .btns{display:flex;align-items:center;gap:6px;margin-top:12px}
+button.off{opacity:.45}
+.qfoot{display:flex;align-items:center;gap:6px}
+.qerr{color:var(--error);font-size:13px;line-height:18px;margin:0 0 10px}
+.ph{color:var(--faint)}
+/* Keyboard hints as keycaps: the same row in all three capture boxes. */
+.keys{display:flex;flex-wrap:wrap;justify-content:flex-end;align-items:center;margin-left:auto;font-size:12px;line-height:16px;color:var(--faint)}
+.keys kbd{font:600 12px/16px Inter,sans-serif;color:var(--muted);background:var(--accent-soft);border-radius:4px;padding:1px 5px;margin:0 5px 0 12px}.keys kbd:first-child{margin-left:0}
+/* All tasks: the filter, the chosen contact's chip and weight chips, then every row with its why-line. */
+.thenhead{display:flex;justify-content:space-between;align-items:center;margin-bottom:4px}.thenhead .section{margin:0 0 0 2px}.thenhead .link{margin:-4px -6px 0 0}
+.filter{align-self:flex-start;margin-bottom:12px}
+.contact{align-self:flex-start;display:inline-flex;align-items:center;gap:6px;padding:4px 6px 4px 10px;margin:0}
+.weights{display:flex;gap:6px;margin:8px 0 12px}
+.all .row{display:block}.all .row.mm{display:flex;align-items:center;justify-content:space-between}.all .row.mm span{display:block}.all .row.mm .rm{display:grid}.all .row .hint{display:block}
+.allfoot{margin-top:auto}
+/* The one Back: top left of the content, Ghost small with an arrow, -8 so the arrow lines up with the content edge. */
+.backrow{flex:none;margin:0 0 4px -8px}.backrow .link{margin:0;color:var(--muted)}
+.allfoot.two .switch{margin-left:auto}
+/* Waiting on others (F7): a row's actions sit under its text, wrapping; the section follows the owed rows. */
+.cpage .row.wr{display:block}.cpage .row.wr .wact{display:flex;flex-wrap:wrap;gap:4px;margin:4px 0 -4px -8px}
+.all .wsec{margin-top:20px}.all .wsec .section{margin:0 0 8px 2px}.all .row.wr{display:block}.all .row.wr .wact{display:flex;flex-wrap:wrap;gap:4px;margin:4px 0 -4px -8px}.all .row.wr .rl{display:inline-flex;margin:0}
+.all .row.mm .det{flex:none;margin:0 0 0 4px}.all .row.mm.rr>div:first-child{flex:1;min-width:0}.all .row.mm.rr .hint{white-space:normal}.all .row.mm.rr .rl{display:inline-flex;margin:2px 0 0 -8px}
+/* Task page (Now/TaskDetailView.xaml): status chips, one comment box with one primary Add, one timeline, newest first.
+   Comments are body text with a delete icon; system lines are Caption in Faint, mail lines carry Open in Outlook. */
+.dscroll{flex:1;min-height:0;overflow:hidden}.dscroll .subtitle{margin-top:5px}
+.dbox{min-height:72px;padding:8px 10px;border:1px solid var(--stroke);border-radius:8px;background:var(--card);color:var(--faint)}.dbox.f{outline:2px solid var(--focus);outline-offset:0}
+.tl .row{display:flex;justify-content:space-between;align-items:flex-start;gap:8px}.tl .row.sys{align-items:center}.tl .row .rm{margin:-6px -6px -6px 0}
+.btnrow2{display:flex;gap:6px;margin-top:8px}.btnrow2 button.ghost{margin-left:2px}
+/* Ask Copilot about this (F12b): mirrors the panel in Now/TaskDetailView.xaml, under the Add row and above the timeline. */
+.tl .row>div{min-width:0;overflow-wrap:anywhere}.askp{margin-top:12px}.askp .cpprompt{margin-top:0}.askprop,.askoffer{margin-top:12px}.askoffer .why{margin:0}.askoffer button{margin-top:6px}
+.dbox.has{color:var(--ink);white-space:pre-line;overflow-wrap:anywhere}.askp .note{margin:6px 0 0 2px}
+.tl .sys .hint2{white-space:normal}.tl .mk{padding:9px 2px;border-top:1px solid var(--line)}.tl .none{color:var(--muted);margin:4px 2px 0}.allfoot button{margin-left:-8px}
+/* All tasks, search and history (AllTasksView): the box under the title, the switch in the footer, the history below the open rows. */
+.srch{position:relative;margin-bottom:12px}.srch .in{padding-right:40px;font-size:14px;line-height:20px}.srch .in.f{border-color:var(--focus);box-shadow:inset 0 0 0 1px var(--focus)}
+.srch .ph{color:var(--faint)}.srch .sx{position:absolute;right:3px;top:2px;width:32px;height:32px;display:flex;align-items:center;justify-content:center;color:var(--muted);border-radius:6px}
+.allfoot.two{display:flex;justify-content:space-between;align-items:center}.allfoot.two .switch{font-size:13px;line-height:18px;color:var(--muted)}
+.all .hist .row span:first-child{color:var(--muted)}.histh{margin:20px 0 8px 2px}.all .more{margin-top:8px}.all .more button{margin-left:-8px}
+/* Header: the triage link, then the menu button (add a task, end of day, settings). */
+.top .right{display:flex;align-items:center;margin-right:-6px}.top .right .link{margin-right:0}
+.ib{width:28px;height:28px;border-radius:6px;display:grid;place-items:center;color:var(--muted)}
+.ib.hover{background:color-mix(in srgb,currentColor 7%,transparent)}
+/* Plan my day (F8): a time column, then the title with its reason; meetings read muted */
+.prow{display:grid;grid-template-columns:92px 1fr;margin-bottom:10px}.prow .pt{font-size:12px;line-height:16px;color:var(--faint);padding-top:2px;font-variant-numeric:tabular-nums}
+.prow .pn{min-width:0}.prow.pm .pn>div:first-child{color:var(--muted)}.prow .pw{font-size:12px;line-height:16px;color:var(--faint)}
+.plist{margin-top:20px;overflow:hidden}
+/* Plan my day, for Copilot (F12a): a meeting row with other people has an icon that opens its prompt under the row; the plan's own prompt sits under the list. */
+.prow.pp{grid-template-columns:92px 1fr 28px}.prow.pp .ib{margin:-4px -6px -4px 8px;align-self:start}.prow .ppanel{grid-column:2 / 4;margin-top:8px}
+.prow .ppanel .cpprompt{margin-top:0}.prow .ppanel button.ghost,.pcop button.ghost{margin-left:-8px;margin-top:8px;align-self:flex-start}
+.pcop{margin-top:24px;display:flex;flex-direction:column}.pcop .cpprompt{margin-top:10px}
+/* From Copilot (F11d): mirrors Copilot/CopilotView.xaml. Before a paste: Since, the prompt, Copy, Paste. After: a summary line, then one card at a time. */
+.cpsince{display:flex;align-items:center;gap:12px;margin-top:16px}.cpsince .in{min-width:150px;min-height:36px}
+.cpprompt{max-height:150px;overflow:hidden;white-space:pre-wrap;word-break:normal;margin-top:12px;padding:8px 10px;border-radius:8px;position:relative}
+.cpprompt:after{content:"";position:absolute;right:2px;top:2px;width:4px;height:44px;border-radius:2px;background:var(--faint)}
+.cpcard .note{margin-top:4px}.cpcard .big2{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:16px}.cpcard .big2 button{padding:12px 0 10px}
+.cpcard .sameas{margin-top:6px;width:100%;justify-content:flex-start;display:flex}.cpcard .sameas span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cpcard .cpbot{display:flex;justify-content:space-between;align-items:center;margin-top:12px}.cpcard .cpbot button{margin-left:-8px}.cpcard .cpbot .link{margin:0 -8px 0 0}
+.cpcard .askrow{display:flex;gap:6px;margin-top:6px}.cpcard .lnk{margin-top:6px;word-break:break-all}
+.cpsum{font-size:17px;line-height:24px;font-weight:600;margin-bottom:6px}.cpnotes{margin-bottom:12px}.cpnotes .note{margin-top:2px}
+.cpun{margin-top:4px}.cpun .link{margin:0 0 0 -8px}.cpun .urow{border-top:1px solid var(--line);padding:9px 2px}.cpun .urow .raw{color:var(--muted)}.cpun .urow .acts{display:flex;gap:4px;margin:4px 0 -4px -8px}
+.cpun .urow .acts .link{margin:0}.cpun .urow .raw{white-space:normal}
+</style></head><body>
+<script>
+// The tray menu (the app's own WPF menu, no sub-menus) over the taskbar; the mark wears a state badge.
+function trayMark(state,px){const badge=state==='reading'?'<circle cx="13" cy="13.2" r="2.1" fill="var(--accent)"/>':state==='paused'?'<rect x="11.4" y="10.8" width="1.1" height="4.6" rx=".4" fill="var(--nudge)"/><rect x="13.7" y="10.8" width="1.1" height="4.6" rx=".4" fill="var(--nudge)"/>':'';
+const mask=state==='reading'?'<mask id="m"><rect width="16" height="16" fill="#fff"/><circle cx="13" cy="13.2" r="2.6" fill="#000"/></mask>':'';
+return `<svg width="${px}" height="${px}" viewBox="0 0 16 16">${mask}<g${state==='reading'?' mask="url(#m)"':''} fill="currentColor"><circle cx="4.5" cy="8" r="3.25"/><rect x="9.5" y="6.75" width="5.5" height="2.5" rx="1.25"/></g>${badge}</svg>`}
+function trayMenu(paused){document.documentElement.classList.add('tray');document.body.classList.add('tray','traytall');
+const reading=paused?'<div class="mi">Resume reading mail (paused until 14:00)</div>':'<div class="mi">Check mail now</div><div class="mi">Pause reading mail for 1 hour</div><div class="mi">Pause reading mail until tomorrow</div><div class="mi">Pause reading mail until I resume</div>';
+return `<div class="pop" style="left:20px;top:12px;min-width:240px"><div class="mi hl kf">Open</div><div class="mi">Add a task</div><div class="mi">Capture screen region</div><div class="mi">End of day</div><div class="mi">Settings</div><div class="sep"></div>${reading}<div class="sep"></div><div class="mi">Quit</div></div>
+<div class="taskbar"><span class="tray">${trayMark(paused?'paused':'',16)}</span></div>`}
+const keys=(...k)=>`<span class="keys">${k.map(([key,does])=>`<kbd>${key}</kbd>${does}`).join('')}</span>`;
+function mp({text='',hint='Hold the mic, or Space while the box is empty, to talk',mic='',dl=false,err='',retry=false}={}){
+document.documentElement.classList.add('meeting');document.body.classList.add('meeting');
+return `<div class="mp"><div class="subtitle">Any actions from Q1 vendor review?</div>
+<div class="row2"><div class="qtext">${text||'<span class="ph">Type the task…</span>'}</div><span class="mic ${mic}">${I('mic')}</span></div>
+<div class="hint">${hint}</div>${dl?'<div class="dl"><div class="bar2"><i></i></div><button class="ghost small">Cancel</button></div>':''}
+${err?`<div class="err"><span>${err}</span>${retry?'<button class="ghost small">Try again</button>':''}</div>`:''}
+<div class="btns"><button class="primary${text?'':' off'}">Add task</button><button class="ghost">Nothing</button>${keys(['Enter','add'],['Shift+Enter','new line'],['Esc','dismiss'])}</div></div>`}
+// Weekly review: the "This week" screen. Done (a count, then the newest), Slipped (why in the hint line), Who you owe most.
+const wkDone=['Book the room for the design review','Reply to Priya about the budget','Send the onboarding pack to Priya','File the travel receipts'];
+const wkDone3=wkDone.slice(0,3);
+const wkRow=(t,w)=>`<div class="row"><span>${t}</span><span class="hint">${w}</span></div>`;
+const wkOwed=(rows)=>`<div class="sec2">Who you owe most</div><div class="owed">${rows.map(([n,w])=>`<div class="row"><span class="nm">${n}</span><span class="hint">${w}</span></div>`).join('')}</div>`;
+const wkFoot=(later=false,earlier=true)=>`<div class="efoot"><span class="wl">${earlier?'<span class="link">Earlier</span>':''}${later?'<span class="link">Later</span>':''}</span></div>`;
+// "and N more" done tasks is a link: it opens All tasks with done and dropped tasks shown.
+const wkMore=(t)=>`<div class="wkmore"><span class="link">${t}</span></div>`;
+const wkPage=({title='This week',range='8 – 14 Dec',head,list='',more='',slipped,owed='',later=false,scrolled=false})=>page(`${rhdr(title,range)}<div class="wk${scrolled?' scrolled':''}"><div class="inner"><div class="display">${head}</div>${list}${more}<div class="sec2">Slipped</div>${slipped}${owed}</div></div>${wkFoot(later)}`);
+const WK_SLIPPED=[['Send the vendor pack to Priya','Due Tue 9 Dec · snoozed 3 times'],['Reply to Alex about the Tuesday call','Due Mon 8 Dec'],['Review the onboarding checklist','Snoozed 4 times']];
+const [screen,theme]=location.hash.slice(1).split('-');
+if(theme==='dark')document.documentElement.classList.add('dark');
+const L={"pause":"<rect x=\"14\" y=\"3\" width=\"5\" height=\"18\" rx=\"1\"/><rect x=\"5\" y=\"3\" width=\"5\" height=\"18\" rx=\"1\"/>","external-link":"<path d=\"M15 3h6v6\"/><path d=\"M10 14 21 3\"/><path d=\"M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6\"/>","circle-alert":"<circle cx=\"12\" cy=\"12\" r=\"10\"/><line x1=\"12\" x2=\"12\" y1=\"8\" y2=\"12\"/><line x1=\"12\" x2=\"12.01\" y1=\"16\" y2=\"16\"/>","info":"<circle cx=\"12\" cy=\"12\" r=\"10\"/><path d=\"M12 16v-4\"/><path d=\"M12 8h.01\"/>","play":"<polygon points=\"6 3 20 12 6 21 6 3\"/>","mic":"<path d=\"M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z\"/><path d=\"M19 10v2a7 7 0 0 1-14 0v-2\"/><line x1=\"12\" x2=\"12\" y1=\"19\" y2=\"22\"/>","check":"<path d=\"M20 6 9 17l-5-5\"/>","clock":"<circle cx=\"12\" cy=\"12\" r=\"10\"/><polyline points=\"12 6 12 12 16 14\"/>","ellipsis":"<circle cx=\"12\" cy=\"12\" r=\"1\"/><circle cx=\"19\" cy=\"12\" r=\"1\"/><circle cx=\"5\" cy=\"12\" r=\"1\"/>","scan-text":"<path d=\"M3 7V5a2 2 0 0 1 2-2h2\"/><path d=\"M17 3h2a2 2 0 0 1 2 2v2\"/><path d=\"M21 17v2a2 2 0 0 1-2 2h-2\"/><path d=\"M7 21H5a2 2 0 0 1-2-2v-2\"/><path d=\"M7 8h8\"/><path d=\"M7 12h10\"/><path d=\"M7 16h6\"/>","inbox":"<polyline points=\"22 12 16 12 14 15 10 15 8 12 2 12\"/><path d=\"M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z\"/>","minus":"<path d=\"M5 12.75h14\"/>","x":"<path d=\"M18 6 6 18\"/><path d=\"m6 6 12 12\"/>","arrow-left":"<path d=\"m12 19-7-7 7-7\"/><path d=\"M19 12H5\"/>","chevron-left":"<path d=\"m15 18-6-6 6-6\"/>","chevron-right":"<path d=\"m9 18 6-6-6-6\"/>","calendar":"<path d=\"M8 2v4\"/><path d=\"M16 2v4\"/><rect width=\"18\" height=\"18\" x=\"3\" y=\"4\" rx=\"2\"/><path d=\"M3 10h18\"/>"};
+// Lucide at 16 or 20 px with a constant pixel stroke: 1.5 at 16, 1.75 at 20 (as ui:Icon draws it).
+L['copy']='<rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>';
+L['folder-open']='<path d="m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2"/>';
+// Settings has four tabs (General, Shortcuts, You, Mail & data); a screen shows one. tab: 'general' (default), 'shortcuts',
+// 'you', 'data'. mode: '' (default), 'error' (a bad time on General, a refused shortcut on Shortcuts: the tab you are not on
+// gets the problem dot), 'record' (Shortcuts, one field recording), 'save' (settings.json couldn't be written, clipboard
+// capture off), 'more' (Mail & data scrolled to the end: model path, Data, privacy line).
+// Inbox subfolders (Mail & data, top): '' (switch on, folders listed, one skipped), 'folderscut' (a quiet status note under the switch),
+// 'foldersclosed' (Outlook closed: only the saved skip list, one hint), 'foldersoff' (switch off: the list is hidden).
+// Read older mail (Mail & data, scrolled to its row): 'older' (idle), 'olderrun' (reading, the button off), 'olderdone', 'olderoff' (Outlook closed).
+const settingsPage=(tab,mode)=>{document.body.classList.add('settings');const err=mode==='error'||mode==='record';
+// Start-up row (General, after End of day; on in every screen): 'signinother' (a different copy starts: off + line), 'signinerror' (refused, back to off + line).
+const signLine={signinother:'Starts a different copy of Task: C:\\Users\\you\\Downloads\\TaskApp-win-x64\\Task.exe',signinerror:"Windows didn't allow this change. Start-up is unchanged."}[mode]||'';
+const signOn=mode!=='signinother'&&mode!=='signinerror';
+const olderLine={older:'',olderrun:"Reading mail from the last 14 days… 12 found so far. Closing Settings doesn't stop it.",olderdone:'Done: 12 new mails queued.',olderoff:"Task can't reach Outlook mail. See the status line on Now.",oldermodel:'',olderlate:'Stopped: 5 new mails queued before that.'}[mode]||'';
+if(mode==='more'||mode.startsWith('model'))document.body.classList.add('scrolled');
+// Model section (Mail & data, scrolled to the end): '' installed, 'modelmissing' (Not installed + Download), 'modelrun' (downloading: Cancel), 'modelfail' (quiet error, Download back; the Mail & data tab shows the dot).
+const modelBlock={modelmissing:`<div>Not installed</div><button class="sbtn">Download (2.5 GB)</button>`,modelrun:`<div>Downloading the model · 44%</div><div class="progress"><i style="width:44%"></i></div><button class="sbtn">Pause</button>`,modelfail:`<div>Not installed</div><div class="err" style="color:var(--muted);margin:2px 0 0">Couldn't reach the download site.</div><button class="sbtn">Resume download (2.5 GB)</button>`}[mode]||`<div>Installed · 2.5 GB</div>`;
+const hk=(label,val,rec,e,w)=>`<div class="srow"><span>${label}</span><button class="${rec?'rec':''}">${val}</button></div>${e?`<div class="err" role="alert">${e}</div>`:''}${w?`<div class="err" style="color:var(--muted)">${w}</div>`:''}`;
+const names=[['general','General'],['shortcuts','Shortcuts'],['you','You'],['data','Mail &amp; data']];
+const dots={general:mode==='error'&&tab!=='general',shortcuts:mode==='error'&&tab!=='shortcuts',data:mode==='modelfail'&&tab!=='data'};
+const strip=`<div class="tabs" role="tablist">${names.map(([k,n])=>`<span class="${k===tab?'on':''}${k===tab&&mode==='keys'?' focus':''}" role="tab" aria-selected="${k===tab}">${dots[k]?'<i></i>':''}${n}</span>`).join('')}</div>`;
+const pages={
+general:`<div class="sh first">Daily routine</div>
+<span class="switch"><span class="sw on"></span>Start on Triage the first time I open Task each day</span>
+<div class="srow time"><span>End of day at</span><div class="in c">${mode==='error'?'5pm':'17:30'}</div></div>
+${mode==='error'?'<div class="err" style="margin-top:6px">Use a 24-hour time like 17:30.</div>':''}
+<div class="sh">Start-up</div>
+<span class="switch"><span class="sw${signOn?' on':''}"></span>Start Task in the tray when I sign in</span>
+${signLine?`<div class="err" style="color:var(--muted);margin:6px 0 0">${signLine}</div>`:''}
+<div class="sh">Meetings</div>
+<span class="switch"><span class="sw on"></span>Ask for actions after meetings</span>`,
+shortcuts:`<div class="why" style="margin:12px 0 8px">Click a shortcut, then press new keys. Esc cancels, Backspace turns it off.</div>
+${hk('Quick capture',err?'Ctrl+Alt+…':'Ctrl+Alt+Space',err)}
+${hk('Clipboard capture',mode==='save'?'Off':'Ctrl+Alt+V')}
+${hk('Screen capture','Win+Shift+A',false,mode==='error'?'Win+Shift+S is already in use by another app. Kept Win+Shift+A.':'')}`,
+you:`<div class="why" style="margin:12px 0 0">Mail where your address is only on CC is skipped, unless it mentions you by name. Needs at least one address; a name alone does nothing. Used from the next mail check.</div>
+<div class="flabel">Your name</div><div class="in">Alex Rivera</div>
+<div class="flabel">Other names (comma separated)</div><div class="in">Lex</div>
+<div class="flabel">Your mail addresses (comma separated)</div><div class="in">alex.rivera@example.test</div>
+<div class="sh">Contacts</div><div class="sub">The people who ask you for things: their addresses, other names and weight.</div>
+<button class="sbtn">Contacts…</button>
+<div class="sh">Your work</div>
+<div class="why" style="margin:0">Notes about your job. You can read, edit and delete them.</div>
+<button class="sbtn">What Task knows</button>`,
+data:`<div class="sh first">Inbox subfolders</div>
+<span class="switch"><span class="sw${mode==='foldersoff'?'':' on'}"></span>Also read subfolders of my Inbox</span>
+<div class="why" style="margin:4px 0 0">Mail your rules file into folders under the Inbox is read too. Skipped folders, and folders you turn back on, are read from the last 2 days on.</div>
+${mode==='folderscut'?'<div class="err" style="color:var(--muted);margin:4px 0 0">Outlook read of Inbox subfolders: stopped early in "Projects/Alpha"; the rest comes in the next sync. Inbox subfolders: only the first 1000 are listed (in Outlook&rsquo;s order); the rest aren&rsquo;t read. Mail waiting to retry can wait up to 14 days while folders are left out.</div>':''}
+${mode==='foldersoff'?'':`<div class="flabel" style="margin-top:12px">Don't read these folders</div>
+${(mode==='foldersclosed'?[['Newsletters (not read)',1]]:[['Newsletters (not read)',1],['Old project (not found)',1],['Projects (not read)',1],['Projects/Alpha (skipped with Projects)',0,1],['Receipts',0]]).map(([n,on,dim])=>`<span class="switch" style="margin:6px 0${dim?';opacity:.5':''}"><span class="sw${on?' on':''}"></span>${n}</span>`).join('')}
+${mode==='foldersclosed'?'<div class="err" style="color:var(--muted);margin:4px 0 0">Only the folders you skip are shown until Task reads your mail with Outlook open.</div>':''}
+<div class="why" style="margin:4px 0 0">A switch that is on means the folder isn't read, and nor are the folders under it. Takes effect within 5 minutes.</div>`}
+<div class="sh" data-older>Read older mail</div>
+<div class="why" style="margin:0">Reads your Inbox from the last few days. Mail Task already read is skipped. New tasks go to triage. It keeps going if you close Settings.</div>
+<div class="srow time"><span>Go back</span><div class="in c"${mode==='olderrun'?' style="opacity:.4"':''}>${mode==='olderrun'?'14 days':'7 days'} &#9662;</div></div>
+<div style="display:flex;gap:8px"><button class="sbtn"${mode==='olderrun'||mode==='olderoff'?' style="opacity:.4"':''}>Read now</button>${mode==='olderrun'?'<button class="sbtn">Stop</button>':''}</div>
+${mode==='oldermodel'?'<div class="err" style="color:var(--muted);margin:6px 0 0">The AI model isn&rsquo;t installed yet, so mail is queued and read once it is.</div>':''}
+${olderLine?`<div class="err" style="color:var(--muted);margin:6px 0 0">${olderLine}</div>`:''}
+${mode.startsWith('waiting')?`<div class="sh" data-sent>Sent mail</div>
+<span class="switch"><span class="sw"></span>Offer Done when I reply to a task</span>
+<div class="why" style="margin:4px 0 0">Reads only subjects, times and threads of your sent mail.</div>
+<span class="switch" style="margin-top:12px"><span class="sw${mode==='waiting'?' on':''}"></span>Track what I ask others</span>
+<div class="why" style="margin:4px 0 0">${mode==='waiting'?'Reads your sent mail on this device to see who you asked for what. Turning it on or off takes effect the next time Task starts.':'Add your mail address on the You tab first, so Task knows which sent mail is yours.'}</div>`:''}
+${mode==='hosts'?`<div class="sh" data-hosts>Copilot links</div>
+<div class="why" style="margin:0">Task opens links from a Copilot answer only to these SharePoint sites and to Teams and Outlook. Task asks on the From Copilot page before it adds one.</div>
+<div class="row"><span>acme.sharepoint.com</span><span class="link" style="margin-right:-8px">Remove</span></div>
+<div class="row"><span>acme-my.sharepoint.com</span><span class="link" style="margin-right:-8px">Remove</span></div>`:''}
+<div class="sh">Export</div><div class="why" style="margin:0">Save your tasks to a CSV or Markdown file you choose.</div>
+<button class="sbtn" data-export>Export tasks…</button>
+<div class="sh">AI model (runs on this PC)</div>
+${modelBlock}<div class="why" style="margin:2px 0 0">Reads mail when the laptop is plugged in, or after a few idle minutes. Never goes online.</div>
+<div class="flabel">Details</div><div class="why" style="margin:2px 0 0">Qwen3-4B-Instruct-2507-Q4_K_M</div>
+<div class="ro">C:\\Users\\you\\AppData\\Local\\Task\\models\\Qwen3-4B-Instruct-2507-Q4_K_M.gguf</div>
+<button class="sbtn">${I('folder-open')}Open folder</button>
+<div class="sh">Data</div>
+<div class="why" style="margin:0">Everything stays on this PC.</div>
+<div class="ro">C:\\Users\\you\\AppData\\Local\\Task\\settings.json</div>
+<button class="sbtn">${I('folder-open')}Open data folder</button>`};
+return `${bar(false,'Settings',false)}${mode==='save'?'<div class="err" role="alert" style="margin:8px 24px 0">Couldn\'t save settings.json. Changes work until Task closes.</div>':''}${strip}<div class="content">
+${pages[tab]}
+</div>`};
+// "What Task knows" (Memory/MemoryWindow.xaml, 480×680, scrolls). mode: '' (with notes), 'empty', 'menu' (a row's
+// menu open), 'reset' (scrolled to the end, the confirm open), 'notice' (a result in the line held at the bottom).
+const memoryPage=mode=>{document.body.classList.add('settings','memory');if(mode==='reset')document.body.classList.add('scrolled');
+const row=(s,c,open)=>`<div class="mrow"><div><div>${s}</div><div class="hint2">${c}</div></div><span class="ib${open?' hover':''}">${I('ellipsis')}</span></div>`;
+const notes=`<div class="sh">Your role</div>${row('I run pricing for the northern accounts.','by you')}
+<div class="sh">Recurring work</div>${row('Weekly sales numbers: recurring work.','by you · pinned')}
+<div class="sh">People</div>${row('Lena Fischer often asks for pricing proposals.','by you')}
+<div class="sh">Effort</div>${row('Tasks about "access": usually Quick for you (4 of 4 corrections).','from 4 tasks · written by Task',mode==='menu')}
+<div class="mwhy">Grant access to the shared tracker <span>· you set it to Quick</span><br>Remove old access for the intern <span>· you set it to Quick</span><br>Restore access for the finance folder <span>· you set it to Quick</span><br>Check access for the new starter <span>· you set it to Quick</span></div>
+${row('Tasks about "forecast": usually Large for you (3 of 3 corrections).','from 3 tasks · written by Task')}`;
+return `${bar(false,'What Task knows',false)}<div class="content">
+<div class="subtitle" style="margin-top:8px">What Task knows about your work</div>
+${mode==='empty'?'<div class="why">Nothing yet. When you change the effort on a few similar tasks, Task notes it here. Add your own notes any time.</div>':notes}
+<div class="sh">Add a note</div>
+<div class="chips" style="flex-wrap:wrap;margin-top:0"><span class="chip on">Your role</span><span class="chip">Recurring work</span><span class="chip">Person</span><span class="chip">Not yours</span><span class="chip">Name</span></div>
+<div class="flabel">What your job is</div><div class="in"></div>
+<div style="margin-top:8px"><button class="primary" style="opacity:.4">Add note</button></div>
+<div style="margin:24px 0 0 -12px"><button class="ghost">Reset…</button></div>
+${mode==='reset'?`<div style="margin-top:8px">Reset deletes every note Task wrote, including the ones you pinned. Your own notes stay unless you turn on “Also delete the notes I wrote”. Effort notes start again from your next corrections.</div>
+<span class="switch" style="margin-top:12px"><span class="sw"></span>Also delete the notes I wrote</span>
+<div class="btnrow" style="margin:12px 0 20px"><button>Reset</button><button class="ghost focus">Cancel</button></div>`:''}
+</div><div class="mline">${mode==='notice'?'Deleted. Task won\'t write it again until you reset.':''}</div>${mode==='menu'?'<div class="pop" style="right:24px;top:452px;min-width:200px"><div class="mi hl kf">Hide why</div><div class="mi">Pin</div><div class="mi">Delete</div></div>':''}`};
+L['trash-2']='<path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/><path d="M10 11v6"/><path d="M14 11v6"/>';
+const I=(n,s=16)=>`<svg class="i" width="${s}" height="${s}" viewBox="0 0 24 24" stroke-width="${((s>=20?1.75:1.5)*24/s).toFixed(3)}">${L[n]}</svg>`;
+const MARK='<svg class="mark" viewBox="0 0 16 16"><circle cx="4.5" cy="8" r="3.25" fill="currentColor"/><rect x="9.5" y="6.75" width="5.5" height="2.5" rx="1.25" fill="currentColor"/></svg>';
+const bar=(closeHover,name='Task',min=true)=>`<div class="bar">${MARK}<span class="name">${name}</span>${min?`<span class="cap"><span>${I('minus')}</span></span>`:''}<span class="cap${closeHover?' close-hover':''}"><span>${I('x')}</span></span></div>`;
+const hdr=(t,extra,undo,menuOpen)=>`<div class="top"><span class="label">${t}${undo?`<span class="undo">${undo} ·<span class="link">Undo</span></span>`:''}</span><span class="right">${extra??`<span class="link">${I('inbox')}<span><b>4</b> to triage</span></span>`}<span class="ib${menuOpen?' hover':''}">${I('ellipsis')}</span></span></div>`;
+const then=`<div class="then"><div class="thenhead"><div class="section">Then</div><span class="link">All tasks</span></div>
+<div class="row"><span>Review Priya's onboarding checklist</span><span class="hint">Due in 2 days</span></div>
+<div class="row"><span>Book the room for the design review</span><span class="hint">Waiting 1 day</span></div></div>`;
+// The switch and the hint sit in separate columns; the hint goes when the empty state already says it, the switch while focusing.
+const foot=(on,hint='Ctrl+Alt+Space to capture',sw=true)=>`<div class="foot">${sw?`<span class="switch"><span class="sw${on?' on':''}"></span>Quick wins first</span>`:'<span></span>'}<span class="hint">${hint}</span></div>`;
+// The "(×2)" weight is left off the why-line while the nudge pill shows. Titles stop at 3 lines.
+const MORE=`More<svg class="i" width="16" height="16" viewBox="0 0 24 24" stroke-width="2.25" style="margin:0 -2px 0 4px"><path d="m6 9 6 6 6-6"/></svg>`;
+const nowOpen=(msg)=>`<div class="openrow"><span class="link">${I('external-link')}<span>Open in Outlook</span></span>${msg?`<div class="hint2">${msg}</div>`:''}</div>`;
+// reply: the offer to close on a reply stands in the nudge line's place (never both), "Show my reply" is a link under the why-line and "Not yet" a Ghost at the end of the actions.
+const REPLYLINE='You replied on this thread today · 09:42';
+const nowCard=(focus=false,moreHover=false,title='Send Sam the revised Q1 staffing numbers',note='',body='',nudge=true,reply=false)=>`<div class="cardwrap"><div class="card">${reply?`<span class="nudge">${REPLYLINE}</span>`:nudge?'<span class="nudge">Sam asked again today</span>':''}
+<div class="display clamp">${title}</div>
+<div class="why">Due tomorrow · from Sam · waiting 3 days</div>${note?`<div class="note">${note}</div>`:''}${body}${reply?`<div class="openrow"><span class="link">${I('external-link')}<span>Show my reply</span></span></div>`:''}
+<div class="actions"><button class="primary${focus?' focus':''}">${I('play')}Start 10 min</button><button>Done</button><button id="more" class="${moreHover?'hover':''}">${MORE}</button>${reply?'<button class="ghost">Not yet</button>':''}</div></div></div>`;
+// Waiting on someone (F7): the person and the ask are the line above and the title; no Start, snooze or effort. Chase opens the mail you sent.
+const WAITLINE='No reply from Sam Rivers · asked 7 days ago';
+const WAITREPLY='New reply on this thread today · Done waiting?';
+const waitCard=(reply=false,focus=true)=>`<div class="cardwrap"><div class="card"><div style="display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-bottom:12px"><span class="nudge" style="margin:0">${reply?WAITREPLY:WAITLINE}</span>${reply?'<button class="ghost" style="padding:2px 8px">Not yet</button>':''}</div>
+<div class="display clamp">Send me the vendor quote for the March offsite</div>
+<div class="why">Waiting on Sam Rivers · asked 7 days ago · due Friday</div>
+<div class="actions" style="flex-wrap:wrap"><button class="primary${focus?' focus':''}">${I('external-link')}Chase</button><button>Still waiting</button><button>Done</button><button>Drop</button></div></div></div>`;
+const NOTE_TITLE='Can you send the Q3 numbers by Friday?';
+const NOTE_BODY='Hi Alex,\n\nCan you send the Q3 numbers by Friday? Finance wants them in the board pack, so the split by region matters more than the totals.\n\nThanks,\nSam';
+const NOTE_LONG='From: Sam Rivers\nSubject: Q3 numbers\n\nHi Alex,\n\nCan you send the Q3 numbers by Friday? Finance wants them in the board pack, so the split by region matters more than the totals.\n\nIf the northern figures are still provisional, mark them and send what you have.\n\nThanks,\nSam';
+const emptyCard=(title,detail,button)=>`<div class="cardwrap"><div class="card"><div class="display">${title}</div>${detail?`<div class="why">${detail}</div>`:''}<div class="btnrow">${button?`<button class="primary">${I('inbox')}${button}</button>`:''}<button${button?'':' class="focus"'}>Add a task</button></div></div></div>`;
+const page=(inner,closeHover)=>`${bar(closeHover)}<div class="content">${inner}</div>`;
+const back=()=>`<div class="backrow"><span class="link">${I('arrow-left')}<span>Back</span></span></div>`;
+const rhdr=(t,r='')=>`${back()}<div class="top"><span class="label">${t}</span><span class="hint2">${r}</span></div>`;
+const tfoot=(stop=true,undo=true,hint='K keep · S snooze · D done · N not for me · Esc stop')=>`<div class="tfoot"><span class="hint2">${stop?hint:''}</span>${undo?'<span class="link">Undo</span>':''}</div>`;
+const MAILSUB='Mail: Q3 numbers for the board pack';
+const pvblock=(from,when,lines)=>`<div class="pv"><div class="hint2">${from} · ${when}</div><div class="pvt">${lines.map(l=>l===''?'<span class="gap"></span>':`<div>${l}</div>`).join('')}</div></div>`;
+const tmail=(open,msg,pv)=>`<div class="why msub">${MAILSUB}</div>${pv==='on'?pvblock('Jordan Lee','Today 07:42',['Hi Alex,','','Could you approve the invoice for the March offsite by Friday? Priya needs it to book the venue.','','The total is unchanged from the quote. PO 4471-B.']):pv==='off'?'<div class="hint2" style="margin-top:8px">Couldn&#39;t show this mail here</div>':''}<div class="openrow"><span class="link">${I('external-link')}<span>Open in Outlook</span></span>${msg?`<div class="hint2">${msg}</div>`:''}</div>`;
+const tcard=(focus=true,mail=true,msg='',reply=false,pv='')=>`<div class="cardwrap"><div class="card"><div class="display">Approve the vendor invoice for the March offsite</div>
+<div class="why">Due in 5 days · from Jordan · waiting 1 day</div>${reply?`<div class="hint2" style="margin-top:4px">${REPLYLINE}</div>`:''}${mail?tmail(true,msg,pv):''}
+<div class="big3"><button class="primary${focus?' focus':''}"><span class="lbl">${I('check')}Keep</span></button><button><span>Snooze</span><span class="k2">till tomorrow</span></button><button>Not for me</button><button><span>Already</span><span>done</span></button></div></div></div>`;
+const done=(items)=>`<div class="dl">${items.map(t=>`<div>${I('check')}<span>${t}</span></div>`).join('')}</div>`;
+/* Plan my day (F8) */
+const prow=(t,title,why,meeting,prep)=>`<div class="prow${meeting?' pm':''}${prep?' pp':''}"><span class="pt">${t}</span><div class="pn"><div>${title}</div>${why?`<div class="pw">${why}</div>`:''}</div>${prep?`<span class="ib">${I('copy')}</span>${prep===true?'':prep}`:''}</div>`;
+// Plan my day, for Copilot (F12a): the prompts as the screens show them, read-only, scrolling inside their box.
+const PLAN_PROMPT='Help me plan today, Wednesday 10 December 2026 (2026-12-10). Look at my calendar for today. These are my open tasks, most important first:\n1. "Reply to Alex about the Tuesday call" (from "Alex Kim"; due Wednesday 10 December 2026 (2026-12-10); about 5 minutes)\n2. "Send Sam the revised Q1 staffing numbers" (from "Sam Rivers"; due Wednesday 10 December 2026 (2026-12-10); about 30 minutes)\n3. "Draft the vendor summary for Priya" (from "Priya Nair"; due Thursday 11 December 2026 (2026-12-11); about 2 hours)\nFit them into today\'s free time around my meetings, the most important first. Leave 15 minutes before each meeting I organise. Don\'t create, move or decline any meeting. Answer as a short list: start time, then what to do.';
+const PREP_PROMPT='Help me prepare for the meeting "Budget review" at Wednesday 10 December 2026 at 14:00, organised by "Sam Rivers". Use my email, Teams chats, files and earlier meetings with the same people. In at most 10 bullet points, tell me: what the meeting is for, what was decided or promised last time, what anyone is waiting on from me, and what I should read or bring, with links.\nMy open tasks for people in this meeting:\n- "Send Sam the revised Q1 staffing numbers" (from "Sam Rivers")';
+const pcop=(notice='')=>`<div class="pcop"><div class="section" style="margin:0">For Copilot</div><div class="hint2" style="margin-top:4px">Copilot sees your meetings; Task doesn't. Copy this, then paste it into Copilot.</div><div class="ro cpprompt">${PLAN_PROMPT}</div><button class="ghost">Copy for Copilot</button>${notice?`<div class="hint2">${notice}</div>`:''}</div>`;
+const pprep=(notice='')=>`<div class="ppanel"><div class="ro cpprompt">${PREP_PROMPT}</div><button class="ghost">Copy for Copilot</button>${notice?`<div class="hint2">${notice}</div>`:''}</div>`;
+const pshell=(heading,note,rows,wont,over,extra='')=>page(`${rhdr('Plan my day')}<div class="display">${heading}</div>${over?'':'<div class="hint2" style="margin-top:6px">A suggestion only. Nothing is added to your calendar.</div>'}${note?`<div class="hint2" style="margin-top:6px">${note}</div>`:''}${rows?`<div class="plist">${rows}</div>`:''}${wont?`<div class="section" style="margin:${rows?8:20}px 0 8px">Won't fit today</div><div>${wont}</div>`:''}${extra}`);
+const NOCAL="Task can't see your calendar right now, so this plans as if you had no meetings. Open Outlook, then come back.";
+const D3=['Book the room for the design review','Reply to Alex about the Tuesday call','Send the onboarding pack to Priya'];
+const sl=(t,acts='',bar='',hint='',problem=false,after='',icon='info')=>`<div class="sl${problem?' problem':''}">${I(problem?'circle-alert':icon)}<div><div>${t}</div>${hint?`<div class="sh">${hint}</div>`:''}${bar}${acts?`<div class="acts">${acts}</div>`:''}${after}</div></div>`;
+const skipped=rows=>`<div class="items">${rows.map(([from,subject])=>`<div><span>${from}</span><span>${subject}</span></div>`).join('')}</div>`;
+const more=n=>`<div class="slmore"><span class="link">+${n} more</span></div>`;
+const ALL=[['Send Sam the revised Q1 staffing numbers','Due tomorrow · from Sam Rivers · waiting 3 days'],
+['Approve the vendor invoice for the March offsite','Due in 5 days · from Priya Nair · waiting 1 day'],
+['Book the room for the design review','from Sam Rivers · waiting 2 days'],
+['Reply about the Tuesday call','from Jonas Berg · asked today']];
+const CHEV=`<svg class="i" width="16" height="16" viewBox="0 0 24 24" stroke-width="2.25" style="margin:0 -2px 0 -2px"><path d="m6 9 6 6 6-6"/></svg>`;
+const allMail=(rows,top,msg)=>allList(rows,top,[0,1,3],msg);
+const allList=(rows,top,mail=[],msg='')=>page(`${back()}<div class="top"><span class="label">All tasks</span></div>${top}${msg?`<div class="hint2" role="status" style="margin-top:8px">${msg}</div>`:''}<div class="all">${rows.map(([t,w,r],i)=>`<div class="row mm${r?' rr':''}"><div><span>${t}</span><span class="hint">${w}</span>${r?`<span class="hint">${r}</span><span class="link rl">${I('external-link')}<span>Show my reply</span></span>`:''}</div>${r?'<button class="ghost small det">Not yet</button>':''}<button class="ghost small det">Details</button>${mail.includes(i)?`<span class="rm" title="Open in Outlook">${I('external-link')}</span>`:''}</div>`).join('')}</div>`);
+const WAITROWS=[['Send me the vendor quote for the March offsite','Waiting on Sam Rivers · asked 7 days ago · due Friday'],
+['Confirm the catering numbers','Waiting on Priya Nair · asked 2 days ago',WAITREPLY]];
+const OWNWAIT=[['Get the lease copy from facilities','from Alex Kim · asked 3 days ago · Waiting on someone']];
+// Waiting on holds both kinds: the asks you sent (Chase, Still waiting, Done, Drop), then your own tasks marked Waiting on someone (ordinary rows).
+const wrows=(rows,own=[])=>`<div class="wsec"><div class="section">Waiting on</div>${rows.map(([t,w,r])=>`<div class="row wr"><span>${t}</span><span class="hint">${w}</span>${r?`<span class="hint">${r}</span>`:''}<div class="wact"><button class="ghost small">Chase</button><button class="ghost small">Still waiting</button><button class="ghost small">Done</button><button class="ghost small">Drop</button>${r?'<button class="ghost small">Not yet</button>':''}</div></div>`).join('')}${own.map(([t,w])=>`<div class="row mm rr"><div><span>${t}</span><span class="hint">${w}</span></div><button class="ghost small det">Details</button></div>`).join('')}</div>`;
+const allWaiting=(rows,undo)=>page(`${back()}<div class="top"><span class="label">All tasks</span></div>${everyone()}${undo?`<div class="hint2" role="status" style="margin-top:8px">${undo} ·<span class="link" style="margin-left:2px">Undo</span></div>`:''}<div class="all">${rowsOf(ALL.slice(0,2))}${wrows(rows,OWNWAIT)}</div>`);
+const wact=r=>`<div class="wact"><button class="ghost small">Chase</button><button class="ghost small">Still waiting</button><button class="ghost small">Done</button><button class="ghost small">Drop</button>${r?'<button class="ghost small">Not yet</button>':''}</div>`;
+const WAITSNOOZE=['Chase the vendor contract renewal','Snoozed until Fri 12 Dec · Waiting on Priya Nair'];
+const contactWaiting=(rows,undo)=>{document.body.classList.add('scrolled');return panel(`<div class="flabel">Name</div><div class="in">Sam Rivers</div>
+<div class="sh">Known by</div>${krow('sam.rivers@example.test','Address')}${krow('Sammy','Alias')}${krow('Sam Rivers','Name on messages')}
+<button class="ghost gl">Move some to a new contact…</button>${addrow('','Mail address')}${addrow('','Another name they go by')}
+<div class="switch" style="margin-top:20px"><span class="sw"></span>Shared address</div><div class="hint2" style="margin-top:4px">Several people send from it, so Task goes by the name on each message.</div>
+<div class="sh">Weight</div><div class="weights"><span class="chip">×0.5</span><span class="chip">×1</span><span class="chip">×1.5</span><span class="chip on">×2</span><span class="chip">×3</span></div>
+<div class="sh">Active tasks</div>${ALL.filter(([,w])=>w.includes('Sam Rivers')).map(([t,w])=>`<div class="row"><div>${t}<div class="hint2">${w}</div></div></div>`).join('')}
+${rows.length?`<div class="sh">Waiting on them</div>${rows.map(([t,w,r])=>`<div class="row wr"><div>${t}<div class="hint2">${w}</div>${r?`<div class="hint2">${r}</div>`:''}</div>${wact(r)}</div>`).join('')}`:''}
+${undo?`<div class="hint2" role="status" style="margin-top:8px">${undo} ·<span class="link" style="margin-left:2px">Undo</span></div>`:''}
+<div class="sh">Other</div><button class="ghost gl" style="margin-top:0">This is me…</button><br><button class="ghost gl" style="margin-top:0">Delete contact…</button>`,'<div class="allfoot"><button class="ghost small">All contacts</button></div>')};
+const allWaitingContact=()=>page(`${back()}<div class="top"><span class="label">All tasks</span></div>${chosen}<div class="all">${rowsOf(ALL.filter(([,w])=>w.includes('Sam Rivers')))}${wrows([WAITROWS[0]])}</div>`);
+const allWaitingSearch=()=>page(`${back()}<div class="top"><span class="label">All tasks</span></div>${srch('vendor',false)}${everyone()}<div class="all">${rowsOf([ALL[1]])}${wrows([WAITROWS[0],WAITSNOOZE])}<div class="hist"><div class="section histh">Done and dropped</div>${rowsOf([['Send the vendor deposit form','Waiting on Priya Nair · Done · Tue 9 Dec']])}</div></div><div class="allfoot two"><span class="switch"><span class="sw on"></span>Include done and dropped</span></div>`);
+const everyone=(hover='')=>`<button class="filter${hover}">Everyone ${CHEV}</button>`;
+const chosen=`<span class="chip on contact">Sam Rivers<svg class="i" width="16" height="16" viewBox="0 0 24 24" stroke-width="2.25"><path d="M18 6 6 18M6 6l12 12"/></svg></span><div class="weights"><span class="chip">×0.5</span><span class="chip">×1</span><span class="chip">×1.5</span><span class="chip on">×2</span><span class="chip">×3</span></div>`;
+// All tasks with the search box (and, in the footer, the history switch). Rows are [text, line]; `hist` rows go under "Done and dropped".
+const srch=(val,focus=true)=>`<div class="srch"><div class="in${focus?' f':''}">${val||'<span class="ph">Search tasks and contacts</span>'}</div>${val?`<span class="sx">${X}</span>`:''}</div>`;
+const rowsOf=rows=>rows.map(([t,w])=>`<div class="row"><span>${t}</span><span class="hint">${w}</span></div>`).join('');
+const allSearch=({val='',focus=true,top=everyone(),rows=[],empty='',hist=null,more=false,on=false})=>page(`${back()}<div class="top"><span class="label">All tasks</span></div>${srch(val,focus)}${top}<div class="all">${rowsOf(rows)}${empty?`<div class="hint2" style="font-size:14px;line-height:20px;color:var(--muted)">${empty}</div>`:''}${hist?`<div class="hist"><div class="section histh">Done and dropped</div>${hist.length?rowsOf(hist):'<div class="hint2" style="font-size:14px;line-height:20px;color:var(--muted)">No done or dropped tasks yet.</div>'}${more?'<div class="more"><button class="ghost small">Show more</button></div>':''}</div>`:''}</div><div class="allfoot two"><span class="switch"><span class="sw${on?' on':''}"></span>Include done and dropped</span></div>`);
+// Contacts: mirrors Contacts/ContactsWindow.xaml (480 wide, scrolls). Reuses the Settings panel's size.
+const X=`<svg class="i" width="16" height="16" viewBox="0 0 24 24" stroke-width="2.25"><path d="M18 6 6 18M6 6l12 12"/></svg>`;
+const panel=(body,foot='')=>{document.body.classList.add('settings');
+return `${bar(false,'Contacts')}<div class="content cpage"><div class="cscroll">${body}</div>${foot}</div>`};
+const crow=(n,d)=>`<div class="row crow"><div>${n}<div class="hint2">${d}</div></div></div>`;
+const krow=(v,c,rm=true)=>`<div class="row"><div>${v}<div class="hint2">${c}</div></div>${rm?`<span class="rm">${X}</span>`:''}</div>`;
+const addrow=(ph,label)=>`<div class="addrow"><div class="in"></div><button>Add</button></div><div class="hint2">${label}</div>`;
+// Export choice (Export/ExportWindow.xaml, 440 wide, sized to its content). mode: '' or 'error' (a failed write: one line).
+const exportPage=(mode='')=>`${bar(false,'Export tasks')}<div class="content">
+<div class="subtitle">Export tasks</div>
+<div class="why" style="margin-top:4px">Writes one file where you choose. Nothing is sent anywhere.</div>
+<div class="flabel" style="margin-top:20px">Which tasks</div>
+<div class="chips" style="flex-wrap:wrap"><span class="chip on">Open tasks</span><span class="chip">Everything, including done and dropped</span></div>
+<div class="flabel" style="margin-top:12px">Format</div>
+<div class="chips" style="flex-wrap:wrap"><span class="chip on">CSV, for a spreadsheet</span><span class="chip">Markdown, for notes</span></div>
+${mode==='error'?`<div class="errrow" style="margin-top:12px"><span class="status" role="alert">Couldn't save that file. It may be open in another program, or Task may not be allowed to write there.</span></div>`:''}
+<div class="efoot" style="margin-top:20px;justify-content:flex-end"><button>Cancel</button><button class="primary focus">Export…</button></div><div style="height:20px"></div></div>`;
+const S={
+contacts:()=>panel(`<span class="link" style="margin:4px 0 0 -8px">1 possible duplicate</span>`+[['You','nothing active'],['Jonas Berg','jonas.berg@example.test · 1 active'],['Priya Nair','priya.nair@example.test · 1 active'],['Robin Vale','no address · nothing active'],['Sam Lee · sam.lee@example.org','nothing active'],['Sam Lee · sam.lee@example.test','2 active'],['team-inbox@example.test','shared address · nothing active']].map(([n,d])=>crow(n,d)).join('')),
+contact:()=>panel(`<div class="flabel">Name</div><div class="in">Sam Rivers</div>
+<div class="sh">Known by</div>${krow('sam.rivers@example.test','Address')}${krow('Sammy','Alias')}${krow('Sam Rivers','Name on messages')}
+<button class="ghost gl">Move some to a new contact…</button>${addrow('','Mail address')}${addrow('','Another name they go by')}
+<div class="switch" style="margin-top:20px"><span class="sw"></span>Shared address</div><div class="hint2" style="margin-top:4px">Several people send from it, so Task goes by the name on each message.</div>
+<div class="sh">Weight</div><div class="weights"><span class="chip">×0.5</span><span class="chip">×1</span><span class="chip">×1.5</span><span class="chip on">×2</span><span class="chip">×3</span></div>`,'<div class="allfoot"><button class="ghost small">All contacts</button></div>'),
+contacttasks:()=>{document.body.classList.add('scrolled');return panel(`<div class="flabel">Name</div><div class="in">Sam Rivers</div>
+<div class="sh">Known by</div>${krow('sam.rivers@example.test','Address')}${krow('Sammy','Alias')}${krow('Sam Rivers','Name on messages')}
+<button class="ghost gl">Move some to a new contact…</button>${addrow('','Mail address')}${addrow('','Another name they go by')}
+<div class="switch" style="margin-top:20px"><span class="sw"></span>Shared address</div><div class="hint2" style="margin-top:4px">Several people send from it, so Task goes by the name on each message.</div>
+<div class="sh">Weight</div><div class="weights"><span class="chip">×0.5</span><span class="chip">×1</span><span class="chip">×1.5</span><span class="chip on">×2</span><span class="chip">×3</span></div>
+<div class="sh">Active tasks</div>${ALL.filter(([,w])=>w.includes('Sam Rivers')).map(([t,w])=>`<div class="row"><div>${t}<div class="hint2">${w}</div></div></div>`).join('')}
+<div class="sh">Other</div><button class="ghost gl" style="margin-top:0">This is me…</button><br><button class="ghost gl" style="margin-top:0">Delete contact…</button>`,'<div class="allfoot"><button class="ghost small">All contacts</button></div>')},
+contactshared:()=>panel(`<div class="flabel">Name</div><div class="in">Team inbox</div>
+<div class="sh">Known by</div>${krow('team-inbox@example.test','Address')}${krow('Robin Vale','Name on messages')}
+<button class="ghost gl">Move some to a new contact…</button>${addrow('','Mail address')}
+<div class="switch" style="margin-top:20px"><span class="sw on"></span>Shared address</div><div class="hint2" style="margin-top:4px">Several people send from it, so Task goes by the name on each message.</div>
+<div class="sh">Weight</div><div class="weights"><span class="chip">×0.5</span><span class="chip on">×1</span><span class="chip">×1.5</span><span class="chip">×2</span><span class="chip">×3</span></div>
+<div class="sh">Active tasks</div><div class="hint2" style="font-size:14px;line-height:20px;color:var(--muted)">Nothing active from Team inbox.</div>`,'<div class="allfoot"><button class="ghost small">All contacts</button></div>'),
+alltasks:()=>allList(ALL,everyone()),
+allreply:()=>allList([[ALL[0][0],ALL[0][1],REPLYLINE],ALL[1],ALL[2],ALL[3]],everyone()),
+allmenu:()=>allList(ALL,everyone(' hover'))+`<div class="pop" style="left:24px;top:116px;min-width:200px;font-variant-numeric:tabular-nums"><div class="mi hl">Sam Rivers<span class="k">2</span></div><div class="mi">Jonas Berg<span class="k">1</span></div><div class="mi">Priya Nair<span class="k">1</span></div></div>`,
+allcontact:()=>allList([ALL[0],ALL[2]].map(([t,w])=>[t,w.replace('Sam Rivers','Sam Rivers (×2)')]),chosen),
+allsearch:()=>allSearch({val:'rivers',rows:[ALL[0],ALL[2],['Order the new badge printer','Snoozed until Fri 12 Dec · from Sam Rivers']]}),
+allsearchempty:()=>allSearch({val:'budget rivers',empty:'Nothing matches \u201cbudget rivers\u201d. Turn on Include done and dropped to search those too.'}),
+allhistory:()=>allSearch({focus:false,on:true,rows:[ALL[0],ALL[1]],more:true,hist:[['Send the Q4 staffing numbers','Done · Tue 9 Dec · from Sam Rivers'],['Renew the parking permit','Not for me · Mon 8 Dec · from Jonas Berg'],['Reply about the badge printer','Dropped · Fri 28 Nov · from Priya Nair']]}),
+status:()=>page(`${hdr('Now','')}${sl("Outlook isn't running.",'<button class="small">Open Outlook</button>')}
+${sl('Task needs its reading model before it can sort mail. Mail waits until then.','<button class="small">Download model (~2.5 GB)</button><button class="small ghost">Import from file</button>','','The download is the only time Task goes online.')}${emptyCard('Nothing yet.','Press Ctrl+Alt+Space to add something.')}${foot(false,'')}`),
+statusguard:()=>page(`${hdr('Now')}${sl('Outlook declined access to senders, so Task is using subjects only.','<button class="small">Try again</button>')}
+${sl('Downloading the model… 1.1 of 2.5 GB','<button class="small">Pause</button>','<div class="progress"><i style="width:44%"></i></div>')}${more(1)}${nowCard(false)}${foot(false)}`),
+statusnew:()=>page(`${hdr('Now')}${sl('Task works with classic Outlook. Turn off "New Outlook" (top right in Outlook) to switch back.')}
+${sl("The model is installed but couldn't start. Details are in the log.",'<button class="small">Try again</button><button class="small ghost">Import from file</button>','','',true)}${nowCard(false)}${foot(false)}`),
+statuspaused:()=>page(`${hdr('Now')}${sl('Classic Outlook isn\'t installed, so Task can\'t read mail.')}
+${sl('The download stopped. Resume to pick up where it left off.','<button class="small">Resume download</button><button class="small ghost">Import from file</button>','','The download is the only time Task goes online.',true)}${nowCard(false)}${foot(false)}`),
+statuswaiting:()=>page(`${hdr('Now')}${sl("4 messages waiting until you're plugged in.",'<button class="small">Read now</button>')}
+${sl("Task skipped 3 messages it couldn't read.",'<button class="small">Try again</button><button class="small ghost">Show them</button>')}${nowCard(false)}${foot(false)}`),
+statusskipped:()=>page(`${hdr('Now')}${sl("Task skipped 7 messages it couldn't read.",'<button class="small">Try again</button><button class="small ghost">Hide</button>','','',false,skipped([['Robin Vale','Venue booking for the offsite'],['Priya Nair','Re: Budget review, second pass with the revised headcount numbers'],['Sam Rivers','Onboarding checklist'],['Alexandria Montgomery-Whitfield','Travel policy'],['Dana Okoye','Workshop room']])+'<span class="link">and 2 more</span>')}${nowCard(false)}${foot(false)}`),
+statusretrying:()=>page(`${hdr('Now')}${sl("Task skipped 2 messages it couldn't read.",'<button class="small">Clear</button><button class="small ghost">Show them</button>','',"They can't be read again: too old, or no longer in the Inbox.")}${sl('Trying 3 messages again…')}${nowCard(false)}${foot(false)}`),
+statuscut:()=>page(`${hdr('Now')}${sl("Outlook's last read was cut short.")}${nowCard(false)}${foot(false)}`),
+statusqueue:()=>page(`${hdr('Now')}${sl("Task's mail queue couldn't be read; see the log.",'','','',true)}${nowCard(false)}${foot(false)}`),
+// Reading mail and "Pause reading mail": the quiet line while the model works, its menu, and the paused line.
+statusreading:()=>page(`${hdr('Now')}${sl('Reading mail… 3 left','<button class="small ghost">Pause</button>','<div class="progress"><i style="width:33%"></i></div>')}${nowCard(false)}${foot(false)}`),
+statusolder:()=>page(`${hdr('Now')}${sl('Reading mail from the last 14 days… 12 found so far.','<button class="small">Stop</button>')}${nowCard(false)}${foot(false)}`),
+statusolderend:()=>page(`${hdr('Now')}${sl("Outlook isn't running, so nothing was read.",'<button class="small">Dismiss</button>','','',true)}${nowCard(false)}${foot(false)}`),
+statusmodelwait:()=>page(`${hdr('Now')}${sl('Waiting for the model · 3 left','<button class="small ghost">Pause</button>')}${nowCard(false)}${foot(false)}`),
+statusreadingmenu:()=>page(`${hdr('Now')}${sl('Reading mail… 3 left','<button class="small ghost hover">Pause</button>','<div class="progress"><i style="width:33%"></i></div>')}${nowCard(false)}${foot(false)}
+<div class="pop" style="left:56px;top:140px;min-width:170px"><div class="mi hl kf">1 hour</div><div class="mi">Until tomorrow</div><div class="mi">Until I resume</div></div>`),
+statusmailpaused:()=>page(`${hdr('Now')}${sl('Mail reading paused until 14:00','<button class="small">Resume</button>','',"2 messages are waiting. They're read after you resume.",false,'','pause')}${nowCard(false)}${foot(false)}`),
+statusmailpausedhand:()=>page(`${hdr('Now')}${sl('Mail reading paused','<button class="small">Resume</button>','','',false,'','pause')}${nowCard(false)}${foot(false)}`),
+now:()=>page(`${hdr('Now')}${nowCard()}${then}${foot(false)}`),
+nowreply:()=>page(`${hdr('Now')}${nowCard(false,false,undefined,'',nowOpen(),false,true)}${then}${foot(false)}`),
+nowwaiting:()=>page(`${hdr('Now')}${waitCard()}${foot(false)}`),
+nowwaitingreply:()=>page(`${hdr('Now')}${waitCard(true,false)}${foot(false)}`),
+allwaiting:()=>allWaiting(WAITROWS,''),
+allwaitingundo:()=>allWaiting(WAITROWS.slice(1),'Dropped'),
+contactwaiting:()=>contactWaiting([WAITROWS[0]],''),
+contactwaitingundo:()=>contactWaiting([],'Dropped'),
+allwaitingcontact:allWaitingContact,
+allwaitingsearch:allWaitingSearch,
+allwaitingmenu:()=>allWaiting(WAITROWS,'').replace(everyone(),everyone(' hover'))+`<div class="pop" style="left:24px;top:116px;min-width:240px;font-variant-numeric:tabular-nums"><div class="mi hl">Sam Rivers<span class="k">2 · 1 waiting</span></div><div class="mi">Priya Nair<span class="k">1 · 1 waiting</span></div><div class="mi">Jonas Berg<span class="k">1</span></div><div class="mi">Casey Moreno<span class="k">1 waiting</span></div></div>`,
+settingswaiting:()=>{document.body.classList.add('scrollto-sent');return settingsPage('data','waiting');},
+settingswaitingaddress:()=>{document.body.classList.add('scrollto-sent');return settingsPage('data','waitingaddress');},
+nowmail:()=>page(`${hdr('Now')}${nowCard(false,false,undefined,'',nowOpen())}${then}${foot(false)}`),
+nowmailerror:()=>page(`${hdr('Now')}${nowCard(false,false,undefined,'',nowOpen("Couldn't find that mail in Outlook. It may have been moved or deleted."))}${then}${foot(false)}`),
+allmail:()=>allMail(ALL,''),
+allmailerror:()=>allMail(ALL,'',"“Reply about the Tuesday call”: Outlook isn't running."),
+error:()=>page(`${hdr('Now')}<div class="status" role="alert">Couldn't save that. Try again.</div>${nowCard()}${then}${foot(false)}`),
+undo:()=>page(`${hdr('Now',undefined,'Done')}${nowCard(false,false,'Collect the signed forms for the new starters and send the full pack to the people team before the Monday induction')}${then}${foot(false)}`),
+loaderror:()=>page(`${hdr('Now','')}<div class="cardwrap"><div class="card"><div class="display">Can't read your tasks.</div><div class="why">Details are in the log. Try again in a moment.</div><div class="btnrow"><button class="primary">Try again</button></div></div></div>${foot(false)}`),
+banner:()=>page(`<div class="banner" role="alert">Nothing will be saved this session.</div>${hdr('Now')}${nowCard()}${then}${foot(false)}`),
+note:()=>page(`${hdr('Now')}${nowCard(false,false,NOTE_TITLE,'','<span class="notelink">Show note</span>',false)}${then}${foot(false)}`),
+noteopen:()=>page(`${hdr('Now')}${nowCard(false,false,NOTE_TITLE,'',`<span class="notelink">Hide note</span><div class="notebody">${NOTE_BODY}</div>`,false)}${then}${foot(false)}`),
+notelong:()=>page(`${hdr('Now')}${nowCard(false,false,NOTE_TITLE,'',`<span class="notelink">Hide note</span><div class="notebody long">${NOTE_LONG}</div>`,false)}${then}${foot(false)}`),
+quickwins:()=>page(`${hdr('Now')}${nowCard(false,false,undefined,'No quick wins left, so this is the usual order.')}${then}${foot(true)}`),
+empty:()=>page(`${hdr('Now','')}${emptyCard('Nothing yet.','')}${foot(false)}`),
+alldone:()=>page(`${hdr('Now','')}${emptyCard('All clear.','3 done today.')}${foot(false)}`),
+snoozed:()=>page(`${hdr('Now','')}${emptyCard('Next up at 14:30.','2 done today.')}${foot(false)}`),
+nowempty:()=>page(`${hdr('Now')}${emptyCard('Nothing to do yet.','','Sort 4 new things')}${foot(false)}`),
+keepgoing:()=>page(`${hdr('Now','')}<div class="cardwrap"><div class="card"><div class="display">Send Sam the revised Q1 staffing numbers</div>
+<div class="why">Ten minutes done. Keep going?</div>
+<div class="actions"><button class="primary">${I('play')}10 more min</button><button>Done</button><button>${MORE}</button></div></div></div>${foot(false,'Ctrl+Alt+Space to capture',false)}`),
+focus:()=>page(`${hdr('Now','')}<div class="cardwrap"><div class="card"><div class="display">Send Sam the revised Q1 staffing numbers</div>
+<div class="timer">6:12</div><div class="progress"><i></i></div>
+<div class="actions"><button class="primary">${I('check')}Done</button><button>Stop timer</button></div></div></div>${foot(false,'Ctrl+Alt+Space to capture',false)}`),
+menu:()=>page(`${hdr('Now')}${nowCard(false,true)}${then}${foot(false)}
+<div class="pop" style="left:196px;top:104px;min-width:200px"><div class="mi">Later today · 15:30</div><div class="mi hl">Tomorrow morning</div><div class="mi">Pick a day…</div><div class="sep"></div><div class="mh">Effort</div><div class="mi">Quick</div><div class="mi">Medium${I('check')}</div><div class="mi">Large</div><div class="sep"></div><div class="mh">Set status</div><div class="mi">No status</div><div class="mi">In progress</div><div class="mi">Waiting on someone${I('check')}</div><div class="mi">Add update…</div><div class="sep"></div><div class="mi">Not for me<span class="k">N</span></div></div>`),
+nowmenu:()=>page(`${hdr('Now',undefined,undefined,true)}${nowCard()}${then}${foot(false)}
+<div class="pop" style="right:18px;top:78px;min-width:200px"><div class="mi hl">Add a task<span class="k">Ctrl+Alt+Space</span></div><div class="mi">Plan my day</div><div class="mi">This week</div><div class="mi">End of day</div><div class="sep"></div><div class="mh">Pause reading mail</div><div class="mi">1 hour</div><div class="mi">Until tomorrow</div><div class="mi">Until I resume</div><div class="sep"></div><div class="mi">Settings</div></div>`),
+// Reading is paused: the header menu offers Resume instead of the lengths.
+nowmenupaused:()=>page(`${hdr('Now',undefined,undefined,true)}${sl('Mail reading paused until 14:00','<button class="small">Resume</button>','','',false,'','pause')}${nowCard()}${foot(false)}
+<div class="pop" style="right:18px;top:78px;min-width:200px"><div class="mi hl">Add a task<span class="k">Ctrl+Alt+Space</span></div><div class="mi">Plan my day</div><div class="mi">This week</div><div class="mi">End of day</div><div class="sep"></div><div class="mi">Resume reading mail (paused until 14:00)</div><div class="sep"></div><div class="mi">Settings</div></div>`),
+calendar:()=>{const days=[];const first=0;for(let i=0;i<42;i++){const n=i-first+1;const out=n<1||n>31;const v=out?(n<1?30+n:n-31):n;let c='d';if(out)c+=' out';if(!out&&n<10)c+=' off';if(n===10)c+=' today';if(n===12)c+=' sel kf';days.push(`<div class="${c}"><span>${v}</span></div>`)}
+return page(`${hdr('Now')}${nowCard(false)}${then}${foot(false)}
+<div class="pop cal" style="left:112px;top:284px"><div class="head"><span class="nav">${I('chevron-left')}</span><span class="month">December 2026</span><span class="nav">${I('chevron-right')}</span></div>
+<div class="grid">${['Mo','Tu','We','Th','Fr','Sa','Su'].map(d=>`<div class="dow">${d}</div>`).join('')}${days.slice(0,35).join('')}</div></div>`)},
+triage:()=>page(`${rhdr('Morning triage','3 of 7')}${tcard()}${tfoot()}`),
+triagereply:()=>page(`${rhdr('Morning triage','3 of 7')}${tcard(true,true,'',true)}${tfoot()}`),
+triagepaused:()=>page(`${rhdr('Morning triage')}<div class="cardwrap"><div class="card"><div class="display">5 sorted — 2 more tomorrow.</div>
+<div class="btnrow"><button class="focus">Keep going</button></div></div></div>${tfoot(true,true,'Esc to stop')}`),
+triagedone:()=>page(`${rhdr('Morning triage')}<div class="cardwrap"><div class="card"><div class="display">All sorted.</div>
+</div></div>${tfoot(false)}`),
+triagepreview:()=>page(`${rhdr('Morning triage','3 of 7')}${tcard(true,true,'',false,'on')}${tfoot()}`),
+triagepreviewoff:()=>page(`${rhdr('Morning triage','3 of 7')}${tcard(true,true,'',false,'off')}${tfoot()}`),
+triagecapture:()=>page(`${rhdr('Morning triage','3 of 7')}${tcard(true,false)}${tfoot()}`),
+triagemailerror:()=>page(`${rhdr('Morning triage','3 of 7')}${tcard(true,true,"Couldn't open that mail in Outlook.")}${tfoot()}`),
+triageerror:()=>page(`${rhdr('Morning triage','3 of 7')}<div class="errrow"><span class="status" role="alert">That didn't work.</span><span class="link">Try again</span></div>${tcard(false)}${tfoot()}`),
+triageempty:()=>page(`${rhdr('Morning triage')}<div class="cardwrap"><div class="card"><div class="display">Nothing new to sort.</div>
+</div></div>${tfoot(false,false)}`),
+eodconfirm:()=>page(`${rhdr('End of day')}<div class="display">3 done today. 2 still open.</div>${done(D3)}
+<div class="efoot"><button class="primary focus">Carry over 2 to tomorrow</button></div>`),
+eod:()=>page(`${rhdr('End of day')}<div class="display">3 done today. 2 carry over to tomorrow at 9.</div>${done(D3)}
+<div class="efoot"><span class="link">Undo</span></div>`),
+eodmore:()=>page(`${rhdr('End of day')}<div class="display">7 done today. 1 still open.</div>${done([...D3,'File the travel receipts','Approve the vendor invoice for the March offsite'])}
+<div class="hint2">and 2 more</div><div class="efoot"><button class="primary focus">Carry over 1 to tomorrow</button></div>`),
+eodzero:()=>page(`${rhdr('End of day')}<div class="display">Nothing ticked off today — 2 still open.</div>
+<div class="efoot"><button class="primary focus">Carry over 2 to tomorrow</button></div>`),
+eoderror:()=>page(`${rhdr('End of day')}<div class="errrow"><span class="status" role="alert">Couldn't load your day.</span><span class="link">Try again</span></div>
+`),
+/* Plan my day (F8) */
+plan:()=>pshell('4 tasks fit before 17:30.','',
+prow('10:15–10:20','Reply to Alex about the Tuesday call','Due today · from Alex Kim · asked today')+prow('10:20–10:25','Order the new badge printer','from Jonas Berg · waiting 5 days')+
+prow('10:30–11:00','Team sync','',1)+prow('11:00–11:30','Send Sam the revised Q1 staffing numbers','Due today · from Sam Rivers (×2) · waiting 3 days')+
+prow('11:30–13:00','Draft the vendor summary for Priya','Due tomorrow · from Priya Nair · waiting 1 day')+prow('13:00–14:00','Design review','',1)+prow('15:30–16:00','1:1 with Robin','',1)),
+plannocal:()=>pshell('4 tasks fit before 17:30.',NOCAL,
+prow('10:15–10:20','Reply to Alex about the Tuesday call','Due today · from Alex Kim · asked today')+prow('10:20–10:50','Send Sam the revised Q1 staffing numbers','Due today · from Sam Rivers (×2) · waiting 3 days')+
+prow('10:50–12:20','Draft the vendor summary for Priya','Due tomorrow · from Priya Nair · waiting 1 day')+prow('12:20–12:25','Order the new badge printer','from Jonas Berg · waiting 5 days')),
+planwont:()=>pshell('2 tasks fit before 17:30.','',
+prow('14:00–14:05','Reply to Alex about the Tuesday call','Due today · from Alex Kim · asked today')+prow('14:05–14:35','Send Sam the revised Q1 staffing numbers','Due today · from Sam Rivers (×2) · waiting 3 days')+
+prow('14:45–15:45','Budget review','',1)+prow('16:00–17:30','Offsite planning','',1),
+prow('1 h 30 min','Draft the vendor summary for Priya','Due tomorrow · from Priya Nair · waiting 1 day')+prow('30 min','Collect the signed forms for the new starters','from Robin Vale · waiting 4 days')),
+planfull:()=>pshell('Nothing fits before 17:30.','',
+prow('10:00–12:00','Planning workshop','Under way now',1)+prow('12:00–17:30','Customer visit','',1),
+prow('30 min','Send Sam the revised Q1 staffing numbers','Due today · from Sam Rivers (×2) · waiting 3 days')+prow('1 h 30 min','Draft the vendor summary for Priya','Due tomorrow · from Priya Nair · waiting 1 day')),
+planmany:()=>pshell('Nothing fits before 17:30.','',
+prow('10:00–17:30','Offsite planning','Under way now',1),
+prow('30 min','Send Sam the revised Q1 staffing numbers','Due today · from Sam Rivers (×2) · waiting 3 days')+prow('30 min','Collect the signed forms for the new starters','Due today · from Robin Vale · waiting 4 days')+
+prow('1 h 30 min','Draft the vendor summary for Priya','Due tomorrow · from Priya Nair · waiting 1 day')+prow('30 min','Approve the vendor invoice','from Jonas Berg · waiting 6 days')+
+prow('30 min','Review the onboarding checklist','from Priya Nair · waiting 2 days')+'<div class="hint2">and 4 more</div>'),
+plancopilot:()=>pshell('1 task fits before 17:30.','',
+prow('10:15–10:20','Reply to Alex about the Tuesday call','Due today · from Alex Kim · asked today')+prow('10:30–11:00','Team sync','',1,true),'',0,pcop()),
+plancopied:()=>pshell('1 task fits before 17:30.','',
+prow('10:15–10:20','Reply to Alex about the Tuesday call','Due today · from Alex Kim · asked today')+prow('10:30–11:00','Team sync','',1,true),'',0,pcop('Copied. Paste it into Copilot.')),
+// The plan's own "For Copilot" section is below the open box: the page scrolls, so it is out of view here.
+planprep:()=>pshell('1 task fits before 17:30.','',
+prow('10:15–10:20','Reply to Alex about the Tuesday call','Due today · from Alex Kim · asked today')+prow('14:00–15:00','Budget review','',1,pprep())),
+planprepcopied:()=>pshell('1 task fits before 17:30.','',
+prow('10:15–10:20','Reply to Alex about the Tuesday call','Due today · from Alex Kim · asked today')+prow('14:00–15:00','Budget review','',1,pprep('Copied. Paste it into Copilot.'))),
+planover:()=>pshell('The working day ended at 17:30.','',
+'',prow('30 min','Send Sam the revised Q1 staffing numbers','Due today · from Sam Rivers (×2) · waiting 3 days')+prow('5 min','Reply to Alex about the Tuesday call','Due today · from Alex Kim · asked today'),1),
+week:()=>wkPage({head:'3 done this week.',list:done(wkDone3),slipped:WK_SLIPPED.slice(0,2).map(r=>wkRow(...r)).join(''),
+owed:wkOwed([['Sam Rivers','3 open · oldest 5 days'],['Priya Nair','2 open · oldest 2 days'],['Jonas Berg','1 open · oldest today']])}),
+weekempty:()=>wkPage({head:'Nothing ticked off this week.',slipped:'<div class="none">Nothing slipped this week.</div>',owed:`<div class="sec2">Who you owe most</div><div class="none">Nobody is waiting on you.</div>`}),
+weekmore:()=>wkPage({head:'12 done this week.',list:done([...wkDone,'Approve the vendor invoice for the March offsite']),more:wkMore('and 7 more'),
+slipped:[...WK_SLIPPED,['Confirm the venue for the offsite','Due Wed 10 Dec'],['Update the staffing numbers for Q1','Due Thu 11 Dec']].map(r=>wkRow(...r)).join('')+'<div class="hint2 more">and 2 more</div>',
+owed:wkOwed([['Sam Rivers','6 open · oldest 9 days'],['Priya Nair','4 open · oldest 2 days'],['Jonas Berg','3 open · oldest 12 days'],['Robin Vale','2 open · oldest 4 days'],['Maya Chen','2 open · oldest today']]),scrolled:true}),
+weekearlier:()=>wkPage({title:'Last week',range:'1 – 7 Dec',head:'9 done last week.',list:done(wkDone),more:wkMore('and 5 more'),later:true,
+slipped:[['Reply to Alex about the Tuesday call','Due Tue 2 Dec'],['Review the onboarding checklist','Snoozed 4 times']].map(r=>wkRow(...r)).join('')}),
+weekerror:()=>page(`${rhdr('This week')}<div class="errrow"><span class="status" role="alert">Couldn't load your week.</span><span class="link">Try again</span></div><div class="wk"></div>${wkFoot(false,false)}`),
+settings:()=>settingsPage('general',''),
+settingssigninother:()=>settingsPage('general','signinother'),
+settingssigninerror:()=>settingsPage('general','signinerror'),
+settingsshortcuts:()=>settingsPage('shortcuts','record'),
+settingsyou:()=>settingsPage('you',''),
+settingsdata:()=>settingsPage('data',''),
+settingskeys:()=>settingsPage('shortcuts','keys'),
+memory:()=>memoryPage(''),
+memoryempty:()=>memoryPage('empty'),
+memorymenu:()=>memoryPage('menu'),
+memoryreset:()=>memoryPage('reset'),
+memorynotice:()=>memoryPage('notice'),
+settingserror:()=>settingsPage('general','error'),
+settingserrorkeys:()=>settingsPage('shortcuts','error'),
+settingsexport:()=>{document.body.classList.add('scrollto-export');return settingsPage('data','');},
+settingsfolders:()=>settingsPage('data',''),
+settingsfolderscut:()=>settingsPage('data','folderscut'),
+settingsfoldersclosed:()=>settingsPage('data','foldersclosed'),
+settingsfoldersoff:()=>settingsPage('data','foldersoff'),
+settingshosts:()=>{document.body.classList.add('scrollto-hosts');return settingsPage('data','hosts');},
+settingsolder:()=>{document.body.classList.add('scrollto-older');return settingsPage('data','older');},
+settingsolderrun:()=>{document.body.classList.add('scrollto-older');return settingsPage('data','olderrun');},
+settingsolderdone:()=>{document.body.classList.add('scrollto-older');return settingsPage('data','olderdone');},
+settingsolderoff:()=>{document.body.classList.add('scrollto-older');return settingsPage('data','olderoff');},
+settingsoldermodel:()=>{document.body.classList.add('scrollto-older');return settingsPage('data','oldermodel');},
+export:()=>exportPage(''),
+exporterror:()=>exportPage('error'),
+settingssave:()=>settingsPage('shortcuts','save'),
+settingsmore:()=>settingsPage('data','more'),
+settingsmodelmissing:()=>settingsPage('data','modelmissing'),
+settingsmodelrun:()=>settingsPage('data','modelrun'),
+settingsmodelfail:()=>settingsPage('data','modelfail'),
+traymenu:()=>trayMenu(false),
+// Reading paused: "Check mail now" and the pause lengths give way to "Resume reading mail"; the icon wears two bars.
+traymenupaused:()=>trayMenu(true),
+// The tray icon in its three states, at real size and at 4x, with the tooltip Windows shows on hover.
+trayicons:()=>{document.documentElement.classList.add('tray');document.body.classList.add('tray','trayicons');
+const row=(state,tip)=>`<div class="tirow"><span class="ttile">${trayMark(state,16)}</span><span class="tzoom">${trayMark(state,64)}</span><div class="ttip">${tip}</div></div>`;
+return `<div class="tihead">Tray icon</div>${row('','Now: Send Priya the budget numbers')}${row('reading','Task — reading mail (3 left)')}${row('paused','Task — mail reading paused until 14:00')}`},
+// A relaunch while the old copy is still closing (after ~25 s): a quiet balloon, then that launch exits.
+stillclosing:()=>{document.documentElement.classList.add('tray');document.body.classList.add('tray','toastbody');
+return `<div class="toast" role="status"><div class="app">${MARK.replace('class="mark"','width="16" height="16"')}Task</div><div class="t">Task is still closing</div><div class="x">Try again in a moment.</div></div>
+<div class="taskbar"><span class="tray">${MARK.replace('class="mark"','width="16" height="16"')}</span></div>`},
+meeting:()=>mp(),meetingtyping:()=>mp({text:'Send Priya the updated vendor shortlist by Friday'}),
+meetingrec:()=>mp({hint:'Listening… 0:12 / 2:00 — let go to stop',mic:'on'}),
+meetingtx:()=>mp({hint:'Writing down what you said…',mic:'off'}),
+meetingdl:()=>mp({hint:'Downloading the speech model… 42%',mic:'off',dl:true}),
+meetingneedsmodel:()=>mp({hint:'Click the mic to download the speech model (488 MB, once; stays on this PC)'}),
+meetingerror:()=>mp({hint:'Click the mic to download the speech model (488 MB, once; stays on this PC)',err:"The speech model didn't download. Check the connection, then try again.",retry:true}),
+capture:()=>qc({clip:true,text:"Can you send me the revised Q1 staffing numbers before Thursday's review? Thanks!"}),
+captureempty:()=>qc(),
+captureerror:()=>qc({text:'Ask Jonas for the vendor shortlist',err:"Couldn't save that. Try again."}),
+// Right-click in any text box: the app's own Cut / Copy / Paste menu.
+capturemenu:()=>qc({text:'Ask Jonas for the vendor shortlist',menu:true})};
+function qc({clip=false,text='',err='',menu=false}={}){document.documentElement.classList.add('capture');document.body.classList.add('capture');
+return `<div class="qc"><div class="subtitle">${clip?'Capture from clipboard':'What needs doing?'}</div>
+${clip?'<div class="chips"><span class="label" style="margin-right:2px">From</span><span class="chip on">Teams</span><span class="chip">Email</span><span class="chip">Other</span></div>':''}
+<div class="qtext">${text||'<span class="ph">Type the task…</span>'}${text?'<span class="caret"></span>':''}</div>
+${err?`<div class="qerr" role="alert">${err}</div>`:''}
+<div class="qfoot"><button class="primary">Add task</button><button class="ghost">Discard</button>${keys(['Enter','add'],['Shift+Enter','new line'],['Esc','hide'])}</div></div>
+${menu?'<div class="pop" style="left:150px;top:78px;min-width:200px"><div class="mi hl">Cut<span class="k">Ctrl+X</span></div><div class="mi">Copy<span class="k">Ctrl+C</span></div><div class="mi">Paste<span class="k">Ctrl+V</span></div></div>':''}`}
+
+// Contacts, second half: the duplicates, the merge confirms, Undo, split and delete.
+const SAMW=['Sam Lee','sam.lee@example.test\nSam Lee','2 active tasks'],SAMH=['Sam Lee · sam.lee@example.org','sam.lee@example.org\nSam Lee','1 active task'];
+const side=(role,[n,k,a])=>`<div class="side"><div class="hint2">${role}</div><div class="nm">${n}</div><div class="kn">${k}</div><div class="hint2" style="margin-top:4px">${a}</div></div>`;
+const ubar=t=>`<div class="ubar"><span style="flex:1;min-width:0">${t}</span><span class="link">Undo</span></div>`;
+const allfoot='<div class="allfoot"><button class="ghost small">All contacts</button></div>';
+const dupb=(a,d,why)=>`<div class="row" style="display:block"><div>${a}</div>${d?`<div style="color:var(--muted)">${d}</div>`:''}<div class="hint2">${why}</div><div class="btnrow" style="margin-top:6px"><button>Review</button><button class="ghost">Not the same</button></div></div>`;
+const dupshead='<div class="subtitle" style="margin-top:8px">Possible duplicates</div><div class="hint2" style="font-size:14px;line-height:20px;color:var(--muted);margin:4px 0 8px">Task never merges people on its own. Review a pair to see both before anything changes.</div>';
+Object.assign(S,{
+duplicates:()=>panel(dupshead+dupb('Sam Lee','sam.lee@example.test and sam.lee@example.org','Same name')+dupb('Priya and Priya Nair','','One goes by a first name only'),allfoot),
+mergeconfirm:()=>panel(`<div class="subtitle" style="margin-top:8px">Merge these two?</div><div class="hint2" style="font-size:14px;line-height:20px;color:var(--muted);margin:4px 0 8px">Keep one and fold the other into it. Their tasks, names and addresses move to the one you keep.</div>
+${side('Kept',SAMW)}${side('Folded in',SAMH)}<div class="btnrow"><button class="primary">Merge into Sam Lee</button><button class="ghost focus">Cancel</button></div><button class="ghost gl">Keep Sam Lee · sam.lee@example.org instead</button>`),
+mergeowner:()=>panel(`<div class="subtitle" style="margin-top:8px">Merge into you?</div><div style="margin-top:8px">Everything A. Moreau is known by will become yours, and their asks will read as your own. Merge only if that is you.</div>
+<div class="btnrow" style="margin-top:16px"><button>Merge into you</button><button class="ghost focus">Cancel</button></div>`),
+mergeundo:()=>panel(ubar('Merged Sam Lee · sam.lee@example.org into Sam Lee.')+dupshead+`<div class="hint2" style="font-size:14px;line-height:20px;color:var(--muted)">No possible duplicates.</div>`,allfoot),
+mergeundolong:()=>panel(ubar('Merged Alexandra Kowalczyk-Montgomery · alexandra.kowalczyk-montgomery@example.org into Alexandra Kowalczyk-Montgomery.')+dupshead+`<div class="hint2" style="font-size:14px;line-height:20px;color:var(--muted)">No possible duplicates.</div>`,allfoot),
+contactother:()=>{document.body.classList.add('scrolled');return panel(`<div class="flabel">Name</div><div class="in">Priya Nair</div>
+<div class="sh">Known by</div>${krow('priya.nair@example.test','Address')}${krow('Priya Nair','Name on messages')}
+<button class="ghost gl">Move some to a new contact…</button>${addrow('','Mail address')}${addrow('','Another name they go by')}
+<div class="sh">Active tasks</div><div class="hint2" style="font-size:14px;line-height:20px;color:var(--muted)">Nothing active from Priya Nair.</div>
+<div class="sh">Other</div><button class="ghost gl" style="margin-top:0">This is me…</button><br><button class="ghost gl" style="margin-top:0">Delete contact…</button>`,allfoot)},
+mergeundofail:()=>panel(`<div class="err" role="alert" style="margin:8px 0 0">This merge can no longer be undone.</div>`+dupshead+`<div class="hint2" style="font-size:14px;line-height:20px;color:var(--muted)">No possible duplicates.</div>`,allfoot),
+split:()=>panel(`<div class="subtitle" style="margin-top:8px">Move to a new contact</div><div class="hint2" style="font-size:14px;line-height:20px;color:var(--muted);margin:4px 0 8px">Pick what should go to a new contact. Tasks follow the address or name they came from. Notes Task keeps about Sam Rivers stay with Sam Rivers.</div>
+${[['sam.rivers@example.test','Address',0],['sam.rivers@example.org','Address',1],['Sammy','Alias',0],['Sam Rivers','Name on messages',0]].map(([v,c,on])=>`<div class="row" style="justify-content:flex-start"><div class="cbx"><span class="cb${on?' on':''}">${on?I('check'):''}</span><div>${v}<div class="hint2">${c}</div></div></div></div>`).join('')}
+<div class="btnrow" style="margin-top:12px"><button class="primary">Move to a new contact</button><button class="ghost">Cancel</button></div>`),
+deleteconfirm:()=>panel(`<div class="subtitle" style="margin-top:8px">Delete this contact?</div><div style="margin-top:8px">Delete Sam Rivers? Their tasks stay, with the name from the message, but are no longer linked to a contact. Notes Task keeps about them are deleted too. This can't be undone.</div>
+<div class="btnrow" style="margin-top:16px"><button>Delete contact</button><button class="ghost focus">Keep contact</button></div>`)});
+
+// Task page. rows: ['c', text, when] a comment, ['s', text, when, mail?] a system line, ['m', text] the "History starts" marker.
+const dline=([k,t,w,mail])=>k==='c'?`<div class="row"><div>${t}<div class="hint2">${w}</div></div><span class="rm" title="Delete this comment">${I('trash-2')}</span></div>`
+  :k==='m'?`<div class="mk hint2">${t}</div>`
+  :`<div class="row sys"><div class="hint2">${t}${w?' · '+w:''}</div>${mail?`<span class="rm" title="Open in Outlook">${I('external-link')}</span>`:''}</div>`;
+const detail=({chip=2,rows=[],empty=false,meta='from Sam Rivers · Waiting on someone',focus=true,quiet=false,panel='',scroll=false})=>page(`${back()}<div class="dscroll${scroll?' toupdate':''}"><div class="subtitle">Send Sam the revised Q1 staffing numbers</div>
+<div class="why" style="margin-top:4px">${meta}</div>
+<div class="section" style="margin:20px 0 8px 2px">Status</div>
+<div class="chips" style="margin-top:0">${['No status','In progress','Waiting on someone'].map((c,i)=>`<span class="chip${i===chip?' on':''}">${c}</span>`).join('')}</div>
+<div class="section" data-upd style="margin:12px 0 8px 2px">Update</div>
+<div class="dbox${focus?' f':''}">Add an update, like “Sam says Friday”</div>
+<div class="btnrow2"><button${quiet?'':' class="primary"'} style="opacity:.4">Add</button><button class="ghost">Ask Copilot about this</button></div>${panel}
+<div class="section" style="margin:24px 0 4px 2px">Timeline</div>
+<div class="tl">${empty?'<div class="none">No updates yet. Add one above.</div>':rows.map(dline).join('')}</div></div>
+`);
+Object.assign(S,{
+detail:()=>detail({rows:[['c','Sam says Friday works, but wants the regional split first.','Today 09:40'],['s','Status: Waiting on someone','Today 09:38'],
+  ['c','Sent the draft to Priya for a check','Yesterday 16:12'],['s','Follow-up mail','Tue 10:02',1],['s','Due date moved from Fri 12 Dec to Mon 15 Dec','Mon 08:15'],['s','Created from mail','Mon 08:15',1]]}),
+detailempty:()=>detail({chip:0,empty:true,meta:'from Sam Rivers'}),
+detailbackfill:()=>detail({chip:1,meta:'from Sam Rivers · In progress',rows:[['c','Called Sam: deck is due Friday','Today 09:40'],['s','Status: In progress','Today 09:38'],['m','History starts Tue 9 Dec'],
+  ['s','Follow-up mail','Mon 8 Dec 14:20',1],['s','Follow-up mail','',1],['s','Created from mail','Mon 1 Dec 09:05',1]]})});
+
+L['chevron-down']='<path d="m6 9 6 6 6-6"/>';
+// From Copilot (F11d). The prompt is shown as the page shows it: read-only, scrolling inside its box.
+const cpPrompt='List everything I was asked to do, or said I would do, since Tuesday 8 December 2026 (2026-12-08), that date included. Look only in my Teams chats and channel messages, and in my meetings: transcripts, recaps and meeting chats. Leave out my email, things that are already done, things only other people were asked to do, and automated messages.\n\nAnswer with one line per item, in this exact format:\nTASK | due | from | source | asked | what | link\n\ndue: the deadline as YYYY-MM-DD, or none';
+const CP_NOTE="Task's copy stays out of Windows clipboard history and cloud sync. Copilot's own copy button doesn't, so the answer you copy from Copilot lands in clipboard history (Win+V).";
+const cpFoot=(rest=true)=>`<div class="allfoot two">${rest?'<span class="link">Dismiss the rest</span>':''}</div>`;
+const cpErr=(t,retry=false)=>`<div class="errrow"><span class="status">${t}</span>${retry?'<span class="link">Try again</span>':''}</div>`;
+const cpImport=({notice='',err='',back=false}={})=>`${err}${notice?`<div class="why" style="margin:0 0 8px">${notice}</div>`:''}
+<div class="why" style="margin:0">Copy the prompt, run it in Copilot, copy Copilot's whole answer, then paste it here. Task never contacts Copilot.</div>
+<div class="cpsince"><span>Since</span><div class="in">Tue 8 Dec &#9662;</div></div>
+<div class="ro cpprompt">${cpPrompt}</div>
+<button class="primary focus" style="margin-top:16px;align-self:flex-start">Copy for Copilot</button>
+<button style="margin-top:8px;align-self:flex-start">Paste from Copilot</button>
+<div class="note" style="margin-top:12px">${CP_NOTE}</div>${back?'<span class="link" style="align-self:flex-start;margin:8px 0 0 -8px">Back to the proposals</span>':''}`;
+const cpLink={
+  teams:`<div class="openrow"><span class="link">${I('external-link')}Open in Teams</span><div class="hint2">opens teams.microsoft.com</div></div>`,
+  ask:`<div style="margin-top:12px">Is acme.sharepoint.com your company's SharePoint?</div><div class="askrow"><button>Yes</button><button>No</button></div><div class="hint2 lnk">https://acme.sharepoint.com/sites/Finance/Shared%20Documents/Q1-staffing.xlsx</div>`,
+  plain:`<div class="hint2 lnk" style="margin-top:12px">https://files.example.test/q1-staffing</div>`,
+  none:''};
+const cpCard=({summary='Send Sam the revised Q1 staffing numbers',meta='from Sam Rivers · Teams · asked Tue 9 Dec · due Fri 12 Dec',notes=[],link=cpLink.teams,same='',focus=true}={})=>`<div class="cardwrap cpcard"><div class="card"><div class="subtitle">${summary}</div><div class="why">${meta}</div>${notes.map(n=>`<div class="note">${n}</div>`).join('')}${link}
+<div class="big2"><button class="primary${focus?' focus':''}">Keep</button><button>Dismiss</button></div>${same?`<button class="sameas"><span>${same}</span></button>`:''}
+<div class="cpbot"><button class="ghost">Stop for now</button><span class="link">Paste another answer</span></div></div></div>`;
+const cpPage=({prog='1 of 3',body,rest=true})=>page(`${rhdr('From Copilot',prog)}${body}${cpFoot(rest)}`);
+const cpSum=(line,notes=[])=>`<div class="cpsum">${line}</div>${notes.length?`<div class="cpnotes">${notes.map(n=>`<div class="note">${n}</div>`).join('')}</div>`:''}`;
+const SUM3='Copilot found 4: 2 new, 1 looks like a task you have, 1 already in Task';
+const cpUnread=(open)=>`<div class="cpun"><span class="link">${I(open?'chevron-down':'chevron-right')}2 lines Task couldn't read</span>${open?`<div style="margin-top:4px"><div class="urow"><div class="raw">TASK | none | Sam Rivers | teams | Tue 9 Dec | Send the deck and the notes | https://teams.microsoft.com/l/message/19%3Aabc/123</div><div class="acts"><span class="link">Add as task</span><span class="link">Ignore</span></div></div><div class="urow"><div class="raw">TASK | 2026-12-12 | Priya Nair | meeting | Wed 10 Dec</div><div class="acts"><span class="link">Add as task</span><span class="link">Ignore</span></div></div></div>`:''}</div>`;
+Object.assign(S,{
+copilot:()=>cpPage({prog:'',rest:false,body:cpImport()}),
+copilotcopied:()=>cpPage({prog:'',rest:false,body:cpImport({notice:'Copied. Paste it into Copilot, then copy its whole answer.'})}),
+copilotempty:()=>cpPage({prog:'',rest:false,body:cpImport({err:cpErr('There is no text on the clipboard. Copy Copilot\u2019s whole answer first.')})}),
+copilotsummary:()=>cpPage({body:cpSum(SUM3)+cpCard({})}),
+copilotsame:()=>cpPage({prog:'2 of 3',body:cpSum(SUM3)+cpCard({summary:'Reply to Priya about the budget',meta:'from Priya Nair · Meeting · asked Wed 10 Dec',link:cpLink.none,same:'Same as \u201CSend Priya the budget figures\u201D'})}),
+copilotlike:()=>cpPage({prog:'The last one',body:cpSum('Copilot found 4: 1 new, 1 like one you dismissed')+cpCard({summary:'Book the budget review room',meta:'from Sam Rivers · Teams · asked Mon 8 Dec',link:cpLink.teams,
+  notes:['Like one you dismissed Tue 9 Dec: \u201CBook the review room\u201D','Copilot also said: Confirm the room has a projector; Invite Priya']})}),
+copilotask:()=>cpPage({body:cpSum(SUM3)+cpCard({summary:'Update the Q1 staffing sheet',meta:'from Sam Rivers · Teams · asked Tue 9 Dec',link:cpLink.ask,focus:false})}),
+copilotplain:()=>cpPage({body:cpSum(SUM3)+cpCard({summary:'Review the vendor pack',meta:'from Sam Rivers · Teams · asked Tue 9 Dec',link:cpLink.plain})}),
+copilotunreadable:()=>cpPage({prog:'',body:cpSum('Copilot found 5: 3 new, 2 already in Task')+cpUnread(false),rest:false}),
+copilotunreadableopen:()=>cpPage({prog:'',body:cpSum('Copilot found 5: 3 new, 2 already in Task')+cpUnread(true),rest:false}),
+copilotnotes:()=>cpPage({body:cpSum(SUM3,['Copilot said 5, Task read 4.',"Copilot's answer may be cut off. Try a shorter range."])+cpCard({})}),
+copiloterror:()=>cpPage({body:cpSum(SUM3)+cpErr("Couldn't save that. Try again.")+cpCard({})}),
+copilotloaderror:()=>cpPage({prog:'',rest:false,body:cpErr("Can't read the Copilot items.",true)+cpImport()}),
+copilotdone:()=>cpPage({prog:'',rest:false,body:cpSum('Copilot found 4: 2 new, 1 looks like a task you have, 1 already in Task')+`<div class="subtitle" style="margin-top:4px">All decided.</div><div class="why" style="margin-top:8px">Dismissed.</div><button style="margin-top:16px;align-self:flex-start">Paste another answer</button>`}),
+copilotmenu:()=>page(`${hdr('Now',undefined,undefined,true)}${nowCard()}${then}${foot(false)}
+<div class="pop" style="right:18px;top:78px;min-width:240px"><div class="mi hl">Add a task<span class="k">Ctrl+Alt+Space</span></div><div class="mi">Plan my day</div><div class="mi">From Copilot (3 to look at)</div><div class="mi">This week</div><div class="mi">End of day</div><div class="mi">All tasks</div><div class="sep"></div><div class="mh">Pause reading mail</div><div class="mi">1 hour</div><div class="mi">Until tomorrow</div><div class="mi">Until I resume</div><div class="sep"></div><div class="mi">Settings</div></div>`),
+});
+
+// Ask Copilot about this (F12b). The prompt is shown as the panel shows it: read-only, scrolling inside its box.
+const ASK_PROMPT=`Find everything about this task in my email, Teams chats and meetings since Monday 7 December 2026 (2026-12-07): "Send Sam the revised Q1 staffing numbers", asked by "Sam Rivers".
+Answer with exactly these four lines and nothing else:
+STATUS | done, waiting or open
+WAITING ON | the full name of the person the next step waits on, me, or none
+LATEST | the date as YYYY-MM-DD, then one sentence on the latest thing that happened
+NEXT | one sentence on what I should do next, or none
+Then add up to three lines that start with SOURCE | and give one plain web link each.`;
+const askPanel=(body='',notice='')=>`<div class="askp"><div class="section" style="margin:0 0 2px 2px">Ask Copilot</div><div class="hint2" style="margin:0 0 8px 2px">Copilot sees your email, Teams and meetings; Task doesn't. Copy this, paste it into Copilot, then paste its answer back here.</div>
+<div class="ro cpprompt">${ASK_PROMPT}</div><div class="btnrow" style="margin-top:8px"><button>Copy for Copilot</button><button>Paste from Copilot</button></div>${notice?`<div class="hint2" style="margin:6px 0 0 2px">${notice}</div>`:''}${body}</div>`;
+const ASK_COMMENT=`From Copilot: 2026-12-10 - Sam said Friday works, but wants the regional split first. Next: Send Sam the regional split. Waiting on: Sam Rivers.
+https://teams.microsoft.com/l/message/19:abc/1765000000000`;
+const askProp=(note='')=>`<div class="askprop"><div class="label" style="margin:0 0 4px 2px">From Copilot</div><div class="dbox has">${ASK_COMMENT}</div>${note}<div class="btnrow" style="margin-top:8px"><button class="primary">Add as update</button><button class="ghost">Discard</button></div></div>`;
+const askOffer=(says,btn)=>`<div class="askoffer"><div class="why">${says}</div><button>${btn}</button></div>`;
+Object.assign(S,{
+askclosed:()=>detail({rows:[['c','Sam says Friday works, but wants the regional split first.','Today 09:40'],['s','Status: Waiting on someone','Today 09:38'],['s','Created from mail','Mon 08:15',1]]}),
+ask:()=>detail({scroll:true,rows:[['c','Sam says Friday works, but wants the regional split first.','Today 09:40'],['s','Created from mail','Mon 08:15',1]],panel:askPanel()}),
+askdone:()=>detail({scroll:true,focus:false,quiet:true,chip:0,meta:'from Sam Rivers',panel:askPanel(askProp()+askOffer('Copilot says this task is done.','Done'),'')}),
+askwaiting:()=>detail({scroll:true,focus:false,quiet:true,chip:0,meta:'from Sam Rivers',panel:askPanel(askProp('<div class="hint2 note">1 link was left out: Task keeps only Outlook, Teams and your SharePoint links.</div>')+askOffer('Copilot says this task is waiting on someone.','Set Waiting on someone'),'')}),
+askunread:()=>detail({scroll:true,focus:false,rows:[['c','Sam says Friday works, but wants the regional split first.','Today 09:40'],['s','Created from mail','Mon 08:15',1]],chip:0,meta:'from Sam Rivers',panel:askPanel(`<div class="askprop"><div class="why" style="margin:0">Task couldn't read that answer.</div><div class="hint2" style="margin:2px 0 0 2px">Copy Copilot's whole reply, then press Paste from Copilot again.</div></div>`)}),
+askadded:()=>detail({scroll:true,focus:false,chip:0,meta:'from Sam Rivers',panel:askPanel(askOffer('Copilot says this task is waiting on someone.','Set Waiting on someone'),'Added as an update.'),
+  rows:[['c','From Copilot: 2026-12-10 - Sam said Friday works, but wants the regional split first. Next: Send Sam the regional split. Waiting on: Sam Rivers. https://teams.microsoft.com/l/message/19:abc/1765000000000','Today 10:12'],['s','Created from mail','Mon 08:15',1]]}),
+});
+if(/^ask(done|waiting|unread|added)?$/.test(screen)&&screen!=='askclosed')document.body.style.height='820px'; // the open panel is taller than the usual 600 px window
+document.body.innerHTML=S[screen]();
+// The task page scrolled down to Update (the Ask Copilot panel is below the status chips): the render hides the scrollbar.
+{const d=document.querySelector('.dscroll.toupdate'),u=document.querySelector('[data-upd]');if(d&&u)d.scrollTop=u.offsetTop-d.offsetTop-8;}
+// A scrolled window: the content scrolls to its end (the render hides the scrollbar).
+if(document.body.classList.contains('scrolled')){const c=document.querySelector('.cscroll')||document.querySelector('.content');c.style.overflow='hidden';c.scrollTop=c.scrollHeight;}
+// Settings scrolled to the Export button (the 'export' screen of the Settings window, not the choice window).
+if(document.body.classList.contains('scrollto-export')){const c=document.querySelector('.content'),b=document.querySelector('[data-export]');c.style.overflow='hidden';c.scrollTop=b.getBoundingClientRect().top-c.getBoundingClientRect().top+c.scrollTop-120;}
+// Settings scrolled to the Read older mail row.
+if(document.body.classList.contains('scrollto-older')){const c=document.querySelector('.content'),b=document.querySelector('[data-older]');c.style.overflow='hidden';c.scrollTop=b.getBoundingClientRect().top-c.getBoundingClientRect().top+c.scrollTop-120;}
+// Settings scrolled to the Copilot links row.
+if(document.body.classList.contains('scrollto-hosts')){const c=document.querySelector('.content'),b=document.querySelector('[data-hosts]');c.style.overflow='hidden';c.scrollTop=b.getBoundingClientRect().top-c.getBoundingClientRect().top+c.scrollTop-120;}
+// Settings scrolled to the Sent mail section.
+if(document.body.classList.contains('scrollto-sent')){const c=document.querySelector('.content'),b=document.querySelector('[data-sent]');c.style.overflow='hidden';c.scrollTop=b.getBoundingClientRect().top-c.getBoundingClientRect().top+c.scrollTop-120;}
+</script></body></html>

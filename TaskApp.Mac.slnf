@@ -1,0 +1,22 @@
+{
+  "solution": {
+    "path": "TaskApp.sln",
+    "projects": [
+      "src/TaskApp.Core/TaskApp.Core.csproj",
+      "src/TaskApp.Extraction/TaskApp.Extraction.csproj",
+      "src/TaskApp.Outlook/TaskApp.Outlook.csproj",
+      "src/TaskApp.Speech/TaskApp.Speech.csproj",
+      "src/TaskApp.Pipeline/TaskApp.Pipeline.csproj",
+      "src/TaskApp.Ui/TaskApp.Ui.csproj",
+      "tests/TaskApp.Core.Tests/TaskApp.Core.Tests.csproj",
+      "tests/TaskApp.Extraction.Tests/TaskApp.Extraction.Tests.csproj",
+      "tests/TaskApp.Outlook.Tests/TaskApp.Outlook.Tests.csproj",
+      "tests/TaskApp.Speech.Tests/TaskApp.Speech.Tests.csproj",
+      "tests/TaskApp.ExtractionBench.Tests/TaskApp.ExtractionBench.Tests.csproj",
+      "tests/TaskApp.Pipeline.Tests/TaskApp.Pipeline.Tests.csproj",
+      "tests/TaskApp.Ui.Tests/TaskApp.Ui.Tests.csproj",
+      "tests/TaskApp.App.Xaml.Tests/TaskApp.App.Xaml.Tests.csproj",
+      "tools/ExtractionBench/ExtractionBench.csproj"
+    ]
+  }
+}

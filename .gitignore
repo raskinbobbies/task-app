@@ -1,0 +1,14 @@
+bin/
+obj/
+.vs/
+*.user
+*.suo
+artifacts/
+.idea/
+TestResults/
+*.db
+*.db-shm
+*.db-wal
+*.gguf
+models/
+.DS_Store

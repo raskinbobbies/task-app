@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- In-process whisper.cpp (CPU runtime; win-x64, osx-arm64 and linux native libraries). See docs/MODEL.md "Speech model". -->
+    <PackageReference Include="Whisper.net" Version="1.9.1" />
+    <PackageReference Include="Whisper.net.Runtime" Version="1.9.1" />
+    <!-- NAudio.Core is cross-platform (format conversion, resampling). NAudio.Wasapi is used on Windows only. -->
+    <PackageReference Include="NAudio.Core" Version="2.3.0" />
+    <PackageReference Include="NAudio.Wasapi" Version="2.3.0" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- For ModelInstaller and ModelSpec (SHA-256, resume, system proxy, import from file). -->
+    <ProjectReference Include="..\TaskApp.Extraction\TaskApp.Extraction.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="TaskApp.Speech.Tests" />
+  </ItemGroup>
+</Project>

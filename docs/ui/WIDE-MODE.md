@@ -1,0 +1,129 @@
+# Wide mode (approved spec)
+
+Approved by the owner on 2026-12-14 with every recommended answer (see "Owner decisions"). The build PRs, W1 to W7, follow this
+file, and each one updates its own part of `DESIGN.md`. The mock is `wide.html` (open it with `#alltasks-light` and resize the
+browser); `render-wide.sh` makes the PNGs.
+
+All tasks gains the most from width. Triage gains buttons that stop moving, and Week and Plan gain less scrolling. Now, End of
+day, the focus timer and From Copilot gain nothing from it and stay one centred column.
+
+## Pictures (each `-light` and `-dark`)
+
+| File | Shows |
+|---|---|
+| `wide-now`, `wide-triage`, `wide-alltasks`, `wide-week`, `wide-plan` | 1280 × 800 |
+| `wide-waiting` | All tasks with a "Waiting on" row selected |
+| `wide-copilot` | From Copilot: a centred column |
+| `wide-weeksections` | Week in three sections: **not chosen**, kept for reference |
+| `wide-alltasks1920`, `wide-alltasks920` | 1920 × 1080, and just over the breakpoint |
+| `wide-alltaskslaptop` | 1280 × 672: the laptop, maximised at 150 %, less the taskbar |
+
+## The breakpoint
+
+- **Wide starts at a 900 px window** (app units, not screen pixels). It follows width only, so dragging, maximising and snapping
+  all work the same. Half of a 1920 screen at 100 % is wide (960); half of the laptop at 150 % is not (640).
+- It grows with Windows text size: 900 × the text scale. At 150 % text the laptop stays in one column, since two would not fit.
+- **Below it, the screens are today's.** Between 440 and 900 the 392 px column stays centred and doesn't stretch. Two things do
+  change at 440: the title bar gets a maximise button, and the window can be dragged wider.
+- The first start opens at 440 × 600. The switch between layouts is instant, with no animation.
+
+## Layout per screen
+
+| Screen | Above the breakpoint |
+|---|---|
+| **Now** (also the focus timer and empty states) | One card in a 560 px column, "Then" and the footer right under it. Nothing is added beside it. |
+| **Triage** | Card on the left (440 px or more), mail on the right with no card of its own, 1000 px together. Same mail as today: sender, time, subject, about 6 lines and 400 characters, read live, never stored. The buttons no longer move with the mail's length. With no mail, the card stays put and the right side holds one quiet line. With Outlook closed it shows the subject, a quiet line and Open in Outlook (as built in #251). <br>**Changed: 2026-12-15** (the owner's review on the laptop, maximised at 150 %: the pair sat in the top of the window, two headings competed, the buttons wrapped and the preview showed raw `<mailto:…>`): the mail stands on a quiet sheet (the card's edge, no shadow) level with the card and down to the window's bottom, with up to 15 lines and 1,200 characters that scroll in it and Open in Outlook under them; its subject is one step below the task title (Title, Medium). The card is 500 px, wider when the four buttons need it at a large Text size (at most 62 % of the 1000), and each button is as wide as its words in one line ("Snooze till tomorrow", "Already done"); two and two in 500 when even that is too narrow (200 %). The preview drops Outlook's link targets (`Name <mailto:…>` gives Name) in both layouts. Narrow is unchanged (6 lines, 400 characters). The 8 % top stays: with the sheet reaching the bottom the pair no longer looks top-heavy. |
+| **All tasks** | List on the left (32 % of the width, 340 to 440 px). The task page on a raised sheet on the right, its text at most 680 px wide and centred. |
+| **Waiting on** | Still a section of that list, with both kinds. An ask you sent shows Chase (the one Primary), Still waiting, Done and Drop on the right; your own waiting task shows the ordinary task page. |
+| **Week** | Done tasks in a column per day, then Slipped beside Who you owe most. A day off with nothing done gets no column (Settings, Workdays). At most 5 tasks per day, then "and N more". 1240 px at most. |
+| **Plan my day** | The day and "Won't fit today" on the left, the Copilot prompt on the right, 1032 px at most. The prompt scrolls in its box, so Copy stays in view. Meeting prep still opens under its row. |
+| **From Copilot** | 560 px column. One decision at a time, so width adds nothing. |
+| **End of day**, a task opened from Now | 560 px column; 680 px for the task page. |
+| Settings, Contacts, Memory, Export | Small windows, as today. |
+
+**Back** is at the window's top left on every screen but Now, also when the page under it is centred. Now, triage and From
+Copilot start at a fixed share of the height (8 %), so a status line pushes the card down no more than today.
+
+**Week is by day** (`wide-week`): it shows how the week went, and needs each done task's day, which Core already has. The
+three-section option (`wide-weeksections`) was **not chosen**; don't build it.
+
+## Selecting a task in All tasks
+
+- A row holds only its text. Click it, or move with Up and Down, and the right side follows (after 150 ms, so a held key
+  loads only the last one). "Details" is not needed.
+- The row's buttons move to the task: Done (already there), Open in Outlook, Show my reply, Not yet, and the waiting actions.
+- It opens with the top task selected, so the right side is never blank. With no rows it stays empty, and the list says why.
+- After Done or Drop the next row is selected, and "Done · Undo" shows above the list as today.
+- An unfinished update is kept per task until it is added, emptied or Task quits. Today, opening another task clears it.
+
+## Crossing the breakpoint with a task open
+
+| Before | After |
+|---|---|
+| Task page opened from All tasks, window gets wider | All tasks with that task selected, focus where it was |
+| Task page opened from Now, window gets wider | The same page, centred. Back still goes to Now |
+| Both sides showing, window gets narrower, focus or an unfinished update on the right | The task page. Back goes to the list |
+| Same, but focus in the list | The list, scrolled to the selected row |
+| Triage, Week, Plan | The same card, week or plan in the other layout; focus stays on the same button |
+
+Search, filter, scroll position, an open Copilot panel and unfinished text all survive, because both layouts use the same view models.
+
+## Keyboard
+
+- **Tab order in All tasks:** Back, search, Everyone, the list (one stop), Include done and dropped, then the task from top to
+  bottom. Opening the screen focuses the selected row.
+- **F6 and Shift+F6** jump between list and task. **Enter** on a row goes to the update box. Ctrl+F, `/` and E work as today.
+- **Esc on the right:** empties an unfinished update, then closes the Copilot panel, then moves to the list. **Esc in the list:**
+  clears the search if focus is there, then goes back. One press never does two of these.
+- **Back** leaves All tasks for Now, whichever side has focus. It never steps through the tasks you looked at.
+- **Triage:** the keys don't change. Tab goes through the card's buttons, Undo, then the mail and Open in Outlook.
+- **Plan and Week:** left side or top first, then the rest. Week keeps Left and Right for Earlier and Later.
+- A screen reader hears the two sides as "Tasks" and "Task", and the selected row's position in the list.
+
+## Size and monitors
+
+- `settings.json` keeps the normal size and place, and whether the window was maximised. They are saved when the owner finishes
+  a drag, maximises or restores, and never when Task itself had to shrink the window.
+- **The saved size no longer fits:** it shrinks to the work area and may drop to one column. The saved size is kept and comes back
+  on a bigger screen. Today's `HeightFitter` does this for height; width gets the same.
+- **Monitor unplugged:** the window moves to the nearest one (`ScreenPlacement.Refit`), also if it was hidden in the tray. A
+  maximised window is maximised there.
+- **Mixed scale:** size is kept in app units, so 1280 wide is 1280 at 100 % and at 150 %. Moving between monitors can cross the
+  breakpoint; the layout switches when the drag ends.
+- **The laptop at 150 %:** 1280 × 720, or 1280 × 672 above the taskbar. All tasks, Week, Plan and triage were checked at that
+  size. The All tasks list and timeline scroll; the rest fit with this data.
+- Maximised must not cover the taskbar (a known fault of custom WPF title bars). The maximise button should also offer the
+  Windows 11 snap menu. Both need a check on the PC.
+
+## What changes in `DESIGN.md` (each build PR does its own part)
+
+- **Intro:** "a small, calm panel" becomes "a calm panel, small by default".
+- **Window frame:** the main window resizes on all edges and has maximise and restore. Every other panel keeps today's rule.
+- **Space:** a new "Wide" part with the breakpoint and the widths above (560, 680, 340 to 440, 1000, 1032, 1240).
+- **Colour:** the selected list row uses AccentSoft with Accent text, like a chosen combo-box item; Highlight in high contrast.
+- **Icons:** `Icon.Maximise`, `Icon.Restore`. **Controls:** one paragraph each for triage, All tasks, Week and Plan.
+
+## PR split
+
+| # | PR | Files | Lines | Model |
+|---|---|---|---|---|
+| W1 | Resize, maximise and remember the main window; content stays a centred column | `Styles/Controls.xaml`, `Icons.xaml`, `WindowFrame.cs`, `ScreenPlacement.cs`, `src/TaskApp.Ui/WorkAreaFit.cs`, `AppSettings.cs`, `MainWindow.xaml(.cs)`; tests | ~450 | opus |
+| W2 | Breakpoint rule and the 560 px column | new `TaskApp.Ui/WideLayout.cs`, `MainWindow.xaml.cs`, `NowView`, `EndOfDayView`, `CopilotView`; tests | ~300 | sonnet |
+| W3 | All tasks: list and task side by side, kept drafts, F6 | `AllTasksView`, `AllTasksViewModel.cs`, `TaskDetailView`, `TaskDetailViewModel.cs`, `MainWindow.xaml.cs`; tests | ~550 | opus |
+| W4 | Waiting rows and reply actions on the right | `TaskDetailView`, `TaskDetailViewModel.cs`, `WaitingActions.cs`; tests | ~250 | opus |
+| W5 | Triage: mail beside the card | `TriageView` | ~200 | sonnet |
+| W6 | Week by day | `WeekView`, `WeekViewModel.cs`; tests | ~350 | sonnet |
+| W7 | Plan in two columns | `PlanView` | ~150 | sonnet |
+
+Until its own PR lands, a screen shows as a centred column, so `main` can ship at any point.
+
+**Merged** (all of wide mode is on `main` as of 2026-12-15): W1 #236 and #240, W2 #246, W3 #248 and #249, W4 #250,
+W5 #251, W6 #254, W7 #253. The audit PRs it was ordered with: 1 #232, 2 #229, 3 #235, 4 #244, 6 #247, 7 #228, 8 #230,
+10 #231. Still to come: audit **5** (text size, checked in both layouts), then **9a**, then **9b**.
+
+## Owner decisions (2026-12-14)
+
+1. **Task reopens at the size it was left, maximised too, also after a restart.** Only the first start is small (440 × 600).
+2. **Week shows the days in columns**, not three sections.
+3. **In wide All tasks, Done moves from the row to the task on the right.** Below the breakpoint the row keeps its Done.
+4. **All tasks opens with the top task selected**, so the right side isn't blank.

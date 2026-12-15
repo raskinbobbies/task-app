@@ -1,0 +1,57 @@
+<Window x:Class="TaskApp.App.Export.ExportWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:ui="clr-namespace:TaskApp.App.Controls"
+        AutomationProperties.AutomationId="ExportWindow"
+        Title="Export tasks" Width="440" SizeToContent="Height" ResizeMode="NoResize"
+        Style="{StaticResource Window.Panel}" WindowStartupLocation="CenterScreen" ShowInTaskbar="False">
+    <Window.Resources>
+        <!-- An error line that takes no space when there is no error. -->
+        <Style x:Key="Export.Error" TargetType="TextBlock" BasedOn="{StaticResource Text.Error}">
+            <Setter Property="Margin" Value="0,12,0,0"/>
+            <Setter Property="AutomationProperties.LiveSetting" Value="Assertive"/>
+            <Style.Triggers>
+                <Trigger Property="Text" Value="">
+                    <Setter Property="Visibility" Value="Collapsed"/>
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+    </Window.Resources>
+
+    <StackPanel Margin="{StaticResource Pad.Window}">
+        <TextBlock Style="{StaticResource Text.Subtitle}" Text="Export tasks"/>
+        <TextBlock Style="{StaticResource Text.Muted}" Margin="0,4,0,0"
+                   Text="Writes one file where you choose. Nothing is sent anywhere."/>
+
+        <TextBlock Style="{StaticResource Text.Label}" Margin="0,20,0,6" Text="Which tasks"/>
+        <WrapPanel>
+            <RadioButton x:Name="OpenScope" GroupName="ExportScope" Content="Open tasks"
+                         AutomationProperties.Name="Open tasks" Margin="0,0,8,8" Checked="OnScopeChecked"/>
+            <RadioButton x:Name="EverythingScope" GroupName="ExportScope" Content="Everything, including done and dropped"
+                         AutomationProperties.Name="Everything, including done and dropped" Margin="0,0,8,8" Checked="OnScopeChecked"/>
+        </WrapPanel>
+
+        <TextBlock Style="{StaticResource Text.Label}" Margin="0,12,0,6" Text="Format"/>
+        <WrapPanel>
+            <RadioButton x:Name="CsvFormat" GroupName="ExportFormat" Content="CSV, for a spreadsheet"
+                         AutomationProperties.Name="CSV, for a spreadsheet" Margin="0,0,8,8" Checked="OnFormatChecked"/>
+            <RadioButton x:Name="MarkdownFormat" GroupName="ExportFormat" Content="Markdown, for notes"
+                         AutomationProperties.Name="Markdown, for notes" Margin="0,0,8,8" Checked="OnFormatChecked"/>
+        </WrapPanel>
+        <CheckBox x:Name="UpdatesBox" Content="Include updates (status changes and comments)" Margin="0,4,0,0"
+                  IsChecked="{Binding IncludeUpdates, Mode=TwoWay}" IsEnabled="{Binding UpdatesApply}"
+                  AutomationProperties.Name="Include updates" AutomationProperties.AutomationId="ExportIncludeUpdates"/>
+
+        <TextBlock Style="{StaticResource Export.Error}" Text="{Binding Error, TargetNullValue=''}"
+                   ui:LiveRegion.Said="{Binding Error}"/>
+
+        <Grid Margin="0,20,0,0">
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                <Button Style="{StaticResource Button.Secondary}" Content="Cancel" IsCancel="True"
+                        Click="OnCancel" AutomationProperties.Name="Cancel" Margin="0,0,8,0"/>
+                <Button x:Name="ExportButton" Style="{StaticResource Button.Primary}" Content="Export…" IsDefault="True"
+                        Click="OnExport" AutomationProperties.Name="Export tasks"/>
+            </StackPanel>
+        </Grid>
+    </StackPanel>
+</Window>

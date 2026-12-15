@@ -1,0 +1,586 @@
+<Window x:Class="TaskApp.App.Settings.SettingsWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:ui="clr-namespace:TaskApp.App.Controls"
+        xmlns:vm="clr-namespace:TaskApp.Ui.Settings;assembly=TaskApp.Ui"
+        AutomationProperties.AutomationId="SettingsWindow"
+        Title="Settings" Width="480" MinWidth="480" MaxWidth="480" Height="680" MinHeight="480"
+        Style="{StaticResource Window.Panel}" WindowStartupLocation="CenterScreen" ShowInTaskbar="False"
+        PreviewMouseWheel="OnWheel">
+    <!-- Every change applies at once and is saved to settings.json after a short pause; nothing needs a restart.
+         The window resizes from the bottom edge (the page scrolls); ScreenPlacement.FitToWorkArea keeps it on screen. -->
+    <Window.Resources>
+        <!-- An error line that takes no space when there is no error. -->
+        <Style x:Key="Settings.Error" TargetType="TextBlock" BasedOn="{StaticResource Text.Error}">
+            <Setter Property="Margin" Value="0,6,0,0"/>
+            <Setter Property="AutomationProperties.LiveSetting" Value="Assertive"/>
+            <Style.Triggers>
+                <Trigger Property="Text" Value="">
+                    <Setter Property="Visibility" Value="Collapsed"/>
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+        <BooleanToVisibilityConverter x:Key="Settings.BoolVisible"/>
+        <!-- The page type and rhythm (4-pt steps). A tab page sets its own text defaults (Settings.Page), so plain text
+             doesn't take the selected tab's accent, size and weight. Steps: a heading has 28 above it and 6 below; a
+             field label 16 above and 6 below; help under a control 4 (6 under a box or button). Sizes: heading 14
+             SemiBold ink, field label 13 Medium ink, controls and plain text 13 ink, help 13 Regular muted. -->
+        <Style x:Key="Settings.Page" TargetType="StackPanel">
+            <Setter Property="TextElement.Foreground" Value="{DynamicResource Brush.Ink}"/>
+            <Setter Property="TextElement.FontSize" Value="{DynamicResource Font.Small}"/>
+            <Setter Property="TextElement.FontWeight" Value="Normal"/>
+        </Style>
+        <!-- A switch here is the setting itself: its label is ink, so it doesn't read like the help under it. -->
+        <Style x:Key="Settings.Switch" TargetType="ToggleButton" BasedOn="{StaticResource Switch}">
+            <Setter Property="Foreground" Value="{DynamicResource Brush.Ink}"/>
+        </Style>
+        <Style x:Key="Settings.Help" TargetType="TextBlock" BasedOn="{StaticResource Text.Muted}">
+            <Setter Property="FontSize" Value="{DynamicResource Font.Small}"/>
+            <Setter Property="LineHeight" Value="{DynamicResource Line.Small}"/>
+            <Setter Property="Margin" Value="0,4,0,0"/>
+        </Style>
+        <Style x:Key="Settings.Label" TargetType="TextBlock" BasedOn="{StaticResource Text.Label}">
+            <Setter Property="Foreground" Value="{DynamicResource Brush.Ink}"/>
+            <Setter Property="TextWrapping" Value="Wrap"/>
+            <Setter Property="Margin" Value="0,16,0,6"/>
+        </Style>
+        <!-- A muted line that takes no space when it is empty. -->
+        <Style x:Key="Settings.Note" TargetType="TextBlock" BasedOn="{StaticResource Settings.Help}">
+            <Style.Triggers>
+                <Trigger Property="Text" Value="">
+                    <Setter Property="Visibility" Value="Collapsed"/>
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+        <!-- A section: one step above the field labels (size, weight, ink), flush with them on the left. -->
+        <Style x:Key="Settings.Heading" TargetType="TextBlock" BasedOn="{StaticResource Text.Label}">
+            <Setter Property="FontSize" Value="{DynamicResource Font.Body}"/>
+            <Setter Property="LineHeight" Value="{DynamicResource Line.Body}"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Foreground" Value="{DynamicResource Brush.Ink}"/>
+            <Setter Property="TextWrapping" Value="Wrap"/>
+            <Setter Property="Margin" Value="0,28,0,6"/>
+            <!-- A heading for screen readers: Narrator's heading keys (H) jump between them. -->
+            <Setter Property="AutomationProperties.HeadingLevel" Value="Level2"/>
+        </Style>
+        <!-- The shortcut field: while recording it draws the focus border (a mouse click shows no focus ring). -->
+        <Style x:Key="Settings.Hotkey" TargetType="Button" BasedOn="{StaticResource Button.Secondary}">
+            <Setter Property="HorizontalContentAlignment" Value="Left"/>
+            <!-- The same height as the text boxes (the end-of-day time). -->
+            <Setter Property="MinHeight" Value="36"/>
+            <Setter Property="Padding" Value="10,0"/>
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding IsRecording}" Value="True">
+                    <Setter Property="BorderBrush" Value="{DynamicResource Brush.Focus}"/>
+                    <Setter Property="BorderThickness" Value="2"/>
+                    <Setter Property="Foreground" Value="{DynamicResource Brush.Muted}"/>
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+        <!-- Only while the last save failed. -->
+        <Style x:Key="Settings.SaveErrorAction" TargetType="Button" BasedOn="{StaticResource Button.Ghost}">
+            <Setter Property="HorizontalAlignment" Value="Left"/>
+            <Setter Property="Margin" Value="0,4,0,0"/>
+            <Setter Property="Visibility" Value="Collapsed"/>
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding HasSaveError}" Value="True">
+                    <Setter Property="Visibility" Value="Visible"/>
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+        <!-- The footer: a hairline over it, so the page visibly scrolls under it. Hidden while the file didn't load or
+             the last save failed (the message above the tabs says the opposite). -->
+        <Style x:Key="Settings.AutoSaveNote" TargetType="Border">
+            <Setter Property="Background" Value="{DynamicResource Brush.Bg}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource Brush.Line}"/>
+            <Setter Property="BorderThickness" Value="0,1,0,0"/>
+            <Setter Property="Padding" Value="24,10,24,12"/>
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding ShowAutoSaveNote}" Value="False">
+                    <Setter Property="Visibility" Value="Collapsed"/>
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+        <Style x:Key="Settings.Warning" TargetType="TextBlock" BasedOn="{StaticResource Settings.Error}">
+            <Setter Property="Foreground" Value="{DynamicResource Brush.Muted}"/>
+        </Style>
+        <!-- A day of the week in "Workdays": a toggle that looks like a choice chip (a RadioButton can't be switched back off). -->
+        <Style x:Key="Settings.DayChip" TargetType="ToggleButton">
+            <Setter Property="Foreground" Value="{DynamicResource Brush.Muted}"/>
+            <Setter Property="FontSize" Value="{DynamicResource Font.Small}"/>
+            <Setter Property="FontWeight" Value="Medium"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Margin" Value="0,0,6,0"/>
+            <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRing.Small}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ToggleButton">
+                        <Border x:Name="Chip" CornerRadius="{StaticResource Radius.Small}" BorderThickness="1" Padding="0,6"
+                                BorderBrush="{DynamicResource Brush.Stroke}" Background="Transparent" SnapsToDevicePixels="True">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Chip" Property="BorderBrush" Value="{DynamicResource Brush.Faint}"/>
+                            </Trigger>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="Chip" Property="Background" Value="{DynamicResource Brush.AccentSoft}"/>
+                                <Setter TargetName="Chip" Property="BorderBrush" Value="{DynamicResource Brush.Accent}"/>
+                                <Setter Property="Foreground" Value="{DynamicResource Brush.Accent}"/>
+                            </Trigger>
+                            <MultiDataTrigger>
+                                <MultiDataTrigger.Conditions>
+                                    <Condition Binding="{Binding Path=(SystemParameters.HighContrast)}" Value="True"/>
+                                    <Condition Binding="{Binding IsChecked, RelativeSource={RelativeSource Self}}" Value="True"/>
+                                </MultiDataTrigger.Conditions>
+                                <Setter TargetName="Chip" Property="Background" Value="{DynamicResource Brush.Accent}"/>
+                                <Setter Property="Foreground" Value="{DynamicResource Brush.AccentInk}"/>
+                            </MultiDataTrigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="Chip" Property="Opacity" Value="0.4"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="Settings.Row" TargetType="Grid">
+            <Setter Property="Margin" Value="0,4,0,0"/>
+        </Style>
+        <!-- Text boxes commit on Enter or on leaving; while one has focus a hand edit of settings.json doesn't
+             overwrite it (SettingsViewModel.SetEditing). -->
+        <Style TargetType="TextBox" BasedOn="{StaticResource {x:Type TextBox}}">
+            <Setter Property="MinHeight" Value="36"/>
+            <Setter Property="VerticalContentAlignment" Value="Center"/>
+            <EventSetter Event="KeyDown" Handler="OnTextKey"/>
+            <EventSetter Event="GotKeyboardFocus" Handler="OnTextFocus"/>
+            <EventSetter Event="LostKeyboardFocus" Handler="OnTextBlur"/>
+        </Style>
+        <!-- Paths: muted 13 px with a line border, no fill (the mock's .ro). -->
+        <Style x:Key="Settings.ReadOnly" TargetType="TextBox" BasedOn="{StaticResource {x:Type TextBox}}">
+            <Setter Property="IsReadOnly" Value="True"/>
+            <Setter Property="TextWrapping" Value="Wrap"/>
+            <Setter Property="Margin" Value="0,8,0,0"/>
+            <Setter Property="MinHeight" Value="0"/>
+            <Setter Property="Padding" Value="10,7"/>
+            <Setter Property="FontSize" Value="{DynamicResource Font.Small}"/>
+            <Setter Property="Foreground" Value="{DynamicResource Brush.Muted}"/>
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource Brush.Line}"/>
+        </Style>
+
+        <!-- The tab strip: a segmented control (a Stroke-edged card, the selected segment filled like a chosen chip).
+             A TabControl underneath, so Ctrl+Tab, Ctrl+Shift+Tab and the arrow keys move between tabs and UI
+             Automation reports each tab and which one is selected. Tag="True" marks a tab with a problem in it. -->
+        <Style x:Key="Settings.TabFocus">
+            <Setter Property="Control.Template">
+                <Setter.Value>
+                    <ControlTemplate>
+                        <Border Margin="-1" BorderThickness="2" CornerRadius="7" BorderBrush="{DynamicResource Brush.Focus}"
+                                SnapsToDevicePixels="True"/>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style TargetType="TabItem">
+            <Setter Property="Foreground" Value="{DynamicResource Brush.Muted}"/>
+            <!-- The strip is one Tab stop (the selected tab); Left/Right, Home and End move along it. -->
+            <Setter Property="IsTabStop" Value="False"/>
+            <Setter Property="FontSize" Value="{DynamicResource Font.Small}"/>
+            <Setter Property="FontWeight" Value="Medium"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="FocusVisualStyle" Value="{StaticResource Settings.TabFocus}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="TabItem">
+                        <Grid SnapsToDevicePixels="True" Background="Transparent">
+                            <Border x:Name="Segment" CornerRadius="{StaticResource Radius.Small}" Background="Transparent"/>
+                            <Border x:Name="Wash" Background="{TemplateBinding Foreground}" CornerRadius="{StaticResource Radius.Small}" Opacity="0"/>
+                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="6,7">
+                                <Ellipse x:Name="Problem" Width="6" Height="6" Margin="0,1,6,0" Fill="{DynamicResource Brush.Error}"
+                                         Visibility="Collapsed"/>
+                                <ContentPresenter ContentSource="Header" RecognizesAccessKey="True"/>
+                            </StackPanel>
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Wash" Property="Opacity" Value="0.07"/>
+                            </Trigger>
+                            <Trigger Property="IsSelected" Value="True">
+                                <Setter Property="IsTabStop" Value="True"/>
+                                <Setter TargetName="Segment" Property="Background" Value="{DynamicResource Brush.AccentSoft}"/>
+                                <Setter TargetName="Wash" Property="Opacity" Value="0"/>
+                                <Setter Property="Foreground" Value="{DynamicResource Brush.Accent}"/>
+                            </Trigger>
+                            <!-- Only on a tab you are not on: on the selected one the error is on the page. -->
+                            <MultiDataTrigger>
+                                <MultiDataTrigger.Conditions>
+                                    <Condition Binding="{Binding Tag, RelativeSource={RelativeSource Self}}" Value="True"/>
+                                    <Condition Binding="{Binding IsSelected, RelativeSource={RelativeSource Self}}" Value="False"/>
+                                </MultiDataTrigger.Conditions>
+                                <Setter TargetName="Problem" Property="Visibility" Value="Visible"/>
+                                <Setter Property="AutomationProperties.HelpText" Value="Has a problem. Open this tab to see it."/>
+                                <Setter Property="ToolTip" Value="Has a problem"/>
+                            </MultiDataTrigger>
+                            <MultiDataTrigger>
+                                <MultiDataTrigger.Conditions>
+                                    <Condition Binding="{Binding Path=(SystemParameters.HighContrast)}" Value="True"/>
+                                    <Condition Binding="{Binding IsSelected, RelativeSource={RelativeSource Self}}" Value="True"/>
+                                </MultiDataTrigger.Conditions>
+                                <Setter TargetName="Segment" Property="Background" Value="{DynamicResource Brush.Accent}"/>
+                                <Setter Property="Foreground" Value="{DynamicResource Brush.AccentInk}"/>
+                            </MultiDataTrigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style TargetType="TabControl">
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="Padding" Value="0"/>
+            <Setter Property="KeyboardNavigation.TabNavigation" Value="Local"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="TabControl">
+                        <Grid>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="*"/>
+                            </Grid.RowDefinitions>
+                            <Border Margin="24,8,24,4" Padding="3" Background="{DynamicResource Brush.Card}" BorderBrush="{DynamicResource Brush.Stroke}"
+                                    BorderThickness="1" CornerRadius="{StaticResource Radius.Control}" SnapsToDevicePixels="True">
+                                <UniformGrid x:Name="HeaderPanel" Rows="1" IsItemsHost="True" KeyboardNavigation.TabIndex="1"
+                                         KeyboardNavigation.TabNavigation="Once" KeyboardNavigation.DirectionalNavigation="Cycle"/>
+                            </Border>
+                            <ScrollViewer x:Name="PART_Page" Grid.Row="1" VerticalScrollBarVisibility="Auto" Focusable="False" KeyboardNavigation.TabIndex="2">
+                                <ContentPresenter x:Name="PART_SelectedContentHost" ContentSource="SelectedContent" Margin="{StaticResource Pad.Window}"/>
+                            </ScrollViewer>
+                        </Grid>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </Window.Resources>
+
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+        <!-- Messages that apply to the whole file sit above the tabs, so they show whichever tab is open. -->
+        <StackPanel Margin="24,0,24,0">
+            <TextBlock x:Name="ProblemText" Style="{StaticResource Settings.Error}" Margin="0,8,0,0" Text="{Binding LoadProblem, TargetNullValue=''}"
+                       ui:LiveRegion.Said="{Binding LoadProblem}"/>
+            <TextBlock Style="{StaticResource Settings.Error}" Text="{Binding SaveError, NotifyOnTargetUpdated=True}" Binding.TargetUpdated="OnAnnounce" Margin="0,8,0,0"
+                       AutomationProperties.AutomationId="Settings.SaveError"/>
+            <!-- Where the file is, when it can't be written. -->
+            <Button Style="{StaticResource Settings.SaveErrorAction}" Content="Open data folder" Command="{Binding OpenDataFolder}"
+                    AutomationProperties.AutomationId="Settings.SaveError.OpenDataFolder"/>
+        </StackPanel>
+        <!-- To add a setting: put its rows (a Settings.Heading, then the control, then a Settings.Error line) in the
+             StackPanel of the tab it belongs to. A page scrolls by itself. A new tab needs a TabItem here (with
+             Settings.Tab.<Name> as id, a name, and Tag bound to a <Name>HasProblem flag if it can show an error), a
+             SettingsTab value in the view model, and a segment in the tab strip's UniformGrid (it splits the width). -->
+        <TabControl Grid.Row="1" x:Name="Tabs" SelectedIndex="{Binding SelectedTabIndex, Mode=TwoWay}"
+                    PreviewKeyDown="OnTabsKey" SelectionChanged="OnTabChanged"
+                    AutomationProperties.AutomationId="Settings.Tabs" AutomationProperties.Name="Settings sections">
+            <TabItem Header="General" AutomationProperties.AutomationId="Settings.Tab.General" AutomationProperties.Name="General" Tag="{Binding GeneralHasProblem}">
+                <StackPanel Style="{StaticResource Settings.Page}">
+                    <TextBlock Style="{StaticResource Settings.Heading}" Margin="0,12,0,6" Text="Daily routine"/>
+                    <ToggleButton Style="{StaticResource Settings.Switch}" IsChecked="{Binding OfferTriageOnFirstOpen}" AutomationProperties.AutomationId="Settings.OfferTriage"
+                                  Content="Start on Triage the first time I open Task each day"/>
+                    <TextBlock Style="{StaticResource Settings.Help}" Text="Only after 6:00, on your workdays, and when something is waiting."/>
+                    <!-- End of day: a switch with its time. Off, the time still tells Task what "by EOD" in a mail means. -->
+                    <Grid Style="{StaticResource Settings.Row}" Margin="0,16,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition/>
+                            <ColumnDefinition Width="112"/>
+                        </Grid.ColumnDefinitions>
+                        <ToggleButton Style="{StaticResource Settings.Switch}" IsChecked="{Binding EndOfDayEnabled}" VerticalAlignment="Center"
+                                      AutomationProperties.AutomationId="Settings.EndOfDayOn" Content="{x:Static vm:SettingsViewModel.EndOfDayLabel}"/>
+                        <ComboBox x:Name="EndOfDayBox" Grid.Column="1" ItemsSource="{Binding EndOfDayChoices}" DisplayMemberPath="Text"
+                                  SelectedValuePath="Time" SelectedValue="{Binding EndOfDayTime}"
+                                  AutomationProperties.AutomationId="Settings.EndOfDay" AutomationProperties.Name="Time to wrap up"/>
+                    </Grid>
+                    <TextBlock Style="{StaticResource Settings.Error}" Text="{Binding EndOfDayError, NotifyOnTargetUpdated=True}" Binding.TargetUpdated="OnAnnounce"
+                               AutomationProperties.AutomationId="Settings.EndOfDay.Error"/>
+                    <TextBlock Style="{StaticResource Settings.Help}" Text="{x:Static vm:SettingsViewModel.EndOfDayHelp}"/>
+                    <TextBlock Style="{StaticResource Settings.Label}" Text="{x:Static vm:SettingsViewModel.WorkdaysLabel}"/>
+                    <ItemsControl ItemsSource="{Binding Workdays}" Focusable="False" Margin="0,0,-6,0" AutomationProperties.Name="Workdays">
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <UniformGrid Rows="1"/>
+                            </ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <ToggleButton Style="{StaticResource Settings.DayChip}" IsChecked="{Binding IsOn}" Content="{Binding Label}"
+                                              AutomationProperties.Name="{Binding Name}"
+                                              AutomationProperties.AutomationId="{Binding Name, StringFormat={}Settings.Workday.{0}}"/>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                    <TextBlock Style="{StaticResource Settings.Help}" Margin="0,6,0,0" Text="{x:Static vm:SettingsViewModel.WorkdaysHelp}"/>
+                    <TextBlock Style="{StaticResource Settings.Note}" Margin="0,4,0,0" Text="{Binding WorkdaysNote}"
+                               AutomationProperties.AutomationId="Settings.Workdays.Note"/>
+
+                    <!-- Start-up: the Run value is read when the window opens (nothing in settings.json). -->
+                    <TextBlock Style="{StaticResource Settings.Heading}" Text="Start-up"/>
+                    <ToggleButton Style="{StaticResource Settings.Switch}" IsChecked="{Binding SignIn.IsOn}" IsEnabled="{Binding SignIn.CanChange}"
+                                  AutomationProperties.AutomationId="Settings.SignIn" Content="Start Task in the tray when I sign in"/>
+                    <TextBlock Style="{StaticResource Settings.Warning}" Margin="0,6,0,0" Text="{Binding SignIn.Note}" TextWrapping="Wrap"
+                               AutomationProperties.LiveSetting="Polite" AutomationProperties.AutomationId="Settings.SignIn.Note"
+                               ui:LiveRegion.Said="{Binding SignIn.Note}"/>
+
+                    <TextBlock Style="{StaticResource Settings.Heading}" Text="Meetings"/>
+                    <ToggleButton Style="{StaticResource Settings.Switch}" IsChecked="{Binding AskAfterMeetings}" AutomationProperties.AutomationId="Settings.AskAfterMeetings"
+                                  Content="Ask for actions after meetings"/>
+                    <TextBlock Style="{StaticResource Settings.Help}"
+                               Text="Task asks “Any actions from …?” shortly after a meeting in your Outlook calendar ends."/>
+                </StackPanel>
+            </TabItem>
+            <TabItem Header="Shortcuts" AutomationProperties.AutomationId="Settings.Tab.Shortcuts" AutomationProperties.Name="Shortcuts" Tag="{Binding ShortcutsHasProblem}">
+                <StackPanel Style="{StaticResource Settings.Page}">
+                    <!-- Shortcuts: click a field, press the combo. Esc cancels, Backspace turns it off. -->
+                    <TextBlock Style="{StaticResource Settings.Help}" Margin="0,12,0,12"
+                               Text="Click a shortcut, then press new keys. Esc cancels, Backspace turns it off."/>
+                    <ItemsControl ItemsSource="{Binding Hotkeys}" Focusable="False">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <StackPanel Margin="0,0,0,16">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition/>
+                                            <ColumnDefinition Width="200"/>
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel VerticalAlignment="Center">
+                                            <TextBlock Text="{Binding Label}" FontWeight="Medium" TextWrapping="Wrap" Margin="0,0,12,0"/>
+                                            <TextBlock Style="{StaticResource Settings.Help}" Text="{Binding Hint}" Margin="0,2,12,0"/>
+                                        </StackPanel>
+                                        <Button Grid.Column="1" Style="{StaticResource Settings.Hotkey}" Content="{Binding Display}" VerticalAlignment="Center"
+                                                AutomationProperties.AutomationId="{Binding Slot, StringFormat={}Settings.Hotkey.{0}}"
+                                                Click="OnRecord" PreviewKeyDown="OnRecordKey" LostKeyboardFocus="OnRecordLostFocus"
+                                                AutomationProperties.HelpText="Click, then press the new shortcut. Esc cancels, Backspace turns it off."
+                                                ToolTip="Click, then press the new shortcut. Esc cancels, Backspace turns it off.">
+                                            <AutomationProperties.Name>
+                                                <MultiBinding StringFormat="{}{0}, {1}">
+                                                    <Binding Path="Label"/>
+                                                    <Binding Path="Display"/>
+                                                </MultiBinding>
+                                            </AutomationProperties.Name>
+                                        </Button>
+                                    </Grid>
+                                    <!-- Backspace turns a shortcut off and a changed one is easy to forget: the shipped one comes back here. -->
+                                    <Button Style="{StaticResource Button.Ghost.Small}" HorizontalAlignment="Right" Margin="0,2,0,0" Content="Reset"
+                                            Command="{Binding Reset}" AutomationProperties.Name="{Binding ResetName}"
+                                            Visibility="{Binding CanReset, Converter={StaticResource Settings.BoolVisible}}"
+                                            AutomationProperties.AutomationId="{Binding Slot, StringFormat={}Settings.Hotkey.{0}.Reset}"/>
+                                    <TextBlock Style="{StaticResource Settings.Error}" Text="{Binding Error, NotifyOnTargetUpdated=True}" Binding.TargetUpdated="OnAnnounce"
+                                               AutomationProperties.AutomationId="{Binding Slot, StringFormat={}Settings.Hotkey.{0}.Error}"/>
+                                    <TextBlock Style="{StaticResource Settings.Warning}" Text="{Binding Warning}" ui:LiveRegion.Said="{Binding Warning}"/>
+                                </StackPanel>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </StackPanel>
+            </TabItem>
+            <TabItem Header="You" AutomationProperties.AutomationId="Settings.Tab.You" AutomationProperties.Name="You" Tag="{Binding YouHasProblem}">
+                <StackPanel Style="{StaticResource Settings.Page}">
+                    <!-- The CC rule's help belongs to the three fields under it, so they share a heading like Contacts and Your work. -->
+                    <TextBlock Style="{StaticResource Settings.Heading}" Margin="0,12,0,6" Text="Names and addresses"/>
+                    <TextBlock Style="{StaticResource Settings.Help}" Margin="0" Text="{x:Static vm:SettingsViewModel.YouHelp}"/>
+                    <TextBlock Style="{StaticResource Settings.Help}" Margin="0,2,0,0" Text="{x:Static vm:SettingsViewModel.YouHelpDelay}"/>
+                    <TextBlock Style="{StaticResource Settings.Label}" Text="{x:Static vm:SettingsViewModel.OwnerNameLabel}"/>
+                    <TextBox x:Name="OwnerNameBox" Text="{Binding OwnerName}" AutomationProperties.AutomationId="Settings.OwnerName" AutomationProperties.Name="Your name"/>
+                    <TextBlock Style="{StaticResource Settings.Label}" Text="{x:Static vm:SettingsViewModel.OtherNamesLabel}"/>
+                    <ui:ChipBox x:Name="OtherNamesBox" DataContext="{Binding OtherNames}" Placeholder="{x:Static vm:SettingsViewModel.OtherNamesPlaceholder}"
+                                AutomationProperties.AutomationId="Settings.OwnerAliases" AutomationProperties.Name="Other names people call you"/>
+                    <TextBlock Style="{StaticResource Settings.Note}" Margin="0,6,0,0" Text="{Binding OtherNames.Notes}"
+                               AutomationProperties.AutomationId="Settings.OwnerAliases.Note"/>
+                    <TextBlock Style="{StaticResource Settings.Label}" Text="{x:Static vm:SettingsViewModel.AddressesLabel}"/>
+                    <ui:ChipBox x:Name="AddressesBox" DataContext="{Binding OwnAddresses}" Placeholder="{x:Static vm:SettingsViewModel.AddressesPlaceholder}"
+                                AutomationProperties.AutomationId="Settings.OwnerAddresses" AutomationProperties.Name="Your mail addresses"/>
+                    <TextBlock Style="{StaticResource Settings.Error}" Text="{Binding OwnAddresses.Problem, NotifyOnTargetUpdated=True}" Binding.TargetUpdated="OnAnnounce"
+                               AutomationProperties.AutomationId="Settings.OwnerAddresses.Error"/>
+                    <!-- No address saved: the CC rule is off. -->
+                    <TextBlock Style="{StaticResource Settings.Note}" Margin="0,6,0,0" Text="{Binding NoAddressNote}"
+                               AutomationProperties.AutomationId="Settings.OwnerAddresses.Empty"/>
+                    <StackPanel Visibility="{Binding CanUseOutlookAddress, Converter={StaticResource Settings.BoolVisible}}">
+                        <Button Style="{StaticResource Button.Secondary}" HorizontalAlignment="Left" Margin="0,8,0,0" Content="Use my Outlook address"
+                                Command="{Binding UseOutlookAddress}" AutomationProperties.AutomationId="Settings.OwnerAddresses.UseOutlook"/>
+                        <TextBlock Style="{StaticResource Settings.Error}" Text="{Binding OutlookAddressNote, NotifyOnTargetUpdated=True}" Binding.TargetUpdated="OnAnnounce"
+                                   AutomationProperties.AutomationId="Settings.OwnerAddresses.UseOutlook.Note"/>
+                    </StackPanel>
+
+                    <TextBlock Style="{StaticResource Settings.Heading}" Text="Contacts"/>
+                    <TextBlock Style="{StaticResource Settings.Help}" Margin="0" Text="The people who ask you for things: their addresses, other names and weight."/>
+                    <Button Style="{StaticResource Button.Secondary}" HorizontalAlignment="Left" Margin="0,8,0,0" Content="Edit contacts…"
+                            Click="OnContacts" AutomationProperties.AutomationId="Settings.Contacts"/>
+                    <TextBlock Style="{StaticResource Settings.Heading}" Text="Your work"/>
+                    <TextBlock Style="{StaticResource Settings.Help}" Margin="0" Text="Notes about your job. You can read, edit and delete them."/>
+                    <Button x:Name="MemoryButton" Style="{StaticResource Button.Secondary}" HorizontalAlignment="Left" Margin="0,8,0,0"
+                            Content="What Task knows" Click="OnMemory" AutomationProperties.AutomationId="Settings.Memory"/>
+                </StackPanel>
+            </TabItem>
+            <TabItem Header="Mail &amp; data" AutomationProperties.AutomationId="Settings.Tab.MailData" AutomationProperties.Name="Mail and data" Tag="{Binding MailAndDataHasProblem}">
+                <StackPanel Style="{StaticResource Settings.Page}">
+                    <!-- Pausing is in the tray and on Now; this row shows the state, and Resume ends a pause. -->
+                    <TextBlock Style="{StaticResource Settings.Heading}" Margin="0,12,0,6" Text="Mail reading"/>
+                    <DockPanel>
+                        <Button DockPanel.Dock="Right" Style="{StaticResource Button.Secondary}" Margin="12,0,0,0" Content="Resume" Command="{Binding ResumeReading}"
+                                Visibility="{Binding IsReadingPaused, Converter={StaticResource Settings.BoolVisible}}"
+                                AutomationProperties.AutomationId="Settings.Pause.Resume" AutomationProperties.Name="Resume reading mail"/>
+                        <TextBlock Style="{StaticResource Settings.Help}" Margin="0" Text="{Binding PauseText}" TextWrapping="Wrap" VerticalAlignment="Center"
+                                   AutomationProperties.LiveSetting="Polite" AutomationProperties.AutomationId="Settings.Pause.Status"
+                                   ui:LiveRegion.Said="{Binding PauseText}"/>
+                    </DockPanel>
+
+                    <!-- Inbox subfolders: the switch, the source's note, and the skip list (a checklist; saved names show with Outlook closed). -->
+                    <TextBlock Style="{StaticResource Settings.Heading}" Text="Inbox subfolders"/>
+                    <ToggleButton Style="{StaticResource Settings.Switch}" IsChecked="{Binding ReadSubfolders}" AutomationProperties.AutomationId="Settings.ReadSubfolders"
+                                  Content="{x:Static vm:SubfoldersViewModel.SwitchLabel}"/>
+                    <TextBlock Style="{StaticResource Settings.Help}" Text="{x:Static vm:SubfoldersViewModel.SwitchHelp}" TextWrapping="Wrap"/>
+                    <TextBlock Style="{StaticResource Settings.Note}" Margin="0,4,0,0" Text="{Binding Subfolders.Note}" TextWrapping="Wrap"
+                               AutomationProperties.AutomationId="Settings.Subfolders.Note"/>
+                    <StackPanel Visibility="{Binding ReadSubfolders, Converter={StaticResource Settings.BoolVisible}}">
+                        <TextBlock Style="{StaticResource Settings.Label}" Text="{x:Static vm:SubfoldersViewModel.ListLabel}"/>
+                        <ScrollViewer MaxHeight="150" VerticalScrollBarVisibility="Auto" Focusable="False">
+                            <ItemsControl ItemsSource="{Binding Subfolders.Folders}" Focusable="False" AutomationProperties.Name="{x:Static vm:SubfoldersViewModel.ListLabel}"
+                                          AutomationProperties.AutomationId="Settings.Subfolders.List">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <CheckBox Margin="0,2" IsChecked="{Binding IsSkipped}" Content="{Binding Display}" IsEnabled="{Binding IsEnabled}"
+                                                  AutomationProperties.Name="{Binding SpokenName}"/>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </ScrollViewer>
+                        <TextBlock Style="{StaticResource Settings.Note}" Margin="0,4,0,0" Text="{Binding Subfolders.Hint}" TextWrapping="Wrap"
+                                   AutomationProperties.AutomationId="Settings.Subfolders.Hint"/>
+                        <TextBlock Style="{StaticResource Settings.Help}" Text="{x:Static vm:SubfoldersViewModel.ListHelp}" TextWrapping="Wrap"/>
+                    </StackPanel>
+
+                    <TextBlock Style="{StaticResource Settings.Heading}" Text="Read older mail"/>
+                    <TextBlock Style="{StaticResource Settings.Help}" Margin="0"
+                               Text="Reads your Inbox from the last few days. Mail Task already read is skipped. New tasks go to triage. It keeps going if you close Settings."/>
+                    <Grid Style="{StaticResource Settings.Row}" Margin="0,12,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition/>
+                            <ColumnDefinition Width="120"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="Go back" VerticalAlignment="Center"/>
+                        <ComboBox x:Name="ReadOlderDaysBox" Grid.Column="1" ItemsSource="{x:Static vm:ReadOlderMailViewModel.DayChoices}"
+                                  DisplayMemberPath="Text" SelectedValuePath="Days" SelectedValue="{Binding ReadOlder.Days}"
+                                  IsEnabled="{Binding ReadOlder.CanEditDays}"
+                                  AutomationProperties.AutomationId="Settings.ReadOlder.Days" AutomationProperties.Name="Days to go back">
+                        </ComboBox>
+                    </Grid>
+                    <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                        <Button Style="{StaticResource Button.Secondary}" Content="Read now"
+                                Command="{Binding ReadOlder.ReadNow}" AutomationProperties.AutomationId="Settings.ReadOlder.ReadNow"
+                                AutomationProperties.HelpText="{Binding ReadOlder.ReadNowHelp}"/>
+                        <Button Style="{StaticResource Button.Secondary}" Margin="8,0,0,0" Content="Stop"
+                                Command="{Binding ReadOlder.Stop}" Visibility="{Binding ReadOlder.IsRunning, Converter={StaticResource Settings.BoolVisible}}"
+                                AutomationProperties.AutomationId="Settings.ReadOlder.Stop"/>
+                    </StackPanel>
+                    <TextBlock Style="{StaticResource Settings.Note}" Margin="0,4,0,0" Text="{Binding ReadOlder.ModelNote}" TextWrapping="Wrap"
+                               AutomationProperties.AutomationId="Settings.ReadOlder.ModelNote"/>
+                    <TextBlock Style="{StaticResource Settings.Warning}" Text="{Binding ReadOlder.Status, NotifyOnTargetUpdated=True}" TextWrapping="Wrap"
+                               Binding.TargetUpdated="OnAnnounceReadOlder" AutomationProperties.LiveSetting="Polite"
+                               AutomationProperties.AutomationId="Settings.ReadOlder.Status"/>
+
+                    <!-- Close on reply (F6): off by default; it reads the subjects, times and threads of sent mail, from the moment it goes on. -->
+                    <TextBlock Style="{StaticResource Settings.Heading}" Text="Sent mail"/>
+                    <ToggleButton Style="{StaticResource Settings.Switch}" IsChecked="{Binding OfferDoneOnReply}" AutomationProperties.AutomationId="Settings.OfferDoneOnReply"
+                                  Content="{x:Static vm:SettingsViewModel.OfferDoneOnReplyLabel}"/>
+                    <TextBlock Style="{StaticResource Settings.Help}" Text="{x:Static vm:SettingsViewModel.OfferDoneOnReplyHelp}" TextWrapping="Wrap"/>
+
+                    <!-- Waiting on others (F7): while WaitingSwitch.Shown (released 2026-12-13; false hides it). On by default. Needs an address on the You tab. -->
+                    <StackPanel Margin="0,16,0,0" Visibility="{Binding ShowTrackWaiting, Converter={StaticResource Settings.BoolVisible}}">
+                        <ToggleButton Style="{StaticResource Settings.Switch}" IsChecked="{Binding TrackWaiting}" AutomationProperties.AutomationId="Settings.TrackWaiting"
+                                      Content="{x:Static vm:SettingsViewModel.TrackWaitingLabel}"/>
+                        <TextBlock Style="{StaticResource Settings.Help}" Text="{Binding TrackWaitingNote}" TextWrapping="Wrap"
+                                   AutomationProperties.AutomationId="Settings.TrackWaiting.Note"/>
+                    </StackPanel>
+
+                    <!-- Copilot links (F11): the SharePoint sites the owner said are theirs on the From Copilot page. Only Remove is here; a Yes is given on the page. -->
+                    <TextBlock Style="{StaticResource Settings.Heading}" Text="Copilot links"/>
+                    <TextBlock Style="{StaticResource Settings.Help}" Margin="0" Text="{x:Static vm:SettingsViewModel.CopilotHostsHelp}" TextWrapping="Wrap"/>
+                    <TextBlock Margin="0,8,0,0" Text="{x:Static vm:SettingsViewModel.NoCopilotHostsText}"
+                               AutomationProperties.AutomationId="Settings.CopilotHosts.Empty">
+                        <TextBlock.Style>
+                            <Style TargetType="TextBlock" BasedOn="{StaticResource Settings.Help}">
+                                <Setter Property="Visibility" Value="Collapsed"/>
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding HasCopilotHosts}" Value="False">
+                                        <Setter Property="Visibility" Value="Visible"/>
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </TextBlock.Style>
+                    </TextBlock>
+                    <ItemsControl ItemsSource="{Binding CopilotHosts}" Focusable="False" Margin="0,4,0,0" AutomationProperties.Name="Confirmed SharePoint sites"
+                                  AutomationProperties.AutomationId="Settings.CopilotHosts.List">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate DataType="{x:Type vm:TenantHostRow}">
+                                <DockPanel Margin="0,2">
+                                    <Button DockPanel.Dock="Right" Style="{StaticResource Button.Link}" Content="Remove" Margin="12,0,-8,0"
+                                            Command="{Binding DataContext.RemoveCopilotHost, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                                            CommandParameter="{Binding}" AutomationProperties.Name="{Binding SpokenRemove}"
+                                            AutomationProperties.AutomationId="{Binding AutomationId}"/>
+                                    <TextBlock Text="{Binding Host}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" ToolTip="{Binding Host}"/>
+                                </DockPanel>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+
+                    <TextBlock Style="{StaticResource Settings.Heading}" Text="Export"/>
+                    <TextBlock Style="{StaticResource Settings.Help}" Margin="0" Text="Save your tasks to a CSV or Markdown file you choose."/>
+                    <Button x:Name="ExportButton" Style="{StaticResource Button.Secondary}" HorizontalAlignment="Left" Margin="0,8,0,0"
+                            Content="Export tasks…" Click="OnExport" AutomationProperties.AutomationId="Settings.Export"/>
+
+                    <TextBlock Style="{StaticResource Settings.Heading}" Text="AI model (runs on this PC)"/>
+                    <TextBlock Text="{Binding ModelSummary}" AutomationProperties.LiveSetting="Polite" AutomationProperties.AutomationId="Settings.Model.Status"
+                               ui:LiveRegion.Said="{Binding ModelSummary}"/>
+                    <ProgressBar Margin="0,6,0,0" Value="{Binding ModelFraction, Mode=OneWay}"
+                                 Visibility="{Binding ModelInstalling, Converter={StaticResource Settings.BoolVisible}}"
+                                 AutomationProperties.Name="Model download progress" AutomationProperties.AutomationId="Settings.Model.Progress"/>
+                    <TextBlock Style="{StaticResource Settings.Warning}" Text="{Binding ModelError}" TextWrapping="Wrap"
+                               Visibility="{Binding HasModelError, Converter={StaticResource Settings.BoolVisible}}"
+                               AutomationProperties.LiveSetting="Polite" AutomationProperties.AutomationId="Settings.Model.Error"
+                               ui:LiveRegion.Said="{Binding ModelError}"/>
+                    <Button Style="{StaticResource Button.Secondary}" HorizontalAlignment="Left" Margin="0,8,0,0"
+                            Content="{Binding ModelButtonText}" Command="{Binding ModelButton}"
+                            Visibility="{Binding ModelButtonVisible, Converter={StaticResource Settings.BoolVisible}}"
+                            AutomationProperties.Name="{Binding ModelButtonText}" AutomationProperties.AutomationId="Settings.Model.Download"/>
+                    <TextBlock Style="{StaticResource Settings.Help}" Margin="0,6,0,0" Text="{x:Static vm:SettingsViewModel.ModelNote}"/>
+                    <TextBlock Style="{StaticResource Settings.Label}" Text="Details"/>
+                    <TextBlock Style="{StaticResource Settings.Help}" Margin="0" Text="{Binding ModelName}"/>
+                    <TextBox Style="{StaticResource Settings.ReadOnly}" Text="{Binding ModelPath, Mode=OneWay}" AutomationProperties.Name="Model file location"
+                             AutomationProperties.AutomationId="Settings.Model.Path"/>
+                    <Button Style="{StaticResource Button.Secondary}" HorizontalAlignment="Left" Margin="0,8,0,0"
+                            ui:ButtonIcon.Data="{StaticResource Icon.FolderOpen}" Content="Open model folder" Command="{Binding OpenModelFolder}"
+                            AutomationProperties.AutomationId="Settings.OpenModelFolder"/>
+
+                    <TextBlock Style="{StaticResource Settings.Heading}" Text="Data"/>
+                    <TextBlock Style="{StaticResource Settings.Help}" Margin="0" Text="{x:Static vm:SettingsViewModel.DataNote}"/>
+                    <TextBox Style="{StaticResource Settings.ReadOnly}" Text="{Binding DataFolder, Mode=OneWay}" AutomationProperties.Name="Data folder location"
+                             AutomationProperties.AutomationId="Settings.DataFolder"/>
+                    <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                        <Button Style="{StaticResource Button.Secondary}" ui:ButtonIcon.Data="{StaticResource Icon.FolderOpen}" Content="Open data folder"
+                                Command="{Binding OpenDataFolder}" AutomationProperties.AutomationId="Settings.OpenDataFolder"/>
+                        <Button Style="{StaticResource Button.Secondary}" Margin="8,0,0,0" Content="Open log" Command="{Binding OpenLog}"
+                                AutomationProperties.AutomationId="Settings.OpenLog"/>
+                    </StackPanel>
+                </StackPanel>
+            </TabItem>
+        </TabControl>
+        <!-- No Save button: say so, in the one place that is always in view. -->
+        <Border Grid.Row="2" Style="{StaticResource Settings.AutoSaveNote}">
+            <TextBlock Style="{StaticResource Text.Muted}" FontSize="{DynamicResource Font.Small}" Text="{x:Static vm:SettingsViewModel.AutoSaveNote}"
+                       AutomationProperties.AutomationId="Settings.AutoSaveNote"/>
+        </Border>
+    </Grid>
+</Window>

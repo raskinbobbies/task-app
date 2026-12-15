@@ -1,0 +1,315 @@
+<UserControl x:Class="TaskApp.App.Now.TaskDetailView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:now="clr-namespace:TaskApp.Ui.Now;assembly=TaskApp.Ui"
+             xmlns:ui="clr-namespace:TaskApp.App.Controls"
+             xmlns:core="clr-namespace:TaskApp.Core;assembly=TaskApp.Core"
+             xmlns:ask="clr-namespace:TaskApp.Ui.Copilot;assembly=TaskApp.Ui"
+             Focusable="False">
+    <!-- One task's page: its status (three chips), one comment box with one primary Add, and one timeline, newest first.
+         Keys: Ctrl+Enter adds the update, Esc empties the box (when it holds text) and then goes back. Tab: status,
+         the box, Add, the timeline's buttons. Back is the top-left button (first in the tab order). The whole page scrolls. -->
+    <UserControl.Resources>
+        <BooleanToVisibilityConverter x:Key="Show"/>
+        <!-- The page's Add is its one Primary, until a Copilot proposal shows: then "Add as update" is, and this Add is Secondary. -->
+        <Style x:Key="Add.Primary" TargetType="Button" BasedOn="{StaticResource Button.Primary}">
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding Ask.HasComment}" Value="True">
+                    <Setter Property="Visibility" Value="Collapsed"/>
+                </DataTrigger>
+                <DataTrigger Binding="{Binding HasChase}" Value="True">
+                    <Setter Property="Visibility" Value="Collapsed"/>
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+        <Style x:Key="Add.Secondary" TargetType="Button" BasedOn="{StaticResource Button.Secondary}">
+            <Setter Property="Visibility" Value="Collapsed"/>
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding Ask.HasComment}" Value="True">
+                    <Setter Property="Visibility" Value="Visible"/>
+                </DataTrigger>
+                <DataTrigger Binding="{Binding HasChase}" Value="True">
+                    <Setter Property="Visibility" Value="Visible"/>
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+        <!-- On an ask you sent Chase is the one Primary, and gives way to the proposal in the same manner. -->
+        <Style x:Key="Chase.Primary" TargetType="Button" BasedOn="{StaticResource Button.Primary}">
+            <Setter Property="Visibility" Value="Collapsed"/>
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding HasChase}" Value="True">
+                    <Setter Property="Visibility" Value="Visible"/>
+                </DataTrigger>
+                <DataTrigger Binding="{Binding Ask.HasComment}" Value="True">
+                    <Setter Property="Visibility" Value="Collapsed"/>
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+        <Style x:Key="Chase.Secondary" TargetType="Button" BasedOn="{StaticResource Button.Secondary}">
+            <Setter Property="Visibility" Value="Collapsed"/>
+            <Style.Triggers>
+                <MultiDataTrigger>
+                    <MultiDataTrigger.Conditions>
+                        <Condition Binding="{Binding HasChase}" Value="True"/>
+                        <Condition Binding="{Binding Ask.HasComment}" Value="True"/>
+                    </MultiDataTrigger.Conditions>
+                    <Setter Property="Visibility" Value="Visible"/>
+                </MultiDataTrigger>
+            </Style.Triggers>
+        </Style>
+    </UserControl.Resources>
+    <DockPanel KeyboardNavigation.TabNavigation="Local">
+        <Button x:Name="BackButton" Style="{StaticResource Button.Back}" KeyboardNavigation.TabIndex="0"
+                AutomationProperties.AutomationId="Detail.Back" Command="{Binding CloseCommand}"/>
+
+        <!-- "Comment deleted · Undo", docked under the page so it shows wherever the timeline is scrolled to. -->
+        <StackPanel x:Name="DeletedLine" DockPanel.Dock="Bottom" Orientation="Horizontal" Margin="0,8,0,0" KeyboardNavigation.TabIndex="2"
+                    Visibility="{Binding HasDeletedComment, Converter={StaticResource Show}}">
+            <TextBlock Text="Comment deleted · " VerticalAlignment="Center" AutomationProperties.AutomationId="Detail.DeletedText"
+                       Foreground="{DynamicResource Brush.Muted}" FontSize="{DynamicResource Font.Small}" LineHeight="{DynamicResource Line.Small}"
+                       AutomationProperties.LiveSetting="Polite" ui:LiveRegion.When="{Binding HasDeletedComment}"/>
+            <Button x:Name="RestoreButton" Style="{StaticResource Button.Link}" Content="Undo" Command="{Binding RestoreCommentCommand}" Margin="-4,0,0,0"
+                    AutomationProperties.Name="Undo deleting the comment" AutomationProperties.AutomationId="Detail.RestoreComment"/>
+        </StackPanel>
+
+        <ScrollViewer x:Name="PageScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False"
+                      KeyboardNavigation.TabIndex="1" KeyboardNavigation.TabNavigation="Local" Margin="0,0,-12,0">
+            <StackPanel x:Name="Page" Margin="0,0,12,0">
+                <TextBlock Style="{StaticResource Text.Title}" Text="{Binding Summary}" AutomationProperties.HeadingLevel="Level1"
+                           AutomationProperties.AutomationId="Detail.Summary" TextTrimming="CharacterEllipsis"
+                           ui:TextLines.Max="3" ui:TextLines.ToolTipIfTrimmed="True" Margin="0,4,0,0"/>
+                <TextBlock Style="{StaticResource Text.Muted}" Text="{Binding Meta}" Margin="0,4,0,0" AutomationProperties.AutomationId="Detail.Meta"/>
+
+                <!-- Failed load: a plain line and Try again; the rest of the page has nothing to show. -->
+                <StackPanel Margin="0,12,0,0" Visibility="{Binding HasError, Converter={StaticResource Show}}">
+                    <TextBlock x:Name="ErrorText" Style="{StaticResource Text.Error}" Text="{Binding Error}" AutomationProperties.LiveSetting="Assertive"
+                               AutomationProperties.AutomationId="Detail.Error"/>
+                    <Button x:Name="RetryButton" Style="{StaticResource Button.Secondary}" Content="Try again" HorizontalAlignment="Left" Margin="0,8,0,0"
+                            AutomationProperties.AutomationId="Detail.Retry" Command="{Binding RetryCommand}"
+                            Visibility="{Binding CanRetry, Converter={StaticResource Show}}"/>
+                </StackPanel>
+                <TextBlock Style="{StaticResource Text.Hint}" Text="{Binding Note}" TextWrapping="Wrap" Margin="0,8,0,0"
+                           AutomationProperties.LiveSetting="Polite" AutomationProperties.AutomationId="Detail.Note"
+                           Visibility="{Binding HasNote, Converter={StaticResource Show}}"/>
+
+                <StackPanel Visibility="{Binding HasTask, Converter={StaticResource Show}}">
+                    <!-- Wide only, with what the task's row offers: the reply line's two actions. -->
+                    <StackPanel Margin="0,12,0,0" Visibility="{Binding HasReply, Converter={StaticResource Show}}">
+                        <TextBlock Style="{StaticResource Text.Muted}" Text="{Binding Row.ReplyLine}" TextWrapping="Wrap" AutomationProperties.AutomationId="Detail.ReplyLine"/>
+                        <WrapPanel Margin="-8,4,0,0">
+                            <Button Style="{StaticResource Button.Link}" Content="Show my reply" Margin="0,0,4,0" ui:ButtonIcon.Data="{StaticResource Icon.ExternalLink}" Click="OnRowActionClick"
+                                Command="{Binding ShowReplyCommand}" Visibility="{Binding HasReplyMail, Converter={StaticResource Show}}"
+                                AutomationProperties.Name="{Binding Row.ShowReplyName}" AutomationProperties.AutomationId="Detail.ShowReply"/>
+                            <Button Style="{StaticResource Button.Ghost.Small}" Content="Not yet" Click="OnRowActionClick"
+                                Command="{Binding NotYetCommand}"
+                                AutomationProperties.Name="{Binding Row.NotYetName}" AutomationProperties.AutomationId="Detail.NotYet"/>
+                        </WrapPanel>
+                    </StackPanel>
+                    <!-- Done, as on Now and in All tasks (open tasks only); after it "Done · Undo" takes its place. -->
+                    <WrapPanel Margin="0,16,0,0" Visibility="{Binding CanDone, Converter={StaticResource Show}}">
+                        <!-- An ask you sent (wide only): Chase, Still waiting, Done, Drop. -->
+                        <Button Style="{StaticResource Chase.Primary}" Content="Chase" Margin="0,0,6,0" ui:ButtonIcon.Data="{StaticResource Icon.ExternalLink}" ToolTip="Show the mail you sent in Outlook" Click="OnRowActionClick"
+                                Command="{Binding ChaseCommand}"
+                                AutomationProperties.Name="{Binding Row.ChaseName}" AutomationProperties.AutomationId="Detail.Chase"/>
+                        <Button Style="{StaticResource Chase.Secondary}" Content="Chase" Margin="0,0,6,0" ui:ButtonIcon.Data="{StaticResource Icon.ExternalLink}" ToolTip="Show the mail you sent in Outlook" Click="OnRowActionClick"
+                                Command="{Binding ChaseCommand}"
+                                AutomationProperties.Name="{Binding Row.ChaseName}" AutomationProperties.AutomationId="Detail.Chase.WithProposal"/>
+                        <Button Style="{StaticResource Button.Secondary}" Content="Still waiting" Margin="0,0,6,0" ToolTip="Ask again in two working days" Click="OnRowActionClick"
+                                Command="{Binding StillWaitingCommand}" Visibility="{Binding IsOpenAsk, Converter={StaticResource Show}}"
+                                AutomationProperties.Name="{Binding Row.StillWaitingName}" AutomationProperties.AutomationId="Detail.StillWaiting"/>
+                        <Button Style="{StaticResource Button.Secondary}" Content="Done" Margin="0,0,6,0" PreviewMouseLeftButtonDown="OnDoneMouseDown"
+                                Command="{Binding DoneCommand}" Visibility="{Binding CanDone, Converter={StaticResource Show}}"
+                                ToolTip="Mark this task done" AutomationProperties.Name="{Binding DoneName}"
+                                AutomationProperties.AutomationId="Detail.Done"/>
+                        <Button Style="{StaticResource Button.Secondary}" Content="Drop" ToolTip="Stop waiting for an answer"
+                                Command="{Binding DropCommand}" Visibility="{Binding IsOpenAsk, Converter={StaticResource Show}}"
+                                AutomationProperties.Name="{Binding Row.DropName}" AutomationProperties.AutomationId="Detail.Drop"/>
+                        <!-- Wide only: below the breakpoint the list's row has it. -->
+                        <Button x:Name="OpenMail" Style="{StaticResource Button.Ghost}" Content="Open in Outlook" Margin="6,0,0,0" ui:ButtonIcon.Data="{StaticResource Icon.ExternalLink}"
+                                Command="{Binding OpenTaskMailCommand}" Visibility="Collapsed"
+                                AutomationProperties.Name="Open this task's mail in Outlook" AutomationProperties.AutomationId="Detail.OpenTaskMail"/>
+                    </WrapPanel>
+                    <StackPanel Orientation="Horizontal" Margin="0,12,0,0" Visibility="{Binding HasUndo, Converter={StaticResource Show}}">
+                        <TextBlock Text="{Binding UndoText}" VerticalAlignment="Center" AutomationProperties.AutomationId="Detail.UndoText"
+                                   Foreground="{DynamicResource Brush.Muted}" FontSize="{DynamicResource Font.Small}" LineHeight="{DynamicResource Line.Small}"
+                                   AutomationProperties.LiveSetting="Polite"/>
+                        <Button x:Name="UndoButton" Style="{StaticResource Button.Link}" Content="Undo" Command="{Binding UndoCommand}" Margin="-4,0,0,0"
+                                AutomationProperties.Name="Undo marking this task done" AutomationProperties.AutomationId="Detail.Undo"/>
+                    </StackPanel>
+
+                    <!-- Status: three options, the current one ticked ("No status" clears). Closed tasks have none. -->
+                    <StackPanel Margin="0,20,0,0" Visibility="{Binding CanSetStatus, Converter={StaticResource Show}}">
+                        <TextBlock Style="{StaticResource Text.Section}" Text="Status" AutomationProperties.HeadingLevel="Level2"/>
+                        <ItemsControl x:Name="StatusList" ItemsSource="{Binding StatusChoices}" Focusable="False" AutomationProperties.Name="Status"
+                                      AutomationProperties.AutomationId="Detail.Status">
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <WrapPanel/>
+                                </ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate DataType="{x:Type now:StatusChoice}">
+                                    <RadioButton GroupName="TaskStatus" Content="{Binding Label}" Margin="0,0,6,6"
+                                                 IsChecked="{Binding IsCurrent, Mode=OneWay}" Click="OnStatusClick"
+                                                 AutomationProperties.Name="{Binding Label}"
+                                                 AutomationProperties.AutomationId="{Binding AutomationId, StringFormat=Detail.{0}}"/>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
+
+                    <!-- The comment box: the one place to write. Add is the page's one primary button. -->
+                    <TextBlock Style="{StaticResource Text.Section}" Text="Update" Margin="2,12,0,8" AutomationProperties.HeadingLevel="Level2"/>
+                    <Grid>
+                        <TextBox x:Name="CommentBox" Text="{Binding CommentText, UpdateSourceTrigger=PropertyChanged}"
+                                 AcceptsReturn="True" TextWrapping="Wrap" MinHeight="72" MaxHeight="160" Padding="10,8"
+                                 VerticalScrollBarVisibility="Auto" MaxLength="{x:Static core:CaptureText.NotesLength}" VerticalContentAlignment="Top"
+                                 ToolTip="Write an update (Ctrl+Enter adds it)" ui:Placeholder.Text="Add an update, like “Sam says Friday”"
+                                 AutomationProperties.AutomationId="Detail.Comment" AutomationProperties.Name="Update: write a comment on this task"/>
+                    </Grid>
+                    <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                        <!-- Add is the page's one Primary, except while a Copilot proposal shows: its "Add as update" is then the one. -->
+                        <Grid>
+                            <Button x:Name="AddButton" Style="{StaticResource Add.Primary}" Content="Add" HorizontalAlignment="Left"
+                                    ToolTip="Add (Ctrl+Enter)" Command="{Binding AddCommentCommand}" Click="OnAddClick"
+                                    AutomationProperties.AutomationId="Detail.Add" AutomationProperties.Name="Add this update"/>
+                            <Button x:Name="AddButtonQuiet" Style="{StaticResource Add.Secondary}" Content="Add" HorizontalAlignment="Left"
+                                    ToolTip="Add (Ctrl+Enter)" Command="{Binding AddCommentCommand}" Click="OnAddClick"
+                                    AutomationProperties.AutomationId="Detail.Add.WithProposal" AutomationProperties.Name="Add this update"/>
+                        </Grid>
+                        <Button x:Name="AskButton" Style="{StaticResource Button.Ghost}" Content="Ask Copilot about this" Margin="8,0,0,0" Command="{Binding Ask.ToggleCommand}"
+                                Visibility="{Binding HasAsk, Converter={StaticResource Show}}"
+                                AutomationProperties.AutomationId="Detail.Ask" AutomationProperties.Name="{Binding Ask.ToggleName}"/>
+                    </StackPanel>
+
+                    <!-- Ask Copilot about this (F12): the prompt, Copy, Paste, then one proposed update and the status Copilot named.
+                         Paste reads the clipboard on the click only; every write is its own button. -->
+                    <StackPanel x:Name="AskPanel" Margin="0,12,0,0" DataContext="{Binding Ask}" DataContextChanged="OnAskChanged" Visibility="{Binding IsOpen, Converter={StaticResource Show}}"
+                                KeyboardNavigation.TabNavigation="Local">
+                        <TextBlock Style="{StaticResource Text.Section}" Text="Ask Copilot" AutomationProperties.HeadingLevel="Level2"/>
+                        <TextBlock Style="{StaticResource Text.Hint}" Text="{x:Static ask:AskCopilotViewModel.HintText}" TextWrapping="Wrap" Margin="2,0,0,8"/>
+                        <TextBox x:Name="AskPrompt" Text="{Binding Prompt, Mode=OneWay}" IsReadOnly="True" TextWrapping="Wrap" AcceptsReturn="True"
+                                 MaxHeight="150" MinHeight="72" Padding="10,8" VerticalScrollBarVisibility="Auto" VerticalContentAlignment="Top"
+                                 AutomationProperties.Name="The task status prompt for Copilot" AutomationProperties.AutomationId="Detail.Ask.Prompt"/>
+                        <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                            <Button Style="{StaticResource Button.Secondary}" Content="Copy for Copilot" Command="{Binding CopyCommand}"
+                                    AutomationProperties.AutomationId="Detail.Ask.Copy"/>
+                            <Button Style="{StaticResource Button.Secondary}" Content="Paste from Copilot" Margin="8,0,0,0" Command="{Binding PasteCommand}"
+                                    ToolTip="Reads the clipboard now. Nothing is saved until you add it." AutomationProperties.AutomationId="Detail.Ask.Paste"/>
+                        </StackPanel>
+                        <TextBlock Style="{StaticResource Text.Hint}" Text="{Binding Notice}" TextWrapping="Wrap" Margin="2,6,0,0"
+                                   AutomationProperties.LiveSetting="Polite" AutomationProperties.AutomationId="Detail.Ask.Notice"
+                                   Visibility="{Binding HasNotice, Converter={StaticResource Show}}"/>
+
+                        <StackPanel Margin="0,12,0,0" Visibility="{Binding HasProposal, Converter={StaticResource Show}}">
+                            <!-- Nothing readable: no label found, or no text, or too much. Nothing to add. -->
+                            <StackPanel Visibility="{Binding CouldntRead, Converter={StaticResource Show}}">
+                                <TextBlock Style="{StaticResource Text.Muted}" Text="{x:Static ask:AskCopilotViewModel.CouldntReadText}" TextWrapping="Wrap"
+                                           AutomationProperties.LiveSetting="Polite" AutomationProperties.AutomationId="Detail.Ask.CouldntRead"/>
+                                <TextBlock Style="{StaticResource Text.Hint}" Text="{x:Static ask:AskCopilotViewModel.CouldntReadHint}" TextWrapping="Wrap" Margin="2,2,0,0"/>
+                            </StackPanel>
+                            <TextBlock Style="{StaticResource Text.Muted}" Text="{Binding Problem}" TextWrapping="Wrap"
+                                       AutomationProperties.LiveSetting="Polite" AutomationProperties.AutomationId="Detail.Ask.Problem"
+                                       Visibility="{Binding HasProblem, Converter={StaticResource Show}}"/>
+
+                            <!-- The one proposed update, editable. Add as update is the only thing here that writes it. -->
+                            <StackPanel Visibility="{Binding HasComment, Converter={StaticResource Show}}">
+                                <TextBlock Style="{StaticResource Text.Label}" Text="From Copilot" Margin="2,0,0,4" AutomationProperties.HeadingLevel="Level3"/>
+                                <TextBox x:Name="AskProposal" Text="{Binding ProposalText, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True" TextWrapping="Wrap"
+                                         MinHeight="72" MaxHeight="160" Padding="10,8" VerticalScrollBarVisibility="Auto" VerticalContentAlignment="Top"
+                                         MaxLength="{x:Static core:CaptureText.NotesLength}" ToolTip="Edit it if you like (Ctrl+Enter adds it)"
+                                         AutomationProperties.Name="The update Copilot proposed" AutomationProperties.AutomationId="Detail.Ask.Proposal"/>
+                                <TextBlock Style="{StaticResource Text.Hint}" Text="{Binding LinksNote}" TextWrapping="Wrap" Margin="2,4,0,0"
+                                           Visibility="{Binding HasLinksNote, Converter={StaticResource Show}}" AutomationProperties.AutomationId="Detail.Ask.LinksNote"/>
+                                <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                                    <Button Style="{StaticResource Button.Primary}" Content="Add as update" Command="{Binding AddCommand}"
+                                            ToolTip="Add as update (Ctrl+Enter)" AutomationProperties.AutomationId="Detail.Ask.Add"/>
+                                    <Button Style="{StaticResource Button.Ghost}" Content="Discard" Margin="8,0,0,0" Command="{Binding DiscardCommand}"
+                                            AutomationProperties.AutomationId="Detail.Ask.Discard"/>
+                                </StackPanel>
+                            </StackPanel>
+
+                            <!-- The status Copilot named: offered, never applied. Each is its own click. -->
+                            <StackPanel Margin="0,12,0,0" Visibility="{Binding OfferDone, Converter={StaticResource Show}}">
+                                <TextBlock Style="{StaticResource Text.Muted}" Text="Copilot says this task is done." TextWrapping="Wrap"/>
+                                <Button Style="{StaticResource Button.Secondary}" Content="Yes, it's done" HorizontalAlignment="Left" Margin="0,6,0,0"
+                                        Command="{Binding MarkDoneCommand}" AutomationProperties.AutomationId="Detail.Ask.MarkDone"/>
+                            </StackPanel>
+                            <StackPanel Margin="0,12,0,0" Visibility="{Binding OfferWaiting, Converter={StaticResource Show}}">
+                                <TextBlock Style="{StaticResource Text.Muted}" Text="Copilot says this task is waiting on someone." TextWrapping="Wrap"/>
+                                <Button Style="{StaticResource Button.Secondary}" Content="Set Waiting on someone" HorizontalAlignment="Left" Margin="0,6,0,0"
+                                        Command="{Binding SetWaitingCommand}" AutomationProperties.AutomationId="Detail.Ask.SetWaiting"/>
+                            </StackPanel>
+                            <Button Style="{StaticResource Button.Ghost}" Content="Discard" HorizontalAlignment="Left" Margin="-8,8,0,0" Command="{Binding DiscardCommand}"
+                                    AutomationProperties.AutomationId="Detail.Ask.DiscardAll" Visibility="{Binding DiscardAlone, Converter={StaticResource Show}}"/>
+                        </StackPanel>
+                    </StackPanel>
+
+                    <!-- The timeline: comments in body text, system lines smaller; mail lines open in Outlook. -->
+                    <TextBlock Style="{StaticResource Text.Section}" Text="Timeline" Margin="2,24,0,4" AutomationProperties.HeadingLevel="Level2"/>
+                    <TextBlock Style="{StaticResource Text.Muted}" Text="{Binding EmptyText}" Margin="2,4,0,0" AutomationProperties.LiveSetting="Polite"
+                               AutomationProperties.AutomationId="Detail.Empty" Visibility="{Binding IsEmpty, Converter={StaticResource Show}}"/>
+                    <ItemsControl ItemsSource="{Binding Lines}" Focusable="False" AutomationProperties.Name="Timeline, newest first"
+                                  AutomationProperties.AutomationId="Detail.Timeline">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate DataType="{x:Type now:TimelineLine}">
+                                <Border Style="{StaticResource Row}">
+                                    <Grid>
+                                        <!-- A comment: body text, its time beneath, a delete icon. -->
+                                        <DockPanel>
+                                            <DockPanel.Style>
+                                                <Style TargetType="DockPanel">
+                                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding IsComment}" Value="True">
+                                                            <Setter Property="Visibility" Value="Visible"/>
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </DockPanel.Style>
+                                            <Button DockPanel.Dock="Right" Style="{StaticResource Button.Icon}" ToolTip="Delete this comment" VerticalAlignment="Top"
+                                                    Margin="4,-6,-6,-6" ui:ButtonIcon.Data="{StaticResource Icon.Trash}"
+                                                    Command="{Binding DataContext.DeleteCommentCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                    CommandParameter="{Binding}" AutomationProperties.Name="{Binding DeleteName}"
+                                                    AutomationProperties.AutomationId="Detail.DeleteComment"/>
+                                            <StackPanel>
+                                                <TextBlock Text="{Binding Text}" TextWrapping="Wrap"/>
+                                                <TextBlock Style="{StaticResource Text.Hint}" Text="{Binding When}"/>
+                                            </StackPanel>
+                                        </DockPanel>
+                                        <!-- A system line: smaller, with the time after it; mail lines have Open in Outlook. -->
+                                        <DockPanel>
+                                            <DockPanel.Style>
+                                                <Style TargetType="DockPanel">
+                                                    <Setter Property="Visibility" Value="Visible"/>
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding IsComment}" Value="True">
+                                                            <Setter Property="Visibility" Value="Collapsed"/>
+                                                        </DataTrigger>
+                                                        <DataTrigger Binding="{Binding IsMarker}" Value="True">
+                                                            <Setter Property="Visibility" Value="Collapsed"/>
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </DockPanel.Style>
+                                            <Button DockPanel.Dock="Right" Style="{StaticResource Button.Icon}" ToolTip="Open in Outlook" VerticalAlignment="Center"
+                                                    Margin="4,-6,-6,-6" ui:ButtonIcon.Data="{StaticResource Icon.ExternalLink}"
+                                                    Visibility="{Binding HasMail, Converter={StaticResource Show}}"
+                                                    Command="{Binding DataContext.OpenInOutlookCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                    CommandParameter="{Binding}" AutomationProperties.Name="{Binding OpenName}"
+                                                    AutomationProperties.AutomationId="Detail.OpenInOutlook"/>
+                                            <TextBlock Style="{StaticResource Text.Hint}" Text="{Binding Display}" TextWrapping="Wrap" VerticalAlignment="Center"/>
+                                        </DockPanel>
+                                        <!-- "History starts Mon 8 Dec": above the lines rebuilt from what Task kept. -->
+                                        <TextBlock Style="{StaticResource Text.Hint}" Text="{Binding Text}" TextWrapping="Wrap"
+                                                   Visibility="{Binding IsMarker, Converter={StaticResource Show}}"/>
+                                    </Grid>
+                                </Border>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </StackPanel>
+            </StackPanel>
+        </ScrollViewer>
+    </DockPanel>
+</UserControl>

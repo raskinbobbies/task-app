@@ -1,0 +1,932 @@
+using System.Collections.ObjectModel;
+using System.Text.RegularExpressions;
+using TaskApp.Ui;
+using TaskApp.Core;
+using TaskApp.Ui.Copilot;
+
+namespace TaskApp.Ui.Now;
+
+public enum FocusState
+{
+    /// <summary>The card shows the task and its actions.</summary>
+    Idle,
+
+    /// <summary>A 10-minute countdown is running on the card.</summary>
+    Running,
+
+    /// <summary>The countdown ran out: "Keep going / Done / Snooze".</summary>
+    Ended,
+}
+
+/// <summary>A small row under the Now card.</summary>
+public sealed record NextRow(Guid Id, string Summary, string Hint);
+
+/// <summary>One choice in the Snooze menu.</summary>
+public sealed record SnoozeChoice(string Label, DateTimeOffset? Until);
+
+/// <summary>One of the Effort choices in the More menu; <paramref name="IsCurrent"/> is ticked.</summary>
+public sealed record EffortChoice(string Label, Effort Effort, bool IsCurrent);
+
+/// <summary>Why Now has no card, which picks the empty state's words.</summary>
+public enum EmptyKind
+{
+    /// <summary>Nothing anywhere yet: how to add something.</summary>
+    FirstRun,
+
+    /// <summary>Everything done today: "All clear. 3 done today."</summary>
+    AllDone,
+
+    /// <summary>Everything is snoozed: "Next up at 14:30."</summary>
+    Snoozed,
+
+    /// <summary>Nothing active but triage has new things: "Sort 4 new things".</summary>
+    TriageWaiting,
+}
+
+/// <summary>What a plain letter key does on Now (the view runs it). <see cref="NowViewModel.MapKey"/> decides.</summary>
+public enum NowKey { None, Start, Done, More, NotForMe, QuickWins, Triage, Undo, Retry, Note, AllTasks, Chase, StillWaiting }
+
+/// <summary>
+/// The main surface: one Now card, the next two, a quiet triage count and the "Quick wins first" switch.
+/// A 10-minute focus stays on its task even if the ranking changes underneath it.
+/// </summary>
+public sealed class NowViewModel : Observable
+{
+    public static readonly TimeSpan FocusLength = TimeSpan.FromMinutes(10);
+
+    /// <summary>The longest the card goes without a refresh (snoozes waking, the triage count, the tray).</summary>
+    public static readonly TimeSpan RefreshEvery = TimeSpan.FromMinutes(1);
+
+    /// <summary>How long "Done · Undo" stays after an action.</summary>
+    public static readonly TimeSpan UndoFor = TimeSpan.FromSeconds(6);
+
+    public const string LoadErrorText = "Can't read your tasks.";
+    public const string SaveErrorText = "Couldn't save that. Try again.";
+
+    private readonly CoreGateway _core;
+    private readonly TimeProvider _clock;
+    private RankedTask? _top;
+    private bool _noteShown;
+    private IMailOpener? _opener;
+    private IMailOpener? _replyOpener;
+    private string? _openMessage;
+    private bool _acting; // an owner action is with Core
+    private int _ownChanges; // owner actions whose new card isn't shown yet
+    private bool _windowVisible;
+    private bool _loaded;
+    private bool _applied; // a card (or the empty state) has been shown once: a task after that arrives unseen
+    private Guid? _lastSurfaced;
+    private bool _energyLow;
+    private int _triageCount, _copilotWaiting;
+    private string? _loadError;
+    private string? _actionError;
+    private DateTimeOffset _nextRefreshAt;
+    private int _doneToday;
+    private bool _hasEverHadTask;
+    private DateTimeOffset? _nextWake;
+    private IReadOnlyDictionary<Guid, DateTimeOffset?> _since = new Dictionary<Guid, DateTimeOffset?>();
+    private IReadOnlyDictionary<Guid, ReplyOffer> _offers = new Dictionary<Guid, ReplyOffer>();
+    private bool _quickWinsFellBack;
+    private bool _storeTemporary;
+    private (TaskItem Before, string Label, DateTimeOffset Until)? _undo;
+
+    // One refresh runs at a time. A request while one runs bumps the sequence; the running one then drops its
+    // (stale) result and runs again, so the last request always wins and results never land out of order.
+    private readonly object _refreshGate = new();
+    private Task _refreshing = Task.CompletedTask;
+    private bool _refreshRunning;
+    private int _refreshRequested;
+    private FocusState _focus;
+    private DateTimeOffset _focusEnds;
+    private TimeSpan _focusRemaining;
+
+    public NowViewModel(CoreGateway core, TimeProvider clock)
+    {
+        _core = core;
+        _clock = clock;
+        StartFocusCommand = new AsyncCommand(StartFocus, () => ShowCard && !IsWaiting);
+        KeepGoingCommand = new AsyncCommand(StartFocus, () => ShowCard && !IsWaiting);
+        StopFocusCommand = new AsyncCommand(() => { SetFocus(FocusState.Idle); return Task.CompletedTask; });
+        DoneCommand = new AsyncCommand(() => Act((s, id) => s.Done(id), "Done"), () => ShowCard);
+        NotMineCommand = new AsyncCommand(() =>
+        {
+            var drop = IsWaiting; // read here, on the UI thread: a waiting task is dropped, an owed one is "not for me"
+            return Act((s, id) => drop ? s.Drop(id) : s.NotMine(id), drop ? "Dropped" : "Not for me");
+        }, () => ShowCard);
+        ChaseCommand = new AsyncCommand(Chase, () => !_acting && CanChase);
+        StillWaitingCommand = new AsyncCommand(() => Act((s, id) => s.StillWaiting(id), "Still waiting", keepFocus: true), () => !_acting && ShowCard && IsWaiting);
+        SnoozeCommand = new AsyncCommand(p => Snooze(p as SnoozeChoice), () => ShowCard && !IsWaiting);
+        SetEffortCommand = new AsyncCommand(p => SetEffort(p as EffortChoice), () => ShowCard && !IsWaiting);
+        OpenTriageCommand = new AsyncCommand(() => { TriageRequested?.Invoke(); return Task.CompletedTask; });
+        UndoCommand = new AsyncCommand(Undo, () => _undo is not null);
+        RetryCommand = new AsyncCommand(RefreshAsync, () => HasLoadError);
+        OpenInOutlookCommand = new AsyncCommand(OpenInOutlook, () => !_acting && CanOpenInOutlook);
+        NotYetCommand = new AsyncCommand(() => Act((s, id) => s.NotYet(id), "Not yet", keepFocus: true), () => !_acting && ShowReply);
+        ShowReplyCommand = new AsyncCommand(ShowMyReply, () => !_acting && CanShowReply);
+        SetStatusCommand = new AsyncCommand(p => SetStatus(p as StatusChoice), () => ShowCard && !IsWaiting);
+        OpenDetailCommand = new AsyncCommand(() =>
+        {
+            if (TopId is { } id) DetailRequested?.Invoke(id);
+            return Task.CompletedTask;
+        }, () => ShowCard);
+        OpenReplyPanelCommand = new AsyncCommand(() =>
+        {
+            // Offered and opened on the same current item: CanDraftReply judges _top.Item, and so does Open.
+            if (CanDraftReply && _top is { } top && _replyMail is { } mail) ReplyPanel?.Open(top.Item, mail.Mail);
+            return Task.CompletedTask;
+        }, () => CanDraftReply);
+    }
+
+    // The queued mail the "Draft a reply" row reads its subject and time from: the task's newest mail (TaskMail.IdOf), both
+    // from that one message. A miss leaves it null and the next refresh tries again.
+    private (Guid TaskId, string MailId, ReplyMail Mail)? _replyMail;
+    private bool _replyLoading;
+    private Func<string, ReplyMail?>? _mailOf;
+
+    /// <summary>
+    /// Wires "Draft a reply" (<c>docs/DRAFT-REPLY.md</c>): <paramref name="host"/> is the clipboard (null: no row) and
+    /// <paramref name="mailOf"/> reads a queued mail's subject and time by its bare id (it may block, so it runs off the UI
+    /// thread; null: no row). The panel only fills a prompt for the owner to copy; Task never contacts Copilot.
+    /// </summary>
+    public void UseReplyPanel(ICopilotHost? host, Func<string, ReplyMail?>? mailOf)
+    {
+        ReplyPanel?.Close();
+        if (ReplyPanel is { } old) old.PropertyChanged -= OnReplyPanelChanged;
+        _mailOf = mailOf;
+        ReplyPanel = host is null || mailOf is null ? null : new ReplyPanelViewModel(host, _clock);
+        if (ReplyPanel is { } panel) panel.PropertyChanged += OnReplyPanelChanged;
+        _replyMail = null;
+        _replyMiss = null;
+        if (_top is { } top) StartReplyOffer(top.Item);
+        RaiseState();
+    }
+
+    // The panel opening or closing changes whether Start is the default button (Enter in its note box).
+    private void OnReplyPanelChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName is nameof(ReplyPanelViewModel.IsOpen) or "" or null) Raise(nameof(StartIsDefault));
+    }
+
+    /// <summary>The panel under the card; null when the app has no clipboard.</summary>
+    public ReplyPanelViewModel? ReplyPanel { get; private set; }
+
+    /// <summary>The More menu shows "Draft a reply": a mail task in English mail with a sender and subject, on an idle card.</summary>
+    public bool CanDraftReply => ReplyOfferedForCard && _replyMail is { } m && m.MailId == TaskMail.IdOf(_top!.Item);
+
+    // The row would be offered for this card on the mail already read, whichever mail is its newest now. A newer mail
+    // (a reply arriving) makes the row wait for its read, but an open panel stays open meanwhile (RaiseState).
+    private bool ReplyOfferedForCard => ReplyPanel is not null && IsIdle && !IsWaiting && _top is { } top
+        && _replyMail is { } m && m.TaskId == top.Item.Id && ReplyPanelViewModel.IsOffered(top.Item, m.Mail.Subject);
+
+    /// <summary>The More menu row: opens the panel under the card.</summary>
+    public AsyncCommand OpenReplyPanelCommand { get; }
+
+    // Reads the mail's subject and time off the UI thread, then keeps them if the card is still on that task. Every refresh
+    // calls this: a miss (no row yet, Outlook slow, a throw) is tried again, not kept; a card whose newest mail changed reloads.
+    private void StartReplyOffer(TaskItem item)
+    {
+        if (ReplyPanel is null || _mailOf is not { } mailOf || _replyLoading || TaskMail.IdOf(item) is not { } mailId) return;
+        if (_replyMail is { } have && have.TaskId == item.Id && have.MailId == mailId) return;
+        // A permanent miss is not re-read on every refresh: once per ReplyRetryEvery, or at once for another mail.
+        if (_replyMiss is { } miss && miss.TaskId == item.Id && miss.MailId == mailId && _clock.GetUtcNow() - miss.At < ReplyRetryEvery) return;
+        _replyLoading = true;
+        _ = LoadReplyOffer(item.Id, mailId, mailOf);
+    }
+
+    /// <summary>How long a mail that couldn't be read for "Draft a reply" is left alone before the next try.</summary>
+    public static readonly TimeSpan ReplyRetryEvery = TimeSpan.FromSeconds(30);
+
+    private (Guid TaskId, string MailId, DateTimeOffset At)? _replyMiss;
+
+    private async Task LoadReplyOffer(Guid taskId, string mailId, Func<string, ReplyMail?> mailOf)
+    {
+        ReplyMail? mail = null;
+        try { mail = await Task.Run(() => mailOf(mailId)); }
+        catch (Exception ex) { UiLog.Error("now reply mail", ex); }
+        _replyLoading = false;
+        if (_top?.Item.Id != taskId)
+        {
+            if (_top is { } now) StartReplyOffer(now.Item); // the card moved on while this read ran
+            return;
+        }
+        if (mail is null || string.IsNullOrWhiteSpace(mail.Subject))
+        {
+            _replyMiss = (taskId, mailId, _clock.GetUtcNow()); // tried again after ReplyRetryEvery, or at once for another mail
+            return;
+        }
+        _replyMiss = null;
+        _replyMail = (taskId, mailId, mail with { Subject = mail.Subject.Trim() });
+        Raise(nameof(CanDraftReply));
+        OpenReplyPanelCommand.RaiseCanExecuteChanged();
+        // A panel left open while a newer mail was read takes it in now (its note stays), or closes if the row isn't offered for it.
+        if (ReplyPanel is { IsOpen: true } panel && _top is { } top)
+        {
+            if (CanDraftReply) panel.Update(top.Item, _replyMail.Value.Mail);
+            else panel.Close();
+        }
+    }
+
+    /// <summary>The card's "Add update…" and "Details": show this task's page (the view opens it).</summary>
+    public event Action<Guid>? DetailRequested;
+
+    public AsyncCommand OpenDetailCommand { get; }
+
+    /// <summary>Parameter: a <see cref="StatusChoice"/> from <see cref="StatusChoices"/>. The ticked one does nothing; "No status" clears.</summary>
+    public AsyncCommand SetStatusCommand { get; }
+
+    /// <summary>The "Set status" menu: None, In progress, Waiting on someone, the Now task's ticked.</summary>
+    public IReadOnlyList<StatusChoice> StatusChoices() => TaskText.StatusChoices(_top?.Item.Progress ?? TaskProgress.None);
+
+    // The ticked choice does nothing, as on the detail page.
+    private Task SetStatus(StatusChoice? choice)
+    {
+        if (choice is null || choice.IsCurrent || IsWaiting) return Task.CompletedTask;
+        var progress = choice.Progress;
+        return Act((s, id) => s.SetProgress(id, progress), progress == TaskProgress.None ? "Status cleared" : $"Status: {TaskText.StatusLabel(progress)}", keepFocus: true);
+    }
+
+    /// <summary>Wires "Open in Outlook" (set once sync exists). Null (a fake-mail run, no Outlook) hides the button.
+    /// <paramref name="replyOpener"/> is the one "Show my reply" uses; it defaults to <paramref name="opener"/> (a fake-mail
+    /// run gives its own, so the offer can be tested without Outlook).</summary>
+    public void UseMailOpener(IMailOpener? opener, IMailOpener? replyOpener = null)
+    {
+        _opener = opener;
+        _replyOpener = replyOpener ?? opener;
+        RaiseState();
+    }
+
+    /// <summary>The owner asked for triage (the count was clicked).</summary>
+    public event Action? TriageRequested;
+
+    /// <summary>The 10 minutes are up. The app tells the owner quietly (balloon, taskbar flash); it never takes focus.</summary>
+    public event Action? FocusEnded;
+
+    /// <summary>A refresh finished; the app should refresh again at <see cref="NextRefreshAt"/>.</summary>
+    public event Action? RefreshScheduled;
+
+    /// <summary>The Now task changed (null: nothing to do). The tray tooltip follows this.</summary>
+    public event Action<string?>? NowChanged;
+
+    /// <summary>The tray tooltip changed (the task, or the time left while a focus runs).</summary>
+    public event Action<string>? TrayTooltipChanged;
+
+    public AsyncCommand StartFocusCommand { get; }
+    public AsyncCommand KeepGoingCommand { get; }
+    public AsyncCommand StopFocusCommand { get; }
+    public AsyncCommand DoneCommand { get; }
+    public AsyncCommand NotMineCommand { get; }
+
+    /// <summary>Parameter: a <see cref="SnoozeChoice"/> from <see cref="SnoozeChoices"/>.</summary>
+    public AsyncCommand SnoozeCommand { get; }
+
+    /// <summary>Parameter: an <see cref="EffortChoice"/> from <see cref="EffortChoices"/>.</summary>
+    public AsyncCommand SetEffortCommand { get; }
+
+    public AsyncCommand OpenTriageCommand { get; }
+    public AsyncCommand UndoCommand { get; }
+
+    /// <summary>The card is about to show another task, or a task arrives on the empty card, and no action on it asked for
+    /// that (a sync, a snooze waking): the owner hasn't seen it, so the view takes focus off the card's buttons and holds
+    /// its keys until it has been on screen a moment.</summary>
+    public event Action? CardSwapped;
+    public AsyncCommand RetryCommand { get; }
+    public AsyncCommand OpenInOutlookCommand { get; }
+
+    /// <summary>Waiting on others: the Now task is one the owner is waiting on, not one they owe (docs/SENT-ITEMS.md, F7).</summary>
+    public bool IsWaiting => _top?.Item.Direction == TaskDirection.Waiting;
+
+    /// <summary>"Chase": opens the sent mail the ask was in (owner answer 10: a draft is a write to the mailbox). Reply all is one click from there.</summary>
+    public AsyncCommand ChaseCommand { get; }
+
+    /// <summary>"Still waiting": the next chase moves two working days on (an owner action).</summary>
+    public AsyncCommand StillWaitingCommand { get; }
+
+    /// <summary>"Drop" (N): stops waiting without an answer; the same command as "Not for me", which a waiting task doesn't have.</summary>
+    public AsyncCommand DropCommand => NotMineCommand;
+
+    /// <summary>Enter starts the timer only on an owed card: a waiting card's default button is Chase, never Start. Not while the
+    /// Draft a reply panel is open either: Enter in its note box would start the timer (audit F1).</summary>
+    public bool StartIsDefault => IsIdle && !IsWaiting && ReplyPanel is not { IsOpen: true };
+
+    // Chase opens a sent mail, as "Show my reply" does, so it uses that opener (a fake-mail run's own records the id).
+    public bool CanChase => IsIdle && IsWaiting && _replyOpener is not null && TaskMail.SentIdOf(_top?.Item) is not null;
+
+    /// <summary>Whether the main window can be seen. Waiting tasks come back through <see cref="TaskService.Now"/>, which
+    /// counts a task as shown and a comeback as used, so with waiting on the card asks it only while the window is up: a
+    /// refresh nobody sees (tray tooltip, a background change) uses the owner's own ranking and leaves waiting tasks alone.
+    /// Set by the app on show and hide; coming up refreshes the card.</summary>
+    public bool WindowVisible
+    {
+        get => _windowVisible;
+        set
+        {
+            if (!Set(ref _windowVisible, value)) return;
+            if (!value)
+            {
+                ReplyPanel?.Close(); // hidden: nothing is kept (docs/DRAFT-REPLY.md)
+                return;
+            }
+            _ = RefreshAsync();
+        }
+    }
+
+    /// <summary>"Not yet" on the reply line: hides the offer for good (an owner action; nothing else changes).</summary>
+    public AsyncCommand NotYetCommand { get; }
+
+    /// <summary>"Show my reply": opens the sent mail in Outlook by its entry id. Reads nothing.</summary>
+    public AsyncCommand ShowReplyCommand { get; }
+
+    /// <summary>The offer to close the Now task because the owner replied on its thread (null: none, or the switch is off).</summary>
+    public ReplyOffer? Reply => _top is { } t && _offers.TryGetValue(t.Item.Id, out var offer) ? offer : null;
+
+    /// <summary>The reply line shows in the nudge line's place, on the plain card only; "Not yet" with it.</summary>
+    public bool ShowReply => Reply is not null && ShowChrome && ShowCard;
+    public string ReplyText => Reply?.Line ?? string.Empty;
+
+    /// <summary>"Show my reply" is offered: there is a sent mail to show and something can open it.</summary>
+    public bool CanShowReply => ShowReply && IsIdle && _replyOpener is not null && !string.IsNullOrEmpty(Reply?.ReplyId);
+
+    /// <summary>The Now task came from an Outlook mail and Outlook can be asked to show it. Hidden while focusing, like
+    /// the rest of the chrome.</summary>
+    public bool CanOpenInOutlook => _opener is not null && IsIdle && TaskMail.IdOf(_top?.Item) is not null;
+
+    /// <summary>A quiet line when the mail couldn't be opened; empty otherwise. Cleared when the Now task changes.</summary>
+    public string? OpenMessage { get => _openMessage; private set { if (Set(ref _openMessage, value)) Raise(nameof(HasOpenMessage)); } }
+    public bool HasOpenMessage => !string.IsNullOrEmpty(_openMessage);
+
+    public ObservableCollection<NextRow> Next { get; } = [];
+
+    public bool HasTop => _top is not null;
+
+    /// <summary>The card shows: there is a task and the last load worked (a failed load replaces the card). A running
+    /// or just-ended focus keeps its card, so the timer and Done stay; the error shows inline instead.</summary>
+    public bool ShowCard => HasTop && (!HasLoadError || _focus != FocusState.Idle);
+
+    /// <summary>The load failed and there is no focus card to keep: "Can't read your tasks." and Retry.</summary>
+    public bool ShowLoadError => HasLoadError && !ShowCard;
+
+    /// <summary>The nudge pill shows on the plain card, not on the focus screen.</summary>
+    public bool ShowNudge => HasNudge && ShowChrome && !ShowReply;
+
+    /// <summary>Nothing active, as of a load that worked. A failed load shows its error, not "Nothing to do".</summary>
+    public bool IsEmpty => _loaded && _loadError is null && _top is null;
+    public Guid? TopId => _top?.Item.Id;
+    public string Summary => _top?.Item.Summary ?? string.Empty;
+
+    /// <summary>Why it's first. The requester weight ("×2") is left out when the nudge pill already speaks for it.</summary>
+    public string Explanation => _top is null ? string.Empty
+        : TaskText.Card(ShowReply ? ReplyOffer.WithoutExplanation(_top.Explanation)
+                : HasNudge ? Regex.Replace(_top.Explanation, @" \(×[^)]*\)", string.Empty) : _top.Explanation, _top.Item.Progress,
+            _since.TryGetValue(_top.Item.Id, out var at) && at is { } when ? TaskText.Since(when, _clock) : null);
+    /// <summary>The Now task's note: the whole text of a capture (the summary is one line of it). Null: none.</summary>
+    public string? Note => _top?.Item.Notes is { } n ? CaptureText.Cut(n, CaptureText.NotesLength, CaptureText.CutMarker) : null;
+
+    /// <summary>The card offers "Show note". Hidden while focusing, like the rest of the chrome.</summary>
+    public bool HasNote => !string.IsNullOrWhiteSpace(Note) && IsIdle;
+
+    /// <summary>The note is open (the toggle's checked state). Closed by default, and again whenever the Now task
+    /// changes or a focus starts or ends.</summary>
+    public bool NoteShown
+    {
+        get => _noteShown && HasNote;
+        set
+        {
+            if (!Set(ref _noteShown, value && HasNote)) return;
+            Raise(nameof(NoteToggleText));
+        }
+    }
+
+    public string NoteToggleText => NoteShown ? "Hide note" : "Show note";
+
+    public string? NudgeText => _top?.NudgeText;
+    public bool HasNudge => !string.IsNullOrEmpty(NudgeText);
+    public bool HasNext => Next.Count > 0 && ShowChrome && !HasLoadError;
+
+    /// <summary>The load failed: the card is replaced by "Can't read your tasks." and Retry.</summary>
+    public bool HasLoadError => _loadError is not null;
+
+    /// <summary>The store couldn't open; the app runs in memory. A banner says so for the whole session.</summary>
+    public bool StoreTemporary => _storeTemporary;
+
+    public void MarkStoreTemporary()
+    {
+        _storeTemporary = true;
+        Raise(nameof(StoreTemporary));
+    }
+
+    public EmptyKind EmptyKind =>
+        TriageCount > 0 ? EmptyKind.TriageWaiting
+        : _nextWake is not null ? EmptyKind.Snoozed
+        : _hasEverHadTask ? EmptyKind.AllDone
+        : EmptyKind.FirstRun;
+
+    public string EmptyTitle => EmptyKind switch
+    {
+        EmptyKind.FirstRun => "Nothing yet.",
+        EmptyKind.AllDone => "All clear.",
+        EmptyKind.Snoozed => $"Next up {WhenText(_nextWake!.Value)}.",
+        _ => "Nothing to do yet.",
+    };
+
+    public string EmptyDetail => EmptyKind switch
+    {
+        EmptyKind.AllDone or EmptyKind.Snoozed when _doneToday > 0 => $"{_doneToday} done today.",
+        _ => string.Empty,
+    };
+
+    public bool HasEmptyDetail => EmptyDetail.Length > 0;
+
+    /// <summary>Nothing active, triage waiting: the empty card's primary button.</summary>
+    public bool CanSortTriage => IsEmpty && EmptyKind == EmptyKind.TriageWaiting;
+    public string SortTriageText => TriageCount == 1 ? "Sort 1 new thing" : $"Sort {TriageCount} new things";
+
+    /// <summary>Quick wins first is on but none are left, so the ranking is the normal one.</summary>
+    public bool HasQuickWinsNote => _quickWinsFellBack && HasTop && !HasLoadError;
+    public string QuickWinsNote => "No quick wins left, so this is the usual order.";
+
+    /// <summary>"Done · Undo" shows in place of the status for <see cref="UndoFor"/> after an action.</summary>
+    public bool HasUndo => _undo is not null && !HasStatus;
+    public string UndoLabel => _undo?.Label ?? string.Empty;
+
+    /// <summary>Header count, "Then" and the switch hide while a focus runs or has just ended.</summary>
+    public bool ShowChrome => _focus == FocusState.Idle;
+    public bool ShowTriageLink => HasTriage && ShowChrome;
+
+    public string TrayTooltip => TrayText.Tooltip(_top?.Item.Summary, IsRunning ? _focusRemaining : null);
+
+    public bool EnergyLow
+    {
+        get => _energyLow;
+        set
+        {
+            if (Set(ref _energyLow, value)) _ = RefreshAsync();
+        }
+    }
+
+    public int TriageCount
+    {
+        get => _triageCount;
+        private set
+        {
+            if (!Set(ref _triageCount, value)) return;
+            Raise(nameof(HasTriage));
+            Raise(nameof(TriageText));
+        }
+    }
+
+    public bool HasTriage => TriageCount > 0;
+
+    /// <summary>Copilot proposals waiting for a decision (docs/COPILOT.md): the header menu row reads "From Copilot (3 to look at)".
+    /// Nothing else on Now changes.</summary>
+    public int CopilotWaiting
+    {
+        get => _copilotWaiting;
+        private set
+        {
+            if (Set(ref _copilotWaiting, value)) Raise(nameof(CopilotMenuText));
+        }
+    }
+
+    /// <summary>The header menu row: "From Copilot…", or "From Copilot (3 to look at)" while proposals wait.</summary>
+    public string CopilotMenuText => _copilotWaiting == 0 ? "From Copilot…" : $"From Copilot ({_copilotWaiting} to look at)";
+
+    public string TriageText => TriageCount == 1 ? "1 to triage" : $"{TriageCount} to triage";
+
+    /// <summary>A short error line when Core refused an action; empty otherwise. It stays until the next action,
+    /// so a refresh that follows it can't wipe it. (A failed load replaces the card instead.)</summary>
+    public string? Status => _actionError ?? (HasLoadError && ShowCard ? LoadErrorText : null);
+
+    public bool HasStatus => !string.IsNullOrEmpty(Status);
+
+    /// <summary>When the card should next refresh: a minute from the last refresh, or sooner if a snoozed task
+    /// wakes before then.</summary>
+    public DateTimeOffset NextRefreshAt => _nextRefreshAt;
+
+    /// <summary>How long until <see cref="NextRefreshAt"/>, for the app's timer (at least a second).</summary>
+    public TimeSpan RefreshDelay()
+    {
+        var delay = _nextRefreshAt - _clock.GetUtcNow();
+        return delay < TimeSpan.FromSeconds(1) ? TimeSpan.FromSeconds(1) : delay > RefreshEvery ? RefreshEvery : delay;
+    }
+
+    public FocusState Focus => _focus;
+    public bool IsIdle => _focus == FocusState.Idle && ShowCard;
+    public bool IsRunning => _focus == FocusState.Running;
+    public bool IsEnded => _focus == FocusState.Ended;
+
+    /// <summary>"9:42".</summary>
+    public string FocusRemainingText => $"{(int)_focusRemaining.TotalMinutes}:{_focusRemaining.Seconds:00}";
+
+    /// <summary>0 at the start of a focus, 1 at the end.</summary>
+    public double FocusProgress => 1 - _focusRemaining / FocusLength;
+
+    /// <summary>Snooze options for right now. "Pick a day" is handled by the view with <see cref="SnoozeToDay"/>.</summary>
+    public IReadOnlyList<SnoozeChoice> SnoozeChoices()
+    {
+        var choices = new List<SnoozeChoice>();
+        if (SnoozeTimes.LaterToday(_clock.GetUtcNow(), _clock.LocalTimeZone) is { } later)
+            choices.Add(new($"Later today · {later:HH:mm}", later));
+        choices.Add(new(MorningIsToday() ? "This morning" : "Tomorrow morning", null));
+        return choices;
+    }
+
+    /// <summary>After midnight, the next morning is today's, so it's "this morning", not "tomorrow".</summary>
+    private bool MorningIsToday() =>
+        LocalDate(_core.Service.NextMorning()) == LocalDate(_clock.GetUtcNow());
+
+    private DateOnly LocalDate(DateTimeOffset at) =>
+        DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(at, _clock.LocalTimeZone).DateTime);
+
+    /// <summary>"at 14:30", "tomorrow at 09:00", or "on Fri 12 Dec at 09:00".</summary>
+    private string WhenText(DateTimeOffset at)
+    {
+        var local = TimeZoneInfo.ConvertTime(at, _clock.LocalTimeZone);
+        var days = LocalDate(at).DayNumber - LocalDate(_clock.GetUtcNow()).DayNumber;
+        var day = days <= 0 ? "" : days == 1 ? "tomorrow " : $"on {local:ddd d MMM} ";
+        return $"{day}at {local:HH:mm}";
+    }
+
+    /// <summary>
+    /// What a plain letter does. Only while the window is active and no text box has focus, so typing elsewhere
+    /// (or in a box here) never acts on a task. F start / 10 more min, D done, S or M the More menu, N not for me,
+    /// Q quick wins first, T triage, U undo, R retry, O note, L all tasks. On a waiting card: C chase, W still waiting,
+    /// D done, N drop (F and S/M, which start, snooze and set effort, do nothing there).
+    /// </summary>
+    public NowKey MapKey(char letter, bool windowActive, bool textHasFocus)
+    {
+        if (!windowActive || textHasFocus) return NowKey.None;
+        return char.ToUpperInvariant(letter) switch
+        {
+            'U' when _undo is not null => NowKey.Undo, // the Undo row stays usable even if a refresh failed
+            'R' when HasLoadError => NowKey.Retry,
+            _ when ShowLoadError => NowKey.None,
+            'F' when ShowCard && !IsRunning && !IsWaiting => NowKey.Start,
+            'C' when CanChase => NowKey.Chase,
+            'W' when IsIdle && IsWaiting => NowKey.StillWaiting,
+            'D' when ShowCard => NowKey.Done,
+            'S' or 'M' when ShowCard && !IsRunning && !IsWaiting => NowKey.More,
+            'N' when IsIdle => NowKey.NotForMe,
+            'O' when HasNote => NowKey.Note,
+            'L' when HasNext => NowKey.AllTasks,
+            'Q' when ShowChrome => NowKey.QuickWins,
+            'T' when ShowChrome && HasTriage => NowKey.Triage,
+            _ => NowKey.None,
+        };
+    }
+
+    /// <summary>The first day the "pick a day" calendar allows.</summary>
+    public DateOnly FirstPickableDay =>
+        DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(_clock.GetUtcNow(), _clock.LocalTimeZone).DateTime).AddDays(1);
+
+    public Task SnoozeToDay(DateOnly day) =>
+        Snooze(new SnoozeChoice(day.ToString("D"),
+            SnoozeTimes.MorningOf(day, _core.Service.Options.MorningHour, _clock.LocalTimeZone)));
+
+    /// <summary>Reloads the card (waking any snoozed task whose time has come). Safe to call often: calls while
+    /// one runs are folded into one more run, and the returned task completes when the latest request is shown.</summary>
+    public Task RefreshAsync()
+    {
+        lock (_refreshGate)
+        {
+            _refreshRequested++;
+            if (_refreshRunning) return _refreshing;
+            _refreshRunning = true;
+            return _refreshing = RefreshLoopAsync();
+        }
+    }
+
+    private async Task RefreshLoopAsync()
+    {
+        while (true)
+        {
+            int seq;
+            lock (_refreshGate) seq = _refreshRequested;
+            await RefreshOnceAsync(seq);
+            lock (_refreshGate)
+            {
+                if (_refreshRequested != seq) continue;
+                _refreshRunning = false;
+                return;
+            }
+        }
+    }
+
+    private bool IsStale(int seq)
+    {
+        lock (_refreshGate) return _refreshRequested != seq;
+    }
+
+    private async Task RefreshOnceAsync(int seq)
+    {
+        var energyLow = _energyLow;
+        var keep = _top?.Item.Id;
+        // Waiting tasks join the ranking only for a window someone can see, and not under a running focus (Now's three
+        // would end a focus whose task slipped to fourth).
+        var seen = _windowVisible && _focus == FocusState.Idle;
+        try
+        {
+            var (ranked, triage, wake, done, fellBack, ever, since, offers, copilot) = await _core.RunAsync(s =>
+            {
+                var withWaiting = seen && s.Options.TrackWaiting;
+                IReadOnlyList<RankedTask> Rank(bool low)
+                {
+                    if (!withWaiting) return s.RankActive(low);
+                    var now = s.Now(low);
+                    return now.Top is null ? [] : [now.Top, .. now.Next];
+                }
+                // Quick wins first with none left: show the usual order (and say so) rather than a reshuffle. Decided on the
+                // owner's own ranking first, so Now() (which marks what it returns as shown) runs once, for what is kept.
+                var owed = energyLow ? s.RankActive(true) : null;
+                var fellBack = owed is { Count: > 0 } && !owed.Any(r => r.Item.Effort == Effort.Quick);
+                // Without waiting tasks the owed ranking just made is the card's own: no second RankActive.
+                var ranked = !withWaiting && owed is not null && !fellBack ? owed : Rank(energyLow && !fellBack);
+                var (triage, wake, done) = (s.TriageQueue().Count, s.NextSnoozeWake(), s.DoneToday().Count);
+                // First run means the store has never held a task, not "nothing today" (only asked when Now is empty).
+                var ever = ranked.Count > 0 || triage > 0 || wake is not null || done > 0 || s.HasAnyTask();
+                // When the status was set, for "Waiting on someone · since Tue": the newest line that isn't an undo and
+                // names the current status (an Undo writes a fresh line, which would read "since today"). Only for
+                // the tasks the card can show: the first, and the one a running focus keeps.
+                var since = ranked.Where(r => r.Item.Progress != TaskProgress.None && (r == ranked[0] || r.Item.Id == keep))
+                    .ToDictionary(r => r.Item.Id, r => s.History(r.Item.Id).FirstOrDefault(e =>
+                        e.Kind == TaskEventKind.Progress && e.Cause != TaskEventCause.Undo && e.New == TaskEvent.ProgressName(r.Item.Progress))?.At);
+                // The offer to close on a reply, for the same two tasks the card can show.
+                var offers = ranked.Where(r => r == ranked[0] || r.Item.Id == keep)
+                    .Select(r => (r.Item.Id, Offer: ReplyOffer.For(s, r.Item, _clock)))
+                    .Where(o => o.Offer is not null).ToDictionary(o => o.Id, o => o.Offer!);
+                return (ranked, triage, wake, done, fellBack, ever, since, offers, s.PendingProposalCount());
+            });
+            if (IsStale(seq)) return; // a newer request is queued; its result replaces this one
+            _loaded = true;
+            (_doneToday, _nextWake, _quickWinsFellBack, _hasEverHadTask, _since, _offers) = (done, wake, fellBack, ever, since, offers);
+            TriageCount = triage;
+            CopilotWaiting = copilot;
+            SetLoadError(null);
+            Apply(ranked);
+            ScheduleNext(wake);
+        }
+        catch (Exception ex)
+        {
+            UiLog.Error("now refresh", ex);
+            if (IsStale(seq)) return;
+            SetLoadError(LoadErrorText);
+            ScheduleNext(null);
+        }
+    }
+
+    private void ScheduleNext(DateTimeOffset? wake)
+    {
+        var now = _clock.GetUtcNow();
+        var next = now + RefreshEvery;
+        if (wake is { } w && w < next) next = w < now ? now : w;
+        _nextRefreshAt = next;
+        Raise(nameof(NextRefreshAt));
+        RefreshScheduled?.Invoke();
+    }
+
+    /// <summary>Called every second by the view while a focus runs or Undo shows.</summary>
+    public void Tick()
+    {
+        if (_undo is { } u && _clock.GetUtcNow() >= u.Until) SetUndo(null);
+        if (_focus != FocusState.Running) return;
+        var left = _focusEnds - _clock.GetUtcNow();
+        if (left <= TimeSpan.Zero)
+        {
+            SetRemaining(TimeSpan.Zero);
+            SetFocus(FocusState.Ended);
+            FocusEnded?.Invoke();
+            return;
+        }
+        SetRemaining(left);
+    }
+
+    private void Apply(IReadOnlyList<RankedTask> ranked)
+    {
+        // Read the focus now, not when the refresh started: a focus may have begun while Core was queried.
+        // A running focus keeps its task as long as the task is still active.
+        var focusedId = _focus == FocusState.Idle ? null : _top?.Item.Id;
+        var top = (focusedId is { } f ? ranked.FirstOrDefault(r => r.Item.Id == f) : null) ?? ranked.FirstOrDefault();
+        if (top is null || top.Item.Id != focusedId) SetFocus(FocusState.Idle);
+
+        var changed = top?.Item.Id != _top?.Item.Id;
+        if (changed)
+        {
+            // A task arriving on the empty card counts too; the first card after start replaces nothing.
+            if ((_top is not null || _applied) && _ownChanges == 0) CardSwapped?.Invoke();
+            _noteShown = false;
+            OpenMessage = null;
+            ReplyPanel?.Close(); // the owner's note and prompt belong to the card they were written on
+            _replyMail = null;
+        }
+        _top = top;
+        _applied = true;
+        if (top is not null) StartReplyOffer(top.Item); // every refresh: a miss is retried, a changed mail reloads
+        Next.Clear();
+        foreach (var r in ranked.Where(r => r != top).Take(2))
+            Next.Add(new NextRow(r.Item.Id, r.Item.Summary, ThenHint(TaskText.Card(r.Explanation, r.Item.Progress))));
+
+        RaiseState();
+        NowChanged?.Invoke(top?.Item.Summary);
+        TrayTooltipChanged?.Invoke(TrayTooltip);
+        if (top is not null && top.Item.Id != _lastSurfaced)
+        {
+            _lastSurfaced = top.Item.Id;
+            var id = top.Item.Id;
+            _ = _core.RunAsync(s => s.MarkSurfaced(id));
+        }
+    }
+
+    /// <summary>A "Then" row's hint: the due date if there is one, otherwise how long it has waited. Never a lone
+    /// "quick win" or a requester.</summary>
+    public static string ThenHint(string explanation)
+    {
+        var parts = explanation.Split(" · ");
+        var hint = parts.FirstOrDefault(p => p.StartsWith("Due") || p.StartsWith("Overdue"))
+                   ?? parts.FirstOrDefault(p => p.StartsWith("waiting") || p.StartsWith("asked ") && p.EndsWith(" ago") || p == "asked today")
+                   ?? parts[0];
+        hint = hint.Length == 0 ? hint : char.ToUpperInvariant(hint[0]) + hint[1..];
+        // A Waiting task keeps its status on the row ("Asked 3 days ago · Waiting on someone"), not only its age.
+        var waiting = TaskText.StatusLabel(TaskProgress.Waiting);
+        return parts.Contains(waiting) && hint != waiting ? $"{hint} · {waiting}" : hint;
+    }
+
+    /// <summary>Everything the card, empty state and footer show changed (one refresh, an error, Undo).</summary>
+    private void RaiseState()
+    {
+        // The panel lives only while the row would still be offered for this card: a focus, a move to Waiting or a card that
+        // is no longer a mail task drops it and the note. A newer mail on the card (its read pending) does not: the panel
+        // stays on the mail it has until LoadReplyOffer brings the new one. It follows the current item (the Yes gate reads
+        // the latest summary and sender).
+        if (ReplyPanel is { IsOpen: true } panel)
+        {
+            if (ReplyOfferedForCard && _top is { } shown && _replyMail is { } mail) panel.Update(shown.Item, mail.Mail);
+            else panel.Close();
+        }
+        Raise(string.Empty);
+        foreach (var c in new[] { StartFocusCommand, KeepGoingCommand, DoneCommand, NotMineCommand, SnoozeCommand,
+                     SetEffortCommand, UndoCommand, RetryCommand, OpenInOutlookCommand, SetStatusCommand, OpenDetailCommand,
+                     NotYetCommand, ShowReplyCommand, ChaseCommand, StillWaitingCommand, OpenReplyPanelCommand })
+            c.RaiseCanExecuteChanged();
+    }
+
+    private Task StartFocus()
+    {
+        _focusEnds = _clock.GetUtcNow() + FocusLength;
+        SetRemaining(FocusLength);
+        SetFocus(FocusState.Running);
+        return Task.CompletedTask;
+    }
+
+    private Task Snooze(SnoozeChoice? choice)
+    {
+        if (choice is null || IsWaiting) return Task.CompletedTask;
+        return choice.Until is { } until
+            ? Act((s, id) => s.Snooze(id, until), "Snoozed")
+            : Act((s, id) => s.SnoozeUntilNextMorning(id), "Snoozed");
+    }
+
+    public IReadOnlyList<EffortChoice> EffortChoices() =>
+        new[] { Effort.Quick, Effort.Medium, Effort.Large }
+            .Select(e => new EffortChoice(e.ToString(), e, _top?.Item.Effort == e)).ToList();
+
+    // A correction isn't the end of anything, so "Keep going?" stays up.
+    private Task SetEffort(EffortChoice? choice) =>
+        choice is null || IsWaiting || choice.Effort == _top?.Item.Effort
+            ? Task.CompletedTask
+            : Act((s, id) => s.SetEffort(id, choice.Effort), $"Effort: {choice.Label}", keepFocus: true);
+
+    private async Task OpenInOutlook()
+    {
+        if (_opener is not { } opener || !CanOpenInOutlook) return;
+        var item = _top!.Item;
+        OpenMessage = null;
+        var message = TaskMail.Message(await TaskMail.OpenAsync(opener, TaskMail.IdOf(item)!, "now"));
+        if (message is not null && TopId == item.Id) OpenMessage = message; // not on the next task, if it moved on
+    }
+
+    private async Task Chase()
+    {
+        if (_replyOpener is not { } opener || !CanChase) return;
+        var item = _top!.Item;
+        OpenMessage = null;
+        var message = TaskMail.Message(await TaskMail.OpenAsync(opener, TaskMail.SentIdOf(item)!, "now chase"));
+        if (message is not null && TopId == item.Id) OpenMessage = message;
+    }
+
+    private async Task ShowMyReply()
+    {
+        if (_replyOpener is not { } opener || Reply is not { ReplyId: { Length: > 0 } replyId } || !CanShowReply) return;
+        var id = _top!.Item.Id;
+        OpenMessage = null;
+        var message = TaskMail.Message(await TaskMail.OpenAsync(opener, replyId, "now reply"));
+        if (message is not null && TopId == id) OpenMessage = message; // not on the next task, if it moved on
+    }
+
+    /// <summary>Runs an action on the Now task. The id is read here, on the UI thread, before going to Core.</summary>
+    /// <summary>On success, offers Undo for <see cref="UndoFor"/> with <paramref name="label"/> ("Done").</summary>
+    private async Task Act(Func<TaskService, Guid, TaskItem> action, string label, bool keepFocus = false)
+    {
+        if (!ShowCard) return;
+        var id = _top!.Item.Id;
+        SetActionError(null);
+        SetUndo(null);
+        _acting = true;
+        _ownChanges++;
+        RaiseActing();
+        try
+        {
+            var before = await _core.ActAsync(s =>
+            {
+                var before = s.Get(id) ?? throw new KeyNotFoundException($"No task {id}.");
+                action(s, id);
+                return before;
+            });
+            if (TopId == id && !keepFocus) SetFocus(FocusState.Idle);
+            SetUndo((before, label, _clock.GetUtcNow() + UndoFor));
+        }
+        catch (Exception ex)
+        {
+            UiLog.Error("now action", ex);
+            SetActionError(SaveErrorText);
+        }
+        finally
+        {
+            _acting = false;
+            RaiseActing();
+        }
+        try { await RefreshAsync(); }
+        finally { _ownChanges--; }
+    }
+
+    // An action is with Core (or has come back): every command that waits for it re-reads whether it can run.
+    private void RaiseActing()
+    {
+        foreach (var c in new[] { OpenInOutlookCommand, ChaseCommand, StillWaitingCommand }) c.RaiseCanExecuteChanged();
+    }
+
+    private async Task Undo()
+    {
+        if (_undo is not { } u) return;
+        SetUndo(null);
+        SetActionError(null);
+        _ownChanges++;
+        try
+        {
+            await _core.ActAsync(s => s.Restore(u.Before));
+        }
+        catch (Exception ex)
+        {
+            UiLog.Error("now undo", ex);
+            SetActionError(SaveErrorText);
+        }
+        try { await RefreshAsync(); }
+        finally { _ownChanges--; }
+    }
+
+    private void SetUndo((TaskItem Before, string Label, DateTimeOffset Until)? undo)
+    {
+        if (_undo is null && undo is null) return;
+        _undo = undo;
+        Raise(nameof(HasUndo));
+        Raise(nameof(UndoLabel));
+        UndoCommand.RaiseCanExecuteChanged();
+    }
+
+    private void SetLoadError(string? text)
+    {
+        if (_loadError == text) return;
+        _loadError = text;
+        RaiseState();
+    }
+
+    private void SetActionError(string? text)
+    {
+        if (_actionError == text) return;
+        _actionError = text;
+        RaiseStatus();
+    }
+
+    private void RaiseStatus()
+    {
+        Raise(nameof(Status));
+        Raise(nameof(HasStatus));
+        Raise(nameof(HasUndo));
+    }
+
+    private void SetFocus(FocusState state)
+    {
+        if (_focus == state) return;
+        _focus = state;
+        _noteShown = false;
+        Raise(nameof(Focus));
+        RaiseState(); // the card, the load-error card, the pill and the chrome all depend on the focus
+        TrayTooltipChanged?.Invoke(TrayTooltip);
+    }
+
+    private void SetRemaining(TimeSpan left)
+    {
+        _focusRemaining = left;
+        Raise(nameof(FocusRemainingText));
+        Raise(nameof(FocusProgress));
+        if (_focus == FocusState.Running) TrayTooltipChanged?.Invoke(TrayTooltip);
+    }
+}

@@ -1,0 +1,38 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <!-- 10.0.19041 for Windows.Media.Ocr (screen capture). -->
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <!-- The WinForms analyzer wants DPI set in code; this is a WPF app and WPF reads it from the manifest.
+         WFAC010 was renamed WFO0003 in the .NET 9+ WinForms analyzers. -->
+    <NoWarn>$(NoWarn);WFAC010;WFO0003</NoWarn>
+    <UseWPF>true</UseWPF>
+    <!-- Only for System.Drawing.Icon (the tray icon's HICON, Shell/TrayIcon.cs); WPF has no tray control. -->
+    <UseWindowsForms>true</UseWindowsForms>
+    <AssemblyName>Task</AssemblyName>
+    <!-- The one place the version lives: tools/installer.ps1 passes it to installer/Task.iss as /DAppVersion. -->
+    <Version>0.1.0</Version>
+    <ApplicationIcon>Assets\Icons\Task.ico</ApplicationIcon>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- WinForms implicit usings clash with WPF names (Application, MessageBox, ...). -->
+    <Using Remove="System.Windows.Forms" />
+    <Using Remove="System.Drawing" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- Bundled so nothing depends on system fonts or icons (docs/ui/DESIGN.md). -->
+    <Resource Include="Assets\Fonts\*.ttf" />
+    <Resource Include="Assets\Icons\*.ico" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="TaskApp.App.Tests" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\TaskApp.Core\TaskApp.Core.csproj" />
+    <ProjectReference Include="..\TaskApp.Ui\TaskApp.Ui.csproj" />
+    <ProjectReference Include="..\TaskApp.Extraction\TaskApp.Extraction.csproj" />
+    <ProjectReference Include="..\TaskApp.Outlook\TaskApp.Outlook.csproj" />
+    <ProjectReference Include="..\TaskApp.Speech\TaskApp.Speech.csproj" />
+  </ItemGroup>
+</Project>

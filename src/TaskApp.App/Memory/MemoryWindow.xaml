@@ -1,0 +1,152 @@
+<Window x:Class="TaskApp.App.Memory.MemoryWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:ui="clr-namespace:TaskApp.App.Controls"
+        xmlns:core="clr-namespace:TaskApp.Core;assembly=TaskApp.Core"
+        AutomationProperties.AutomationId="MemoryWindow"
+        Title="What Task knows" Width="480" MinWidth="480" MaxWidth="480" Height="680" MinHeight="480"
+        Style="{StaticResource Window.Panel}" WindowStartupLocation="CenterScreen" ShowInTaskbar="False">
+    <Window.Resources>
+        <BooleanToVisibilityConverter x:Key="Shown"/>
+        <!-- A line that takes no space when empty, and is announced when it changes. -->
+        <Style x:Key="Memory.Line" TargetType="TextBlock" BasedOn="{StaticResource Text.Muted}">
+            <Setter Property="AutomationProperties.LiveSetting" Value="Polite"/>
+            <Style.Triggers>
+                <Trigger Property="Text" Value="">
+                    <Setter Property="Visibility" Value="Collapsed"/>
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+        <Style x:Key="Memory.NoWhy" TargetType="TextBlock" BasedOn="{StaticResource Text.Hint}">
+            <Style.Triggers>
+                <Trigger Property="Text" Value="">
+                    <Setter Property="Visibility" Value="Collapsed"/>
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+    </Window.Resources>
+
+    <DockPanel>
+        <!-- Outside the scroller, so an action's result shows wherever the page is scrolled to. The hidden two lines
+             hold its place, so nothing moves when it appears. -->
+        <Grid DockPanel.Dock="Bottom" Margin="24,4,24,12">
+            <TextBlock Style="{StaticResource Text.Muted}" Visibility="Hidden" Text="&#10;"/>
+            <TextBlock Style="{StaticResource Memory.Line}" Foreground="{DynamicResource Brush.Error}"
+                       Text="{Binding Error, NotifyOnTargetUpdated=True}" Binding.TargetUpdated="OnAnnounce"/>
+            <TextBlock Style="{StaticResource Memory.Line}"
+                       Text="{Binding Notice, NotifyOnTargetUpdated=True}" Binding.TargetUpdated="OnAnnounce"/>
+        </Grid>
+
+        <ScrollViewer VerticalScrollBarVisibility="Auto" Focusable="False">
+            <StackPanel Margin="{StaticResource Pad.Window}">
+                <TextBlock Style="{StaticResource Text.Subtitle}" Margin="0,8,0,0" TextWrapping="Wrap"
+                           AutomationProperties.HeadingLevel="Level1" Text="What Task knows about your work"/>
+                <TextBlock Style="{StaticResource Text.Muted}" Margin="0,8,0,0" Visibility="{Binding IsEmpty, Converter={StaticResource Shown}}"
+                           Text="Nothing yet. When you change the effort on a few similar tasks, Task notes it here. Add your own notes any time."/>
+                <StackPanel Margin="0,8,0,0" Visibility="{Binding LoadFailed, Converter={StaticResource Shown}}">
+                    <TextBlock Style="{StaticResource Text.Error}" Text="Can't read your notes."/>
+                    <Button Style="{StaticResource Button.Secondary}" HorizontalAlignment="Left" Margin="0,8,0,0"
+                            Content="Try again" Click="OnTryAgain" IsEnabled="{Binding IsIdle}"/>
+                </StackPanel>
+
+                <ItemsControl x:Name="Notes" ItemsSource="{Binding Groups}" Focusable="False" IsEnabled="{Binding IsIdle}">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <StackPanel>
+                                <TextBlock Style="{StaticResource Text.Section}" Margin="2,20,0,4"
+                                           AutomationProperties.HeadingLevel="Level2" Text="{Binding Heading}"/>
+                                <ItemsControl ItemsSource="{Binding Rows}" Focusable="False">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <StackPanel Margin="0,4,0,4">
+                                                <DockPanel>
+                                                    <Button DockPanel.Dock="Right" Style="{StaticResource Button.Icon}"
+                                                            ui:ButtonIcon.Data="{StaticResource Icon.More}" VerticalAlignment="Top"
+                                                            Tag="{Binding Id}" Click="OnRowMenu" ToolTip="Why, edit, pin or delete"
+                                                            AutomationProperties.AutomationId="{Binding Id, StringFormat='Memory.Row.{0}'}"
+                                                            AutomationProperties.Name="{Binding Sentence, StringFormat='Options for: {0}'}"/>
+                                                    <StackPanel Margin="0,0,8,0">
+                                                        <TextBlock TextWrapping="Wrap" Text="{Binding Sentence}"/>
+                                                        <TextBlock Style="{StaticResource Text.Hint}" Text="{Binding Caption}"/>
+                                                    </StackPanel>
+                                                </DockPanel>
+                                                <StackPanel Margin="12,4,0,8" Visibility="{Binding ShowWhy, Converter={StaticResource Shown}}">
+                                                    <TextBlock Style="{StaticResource Memory.NoWhy}" Text="{Binding NoWhy}"/>
+                                                    <ItemsControl ItemsSource="{Binding Why}" Focusable="False">
+                                                        <ItemsControl.ItemTemplate>
+                                                            <DataTemplate>
+                                                                <TextBlock Style="{StaticResource Text.Muted}" Margin="0,2,0,0">
+                                                                    <Run Text="{Binding Summary, Mode=OneWay}"/><Run Foreground="{DynamicResource Brush.Faint}" Text="{Binding Dotted, Mode=OneWay}"/>
+                                                                </TextBlock>
+                                                            </DataTemplate>
+                                                        </ItemsControl.ItemTemplate>
+                                                    </ItemsControl>
+                                                </StackPanel>
+                                                <StackPanel Margin="0,8,0,0" Visibility="{Binding IsEditing, Converter={StaticResource Shown}}">
+                                                    <TextBlock Style="{StaticResource Text.Label}" Margin="0,0,0,4" Text="{Binding EditLabel}"/>
+                                                    <TextBox Tag="{Binding Id}" Text="{Binding Draft, UpdateSourceTrigger=PropertyChanged}"
+                                                             MaxLength="{Binding MaxLength, Mode=OneWay}" TextWrapping="Wrap"
+                                                             KeyDown="OnEditKey" AutomationProperties.Name="{Binding EditLabel, Mode=OneWay}"/>
+                                                    <StackPanel Visibility="{Binding IsTerm, Converter={StaticResource Shown}}">
+                                                        <TextBlock Style="{StaticResource Text.Label}" Margin="0,8,0,4" Text="Meaning"/>
+                                                        <TextBox Text="{Binding DraftGloss, UpdateSourceTrigger=PropertyChanged}" MaxLength="40"
+                                                                 KeyDown="OnEditKey" AutomationProperties.Name="Meaning"/>
+                                                    </StackPanel>
+                                                    <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                                                        <Button Style="{StaticResource Button.Secondary}" Content="Save" Click="OnSave"/>
+                                                        <Button Style="{StaticResource Button.Ghost}" Margin="6,0,0,0" Content="Cancel" Click="OnCancelEdit"/>
+                                                    </StackPanel>
+                                                </StackPanel>
+                                            </StackPanel>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </StackPanel>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+
+                <TextBlock Style="{StaticResource Text.Section}" Margin="2,24,0,8" AutomationProperties.HeadingLevel="Level2" Text="Add a note"/>
+                <WrapPanel>
+                    <RadioButton Content="Your role" IsChecked="True" Tag="{x:Static core:MemoryKind.Role}" Checked="OnKind" Margin="0,0,6,6"/>
+                    <RadioButton Content="Recurring work" Tag="{x:Static core:MemoryKind.Work}" Checked="OnKind" Margin="0,0,6,6"/>
+                    <RadioButton Content="Person" Tag="{x:Static core:MemoryKind.Person}" Checked="OnKind" Margin="0,0,6,6"/>
+                    <RadioButton Content="Not yours" Tag="{x:Static core:MemoryKind.NotMine}" Checked="OnKind" Margin="0,0,6,6"/>
+                    <RadioButton Content="Name" Tag="{x:Static core:MemoryKind.Term}" Checked="OnKind" Margin="0,0,6,6"/>
+                </WrapPanel>
+                <Button x:Name="ContactButton" Style="{StaticResource Button.Secondary}" HorizontalAlignment="Left" Margin="0,4,0,0"
+                        ui:ButtonIcon.Data="{StaticResource Icon.ChevronDown}" Content="{Binding ContactLabel}" Click="OnPickContact"
+                        AutomationProperties.Name="{Binding ContactLabel, StringFormat='Person: {0}'}"
+                        Visibility="{Binding CanPickContact, Converter={StaticResource Shown}}"/>
+                <TextBlock Style="{StaticResource Text.Muted}" Margin="0,4,0,0" Text="No contacts yet: they appear as mail arrives."
+                           Visibility="{Binding LacksContacts, Converter={StaticResource Shown}}"/>
+                <TextBlock Style="{StaticResource Text.Label}" Margin="0,8,0,4" TextWrapping="Wrap" Text="{Binding AddLabel}"/>
+                <TextBox x:Name="AddBox" Text="{Binding AddText, UpdateSourceTrigger=PropertyChanged}" TextWrapping="Wrap"
+                         MaxLength="{Binding AddMaxLength, Mode=OneWay}" KeyDown="OnAddKey"
+                         AutomationProperties.AutomationId="Memory.Add.Text" AutomationProperties.Name="{Binding AddLabel}"/>
+                <StackPanel Visibility="{Binding AddsTerm, Converter={StaticResource Shown}}">
+                    <TextBlock Style="{StaticResource Text.Label}" Margin="0,8,0,4" Text="What it is, such as a customer"/>
+                    <TextBox Text="{Binding AddGloss, UpdateSourceTrigger=PropertyChanged}" KeyDown="OnAddKey" MaxLength="40"
+                             AutomationProperties.AutomationId="Memory.Add.Meaning" AutomationProperties.Name="What it is"/>
+                </StackPanel>
+                <Button Style="{StaticResource Button.Primary}" HorizontalAlignment="Left" Margin="0,8,0,0" Content="Add note"
+                        IsEnabled="{Binding CanAdd}" Click="OnAdd" AutomationProperties.AutomationId="Memory.Add"/>
+
+                <!-- Reset asks first, in place. -->
+                <Button x:Name="ResetButton" Style="{StaticResource Button.Ghost}" HorizontalAlignment="Left" Margin="-12,24,0,0"
+                        Content="Reset…" Click="OnAskReset" IsEnabled="{Binding IsIdle}" AutomationProperties.AutomationId="Memory.Reset"/>
+                <StackPanel x:Name="ResetPanel" Margin="0,8,0,0" Visibility="{Binding ConfirmingReset, Converter={StaticResource Shown}}">
+                    <TextBlock x:Name="ResetText" TextWrapping="Wrap"
+                               Text="Reset deletes every note Task wrote, including the ones you pinned. Your own notes stay unless you turn on “Also delete the notes I wrote”. Effort notes start again from your next corrections."/>
+                    <CheckBox Margin="0,12,0,0" Content="Also delete the notes I wrote" IsChecked="{Binding AlsoMine}"/>
+                    <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
+                        <Button Style="{StaticResource Button.Secondary}" Content="Reset" Click="OnReset"
+                                IsEnabled="{Binding IsIdle}" AutomationProperties.AutomationId="Memory.Reset.Confirm"
+                                AutomationProperties.HelpText="{Binding Text, ElementName=ResetText}"/>
+                        <Button x:Name="KeepButton" Style="{StaticResource Button.Ghost}" Margin="6,0,0,0" Content="Cancel" Click="OnCancelReset" AutomationProperties.AutomationId="Memory.Reset.Cancel"/>
+                    </StackPanel>
+                </StackPanel>
+            </StackPanel>
+        </ScrollViewer>
+    </DockPanel>
+</Window>

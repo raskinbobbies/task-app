@@ -1,0 +1,14 @@
+Here's what I found since Monday 7 December 2026:
+
+```
+TASK | 2026-12-18 | Avery Quinn | teams | 2026-12-08 | Send the Lumora deck to the pilot group | https://teams.microsoft.com/l/message/19:abc123@thread.v2/1765200000000?context=%7B%22contextType%22%3A%22chat%22%7D
+TASK | none | Rowan Ellis <rowan.ellis@fabrikam.example> | meeting | 2026-12-09 | Book the room for the Quillstack demo | none
+TASK | Friday | me | meeting | 2026-12-10 | Write up the notes from the planning call | none
+TASK | none | Sam Okafor | teams | 2026-12-11 | Check the Tallowmere licence count [1] | [1]
+TASK | 2026-12-15 | Avery Quinn | chat | 2026-12-11 | Confirm the budget line | https://teams.microsoft.com/l/message/19:def456@thread.v2/1765400000000?a=b|c
+END TASKS 5
+```
+
+[1]: https://teams.microsoft.com/l/message/19:ghi789@thread.v2/1765300000000
+
+Let me know if you want more detail on any of these.
