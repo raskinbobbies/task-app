@@ -194,7 +194,7 @@ public class ViewLoadTests
             new NoHotkeys(), _ => { }, _ => { }, TimeProvider.System);
         var window = new TaskApp.App.Settings.SettingsWindow(vm, null);
         var tabs = Assert.IsType<TabControl>(window.FindName("Tabs"));
-        Assert.Equal(4, tabs.Items.Count);
+        Assert.Equal(5, tabs.Items.Count);
         // Bindings activate as a dispatcher task at DataBind priority; run just those (not the idle queue).
         window.Dispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.DataBind);
         Assert.Equal(0, tabs.SelectedIndex); // opens on General

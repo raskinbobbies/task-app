@@ -17,7 +17,7 @@ namespace TaskApp.App.Tests;
 /// The fixture has three tasks you owe and two asks you sent.</summary>
 public class WideTabsTests
 {
-    private const string TasksTab = "AllTasks.Tab.Tasks", WaitingTab = "AllTasks.Tab.Waiting";
+    private const string TasksTab = "AllTasks.Tab.Tasks", WaitingTab = "AllTasks.Tab.Waiting", AskedAgainTab = "AllTasks.Tab.AskedAgain";
 
     /// <summary>A tab picked as a screen reader's "select" does, which is what a click or an arrow key ends in.</summary>
     internal static async Task Pick(Stage t, string id)
@@ -221,13 +221,17 @@ public class WideTabsTests
         await t.Settle();
         Assert.Equal((AllTasksTab.Waiting, true, WaitingTab), (t.AllTasks.Tab, IsOn(t, WaitingTab), t.FocusedId));
 
+        Assert.True(Press(Key.Right));
+        await t.Settle();
+        Assert.Equal((AllTasksTab.AskedAgain, true, AskedAgainTab), (t.AllTasks.Tab, IsOn(t, AskedAgainTab), t.FocusedId));
+
         Assert.True(Press(Key.Right)); // wraps
         await t.Settle();
         Assert.Equal((AllTasksTab.Tasks, true, TasksTab), (t.AllTasks.Tab, IsOn(t, TasksTab), t.FocusedId));
 
         Assert.True(Press(Key.Left)); // wraps back
         await t.Settle();
-        Assert.Equal((AllTasksTab.Waiting, true, WaitingTab), (t.AllTasks.Tab, IsOn(t, WaitingTab), t.FocusedId));
+        Assert.Equal((AllTasksTab.AskedAgain, true, AskedAgainTab), (t.AllTasks.Tab, IsOn(t, AskedAgainTab), t.FocusedId));
 
         Assert.True(Press(Key.Home));
         await t.Settle();
@@ -235,7 +239,7 @@ public class WideTabsTests
 
         Assert.True(Press(Key.End));
         await t.Settle();
-        Assert.Equal((AllTasksTab.Waiting, true, WaitingTab), (t.AllTasks.Tab, IsOn(t, WaitingTab), t.FocusedId));
+        Assert.Equal((AllTasksTab.AskedAgain, true, AskedAgainTab), (t.AllTasks.Tab, IsOn(t, AskedAgainTab), t.FocusedId));
     }, width);
 
     [SkippableFact]
@@ -246,6 +250,11 @@ public class WideTabsTests
         Assert.True(Press(Key.Tab, ModifierKeys.Control));
         await t.Settle();
         Assert.Equal(AllTasksTab.Waiting, t.AllTasks.Tab);
+        Assert.True(t.Window.AllTasksView.IsKeyboardFocusWithin);
+
+        Assert.True(Press(Key.Tab, ModifierKeys.Control));
+        await t.Settle();
+        Assert.Equal(AllTasksTab.AskedAgain, t.AllTasks.Tab);
         Assert.True(t.Window.AllTasksView.IsKeyboardFocusWithin);
 
         Assert.True(Press(Key.Tab, ModifierKeys.Control));

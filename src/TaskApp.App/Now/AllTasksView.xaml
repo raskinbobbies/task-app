@@ -65,6 +65,13 @@
                         </Button>
                     </WrapPanel>
                     <StackPanel VerticalAlignment="Center">
+                        <Border Style="{StaticResource Pill.Badge}" Margin="0,0,0,4"
+                                Visibility="{Binding IsAskedAgain, Converter={StaticResource Show}}"
+                                AutomationProperties.AutomationId="AllTasks.Row.AskedAgain">
+                            <TextBlock Text="Asked again" FontSize="{DynamicResource Font.Caption}" LineHeight="{DynamicResource Line.Caption}"
+                                       FontWeight="Medium" Foreground="{DynamicResource Brush.Nudge}"
+                                       AutomationProperties.Name="{Binding AskedAgainSpoken}"/>
+                        </Border>
                         <TextBlock Text="{Binding Summary}" TextWrapping="Wrap" TextTrimming="CharacterEllipsis"
                                    ui:TextLines.Max="2" ui:TextLines.ToolTipIfTrimmed="True"/>
                         <TextBlock Style="{StaticResource Text.Hint}" Text="{Binding Explanation}" TextWrapping="Wrap"/>
@@ -134,12 +141,21 @@
                         <Grid SnapsToDevicePixels="True" Background="Transparent">
                             <Border x:Name="Segment" CornerRadius="{StaticResource Radius.Small}" Background="Transparent"/>
                             <Border x:Name="Wash" Background="{TemplateBinding Foreground}" CornerRadius="{StaticResource Radius.Small}" Opacity="0"/>
-                            <ContentPresenter ContentSource="Header" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="6,7" RecognizesAccessKey="False"/>
+                            <TextBlock Text="{TemplateBinding Header}" TextWrapping="Wrap" TextAlignment="Center"
+                                       HorizontalAlignment="Center" VerticalAlignment="Center" Margin="4,7"/>
                         </Grid>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
                                 <Setter TargetName="Wash" Property="Opacity" Value="0.07"/>
                             </Trigger>
+                            <MultiDataTrigger>
+                                <MultiDataTrigger.Conditions>
+                                    <Condition Binding="{Binding Path=(SystemParameters.HighContrast)}" Value="False"/>
+                                    <Condition Binding="{Binding IsMouseOver, RelativeSource={RelativeSource Self}}" Value="True"/>
+                                    <Condition Binding="{Binding IsSelected, RelativeSource={RelativeSource Self}}" Value="False"/>
+                                </MultiDataTrigger.Conditions>
+                                <Setter TargetName="Wash" Property="Opacity" Value="0.07"/>
+                            </MultiDataTrigger>
                             <Trigger Property="IsSelected" Value="True">
                                 <Setter Property="IsTabStop" Value="True"/>
                                 <Setter TargetName="Segment" Property="Background" Value="{DynamicResource Brush.AccentSoft}"/>
@@ -196,7 +212,15 @@
                             <Grid>
                                 <Border x:Name="Line" BorderBrush="{DynamicResource Brush.Line}" BorderThickness="0,1,0,0" Margin="14,0"/>
                                 <Border x:Name="Chrome" Background="Transparent" CornerRadius="{StaticResource Radius.Control}"/>
+                                <Border x:Name="Wash" Background="{DynamicResource Brush.Ink}" CornerRadius="{StaticResource Radius.Control}" Opacity="0"/>
                                 <StackPanel Margin="14,10,14,9">
+                                    <Border Style="{StaticResource Pill.Badge}" Margin="0,0,0,4"
+                                            Visibility="{Binding Row.IsAskedAgain, Converter={StaticResource Show}}"
+                                            AutomationProperties.AutomationId="AllTasks.Row.AskedAgain">
+                                        <TextBlock Text="Asked again" FontSize="{DynamicResource Font.Caption}" LineHeight="{DynamicResource Line.Caption}"
+                                                   FontWeight="Medium" Foreground="{DynamicResource Brush.Nudge}"
+                                                   AutomationProperties.Name="{Binding Row.AskedAgainSpoken}"/>
+                                    </Border>
                                     <TextBlock x:Name="Summary" LineHeight="{DynamicResource Line.Body}" Text="{Binding Row.Summary}" TextWrapping="Wrap" TextTrimming="CharacterEllipsis"
                                                ui:TextLines.Max="2" ui:TextLines.ToolTipIfTrimmed="True"/>
                                     <TextBlock x:Name="Why" Style="{StaticResource Text.Hint}" Text="{Binding Row.Explanation}" TextWrapping="Wrap"/>
@@ -222,6 +246,14 @@
                                 </MultiDataTrigger.Conditions>
                                 <Setter Property="IsTabStop" Value="True"/>
                                 <Setter Property="KeyboardNavigation.TabNavigation" Value="Local"/>
+                            </MultiDataTrigger>
+                            <MultiDataTrigger>
+                                <MultiDataTrigger.Conditions>
+                                    <Condition Binding="{Binding Path=(SystemParameters.HighContrast)}" Value="False"/>
+                                    <Condition Binding="{Binding IsMouseOver, RelativeSource={RelativeSource Self}}" Value="True"/>
+                                    <Condition Binding="{Binding IsSelected, RelativeSource={RelativeSource Self}}" Value="False"/>
+                                </MultiDataTrigger.Conditions>
+                                <Setter TargetName="Wash" Property="Opacity" Value="0.07"/>
                             </MultiDataTrigger>
                             <Trigger Property="IsSelected" Value="True">
                                 <Setter Property="IsTabStop" Value="True"/>
@@ -259,36 +291,44 @@
                 <TextBlock Style="{StaticResource Text.Label}" Text="All tasks" VerticalAlignment="Center" AutomationProperties.HeadingLevel="Level1"/>
             </Border>
 
-            <!-- Tasks and Waiting on (N): both layouts, between Back and the search. The search and the filter below narrow the open one. -->
+            <!-- Tasks, Waiting on (N) and Asked again (N): both layouts, between Back and the search. The search and the filter below narrow the open one. -->
             <TabControl x:Name="Tabs" Style="{StaticResource AllTasks.Tabs}" Margin="0,0,0,12" SelectedIndex="{Binding TabIndex, Mode=TwoWay}"
                         PreviewKeyDown="OnTabsKey"
                         AutomationProperties.AutomationId="AllTasks.Tabs" AutomationProperties.Name="Task lists">
                 <TabItem Header="Tasks" AutomationProperties.AutomationId="AllTasks.Tab.Tasks" AutomationProperties.Name="Tasks"/>
                 <TabItem Header="{Binding WaitingTabLabel}" AutomationProperties.AutomationId="AllTasks.Tab.Waiting"
                          AutomationProperties.Name="{Binding WaitingTabName}"/>
+                <TabItem Header="{Binding AskedAgainTabLabel}" AutomationProperties.AutomationId="AllTasks.Tab.AskedAgain"
+                         AutomationProperties.Name="{Binding AskedAgainTabName}"/>
             </TabControl>
 
-            <!-- Search: filters as you type, after a short pause. Esc or the clear button empties it. -->
+            <!-- Search: filters as you type, after a short pause. Esc or the clear button empties it.
+                 Everyone sits inline to its right when unfiltered, saving vertical height; when filtered, the chip row appears below. -->
             <Grid Margin="0,0,0,12">
-                <TextBox x:Name="SearchBox" Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}" MaxLength="100"
-                         Padding="10,8,40,8" ToolTip="Search tasks and contacts (Ctrl+F)" ui:Placeholder.Text="Search tasks and contacts"
-                         AutomationProperties.AutomationId="AllTasks.Search" AutomationProperties.Name="Search tasks and contacts"/>
-                <Button x:Name="SearchClear" Style="{StaticResource Button.Icon}" HorizontalAlignment="Right" Margin="0,0,4,0"
-                        Command="{Binding ClearSearchCommand}" Click="OnSearchClear" ToolTip="Clear the search (Esc)"
-                        Visibility="{Binding HasSearch, Converter={StaticResource Show}}"
-                        AutomationProperties.AutomationId="AllTasks.Search.Clear" AutomationProperties.Name="Clear the search"
-                        ui:ButtonIcon.Data="{StaticResource Icon.Close}"/>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <Grid>
+                    <TextBox x:Name="SearchBox" Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}" MaxLength="100"
+                             Padding="10,8,40,8" ToolTip="Search tasks and contacts (Ctrl+F)" ui:Placeholder.Text="Search tasks and contacts"
+                             AutomationProperties.AutomationId="AllTasks.Search" AutomationProperties.Name="Search tasks and contacts"/>
+                    <Button x:Name="SearchClear" Style="{StaticResource Button.Icon}" HorizontalAlignment="Right" Margin="0,0,4,0"
+                            Command="{Binding ClearSearchCommand}" Click="OnSearchClear" ToolTip="Clear the search (Esc)"
+                            Visibility="{Binding HasSearch, Converter={StaticResource Show}}"
+                            AutomationProperties.AutomationId="AllTasks.Search.Clear" AutomationProperties.Name="Clear the search"
+                            ui:ButtonIcon.Data="{StaticResource Icon.Close}"/>
+                </Grid>
+                <Button x:Name="FilterButton" Grid.Column="1" Margin="8,0,0,0" AutomationProperties.AutomationId="AllTasks.Filter" Style="{StaticResource Button.Secondary}"
+                        Click="OnFilterClick" ToolTip="Pick a contact (E)"
+                        AutomationProperties.Name="Everyone: filter by contact, opens a menu"
+                        Visibility="{Binding IsEveryone, Converter={StaticResource Show}}">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Text="Everyone" VerticalAlignment="Center"/>
+                        <ui:Icon Data="{StaticResource Icon.ChevronDown}" Size="16" Margin="4,0,-2,0" VerticalAlignment="Center"/>
+                    </StackPanel>
+                </Button>
             </Grid>
-
-            <Button x:Name="FilterButton" AutomationProperties.AutomationId="AllTasks.Filter" Style="{StaticResource Button.Secondary}"
-                    HorizontalAlignment="Left" Click="OnFilterClick" ToolTip="Pick a contact (E)"
-                    AutomationProperties.Name="Everyone: filter by contact, opens a menu"
-                    Visibility="{Binding IsEveryone, Converter={StaticResource Show}}">
-                <StackPanel Orientation="Horizontal">
-                    <TextBlock Text="Everyone" VerticalAlignment="Center"/>
-                    <ui:Icon Data="{StaticResource Icon.ChevronDown}" Size="16" Margin="4,0,-2,0" VerticalAlignment="Center"/>
-                </StackPanel>
-            </Button>
 
             <StackPanel Visibility="{Binding IsFiltered, Converter={StaticResource Show}}">
                 <!-- The chosen contact, drawn as a checked chip; pressing it clears the filter. -->
@@ -339,7 +379,7 @@
             </Grid.ColumnDefinitions>
             <!-- History: done and dropped tasks below the open ones. -->
             <ToggleButton x:Name="HistoryToggle" Grid.Column="1" Style="{StaticResource Switch}" Content="Include done and dropped"
-                          HorizontalAlignment="Right" IsChecked="{Binding IncludeHistory, Mode=TwoWay}"
+                          HorizontalAlignment="Left" IsChecked="{Binding IncludeHistory, Mode=TwoWay}"
                           ToolTip="Also list done and dropped tasks, newest first"
                           AutomationProperties.AutomationId="AllTasks.History" AutomationProperties.Name="Include done and dropped tasks"/>
         </Grid>
@@ -375,6 +415,11 @@
                     <ItemsControl x:Name="OwnWaitingList" ItemsSource="{Binding OwnWaitingRows}" ItemTemplate="{StaticResource OwedRow}" Focusable="False"
                                   AutomationProperties.AutomationId="AllTasks.Waiting.OwnList"/>
                 </StackPanel>
+
+                <!-- The Asked again tab: open tasks chased since your last action, newest chase first. -->
+                <ItemsControl x:Name="AskedAgainList" ItemsSource="{Binding AskedAgainRows}" ItemTemplate="{StaticResource OwedRow}" Focusable="False"
+                              Visibility="{Binding ShowAskedAgainTab, Converter={StaticResource Show}}"
+                              AutomationProperties.AutomationId="AllTasks.AskedAgain.List"/>
 
                 <!-- History: read-only rows, each with its state and the day it was closed. -->
                 <StackPanel Visibility="{Binding ShowHistory, Converter={StaticResource Show}}" Margin="0,20,0,0">

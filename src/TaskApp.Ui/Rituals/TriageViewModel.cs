@@ -23,6 +23,8 @@ public sealed class TriageViewModel : Observable
     private int _sittingStart;
     private string _meta = string.Empty;
     private ReplyOffer? _offer;
+    private bool _askedAgain;
+    private string _askedAgainSpoken = string.Empty;
     private string? _status;
     private Func<Task>? _retry;
     private bool _loaded;
@@ -131,6 +133,12 @@ public sealed class TriageViewModel : Observable
     /// owner replied after their last action); empty otherwise.</summary>
     public string ReplyText => _metaFor == Current?.Id ? _offer?.Line ?? string.Empty : string.Empty;
     public bool HasReply => ReplyText.Length > 0;
+
+    /// <summary>Someone chased on this item before it was triaged: shows the amber "Asked again" badge.</summary>
+    public bool IsAskedAgain => _metaFor == Current?.Id && _askedAgain;
+
+    /// <summary>What a screen reader hears for the badge ("Asked again by Sam, today").</summary>
+    public string AskedAgainSpoken => _metaFor == Current?.Id ? _askedAgainSpoken : string.Empty;
 
     /// <summary>The source mail's subject; null (no line, no gap) for captures, Teams digests, a purged row, or when
     /// it only repeats the summary.</summary>
@@ -387,18 +395,24 @@ public sealed class TriageViewModel : Observable
         var item = Current;
         var meta = string.Empty;
         ReplyOffer? offer = null;
+        var askedAgain = false;
+        var askedAgainSpoken = string.Empty;
         try
         {
             if (item is not null)
             {
-                // The queue's copy may be older than the reply: ask Core for the task as it is now.
-                var (explanation, found) = await _core.RunAsync(s =>
+                // The queue's copy may be older than the reply or chaser: ask Core for the task as it is now.
+                var (explanation, found, chased, spoken) = await _core.RunAsync(s =>
                 {
                     var now = s.Get(item.Id) ?? item;
-                    return (s.Explain(now), ReplyOffer.For(s, now, _clock));
+                    var isChased = now.AskedAgain;
+                    var badge = isChased ? TaskText.AskedAgainSpoken(now, TaskText.RequesterOf(s, now), _clock) : string.Empty;
+                    return (s.Explain(now), ReplyOffer.For(s, now, _clock), isChased, badge);
                 });
                 meta = TaskText.Card(found is null ? explanation : ReplyOffer.WithoutExplanation(explanation), item.Progress);
                 offer = found;
+                askedAgain = chased;
+                askedAgainSpoken = spoken;
             }
         }
         catch (Exception ex) { UiLog.Error("triage meta", ex); }
@@ -406,13 +420,16 @@ public sealed class TriageViewModel : Observable
         if (generation != _showGeneration) return;
         _meta = meta;
         _offer = offer;
+        _askedAgain = askedAgain;
+        _askedAgainSpoken = askedAgainSpoken;
         _metaFor = item?.Id;
         _subject = subject;
         _subjectFor = item?.Id;
         if (_openFor != item?.Id) OpenMessage = null;
         _previewSlot = _previewer is not null && TaskMail.IdOf(item) is not null;
         StartPreview(item);
-        foreach (var name in new[] { nameof(MailSubject), nameof(HasMailSubject), nameof(CanOpenInOutlook), nameof(ReplyText), nameof(HasReply), nameof(Current),
+        foreach (var name in new[] { nameof(MailSubject), nameof(HasMailSubject), nameof(CanOpenInOutlook), nameof(ReplyText), nameof(HasReply),
+                     nameof(IsAskedAgain), nameof(AskedAgainSpoken), nameof(Current),
                      nameof(HasCurrent), nameof(IsPaused), nameof(IsFinished),
                      nameof(IsEmpty), nameof(ShowsStopHint), nameof(KeyHint), nameof(Summary), nameof(Meta), nameof(ProgressText),
                      nameof(PausedText), nameof(CanUndo), nameof(CanGoBack), nameof(HasPreviewSlot), nameof(PreviewHeader), nameof(PreviewText), nameof(HasPreview),

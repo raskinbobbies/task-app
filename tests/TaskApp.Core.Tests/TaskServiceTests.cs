@@ -527,4 +527,90 @@ public class TaskServiceTests : IDisposable
         Assert.Contains("Due in 5 days", line);
         Assert.Contains("Sam Rivers", line);
     }
+
+    [Fact]
+    public void New_ask_after_done_links_to_newest_done_owed_task_and_counts_as_asked_again_until_acted_on()
+    {
+        var m1 = Fx.Msg("m1", conversation: "thread-done", at: Fx.Wed10am.AddDays(-5));
+        var first = _svc.Ingest(m1, Fx.Ask(m1, "Send Q1 draft")).Task!;
+        _clock.Set(Fx.Wed10am.AddDays(-4));
+        _svc.Done(first.Id);
+
+        var m2 = Fx.Msg("m2", conversation: "thread-done", at: Fx.Wed10am.AddDays(-3));
+        var second = _svc.Ingest(m2, Fx.Ask(m2, "Send Q2 draft")).Task!;
+        Assert.Equal(first.Id, second.FollowsTaskId);
+        _clock.Set(Fx.Wed10am.AddDays(-2));
+        _svc.Done(second.Id);
+
+        _clock.Set(Fx.Wed10am);
+        var m3 = Fx.Msg("m3", conversation: "thread-done", at: Fx.Wed10am);
+        var res = _svc.Ingest(m3, Fx.Ask(m3, "Send Q3 draft"));
+        Assert.Equal(IngestOutcome.Created, res.Outcome);
+        var third = res.Task!;
+        Assert.Equal(second.Id, third.FollowsTaskId);
+        Assert.True(third.AskedAgain);
+        Assert.Equal(third.AskedAt, third.AskedAgainAt);
+
+        // Ranking: same +15 nudge boost and "asked again" wording as a chaser when active and untouched.
+        var activeUntouched = third with { State = TaskState.Active };
+        var ranker = new Ranker(new CoreOptions(), _clock);
+        var scored = ranker.Score(activeUntouched);
+        Assert.True(scored.Nudge);
+        Assert.Equal("Sam Rivers asked again today", scored.NudgeText);
+        var plain = activeUntouched with { FollowsTaskId = null };
+        Assert.Equal(Ranker.NudgeBonus, scored.Score - ranker.Score(plain).Score, 5);
+
+        // Any owner action (e.g. Keep) clears AskedAgain and the nudge boost.
+        _clock.Advance(TimeSpan.FromMinutes(5));
+        var kept = _svc.Keep(third.Id);
+        Assert.Equal(second.Id, kept.FollowsTaskId);
+        Assert.False(kept.AskedAgain);
+        Assert.Null(kept.AskedAgainAt);
+        Assert.False(ranker.Score(kept).Nudge);
+    }
+
+    [Fact]
+    public void Dropped_not_mine_flagged_late_and_waiting_done_do_not_set_follows_task_id()
+    {
+        // Dropped (not Done) -> new task does not link.
+        var d1 = Fx.Msg("d1", conversation: "t-drop", at: Fx.Wed10am.AddDays(-2));
+        var dropped = _svc.Ingest(d1, Fx.Ask(d1, "Old ask")).Task!;
+        _clock.Set(Fx.Wed10am.AddDays(-1));
+        _svc.Drop(dropped.Id);
+        _clock.Set(Fx.Wed10am);
+        var d2 = Fx.Msg("d2", conversation: "t-drop", at: Fx.Wed10am);
+        var afterDrop = _svc.Ingest(d2, Fx.Ask(d2, "New ask"));
+        Assert.Equal(IngestOutcome.Created, afterDrop.Outcome);
+        Assert.Null(afterDrop.Task!.FollowsTaskId);
+        Assert.False(afterDrop.Task.AskedAgain);
+
+        // NotMine -> ignored as NotMine.
+        var n1 = Fx.Msg("n1", conversation: "t-nm", at: Fx.Wed10am.AddDays(-2));
+        var nm = _svc.Ingest(n1, Fx.Ask(n1, "Not mine")).Task!;
+        _svc.NotMine(nm.Id);
+        var n2 = Fx.Msg("n2", conversation: "t-nm", at: Fx.Wed10am);
+        Assert.Equal(IngestOutcome.NotMine, _svc.Ingest(n2, Fx.Ask(n2, "Again")).Outcome);
+
+        // Late mail (received before close) -> AttachedToClosed; flagged mail on done -> Reopened, never linked.
+        var l1 = Fx.Msg("l1", conversation: "t-done", at: Fx.Wed10am.AddDays(-3));
+        var done = _svc.Ingest(l1, Fx.Ask(l1, "Done ask")).Task!;
+        _clock.Set(Fx.Wed10am.AddDays(-1));
+        _svc.Done(done.Id);
+        _clock.Set(Fx.Wed10am);
+        var l2 = Fx.Msg("l2", conversation: "t-done", at: Fx.Wed10am.AddDays(-2));
+        Assert.Equal(IngestOutcome.AttachedToClosed, _svc.Ingest(l2, Fx.Ask(l2, "Late")).Outcome);
+        var flagged = _svc.Ingest(l1, new ExtractionResult("l1", ExtractionStatus.Completed, [Fx.Ask(l1, "Done ask")], "fake"), ownerFlagged: true).Single();
+        Assert.Equal(IngestOutcome.Reopened, flagged.Outcome);
+        Assert.Null(flagged.Task!.FollowsTaskId);
+
+        // Waiting-direction Done task on same conversation does not link an incoming owed task.
+        var waitingDone = Fx.Task("Waiting ask", state: TaskState.Done) with
+        {
+            ConversationId = "t-wait", Direction = TaskDirection.Waiting, ClosedAt = Fx.Wed10am.AddDays(-1),
+        };
+        _store.Save(waitingDone);
+        var w1 = Fx.Msg("w1", conversation: "t-wait", at: Fx.Wed10am);
+        var owed = _svc.Ingest(w1, Fx.Ask(w1, "Incoming owed")).Task!;
+        Assert.Null(owed.FollowsTaskId);
+    }
 }

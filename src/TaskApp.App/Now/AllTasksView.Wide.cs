@@ -108,7 +108,13 @@ public partial class AllTasksView
 
     private FrameworkElement? RowElement(Guid id)
     {
-        foreach (var list in Side ? new ItemsControl[] { WideList } : [RowList, WaitingList, OwnWaitingList, HistoryList])
+        ItemsControl[] lists = Side ? [WideList] : Vm?.Tab switch
+        {
+            AllTasksTab.Waiting => [WaitingList, OwnWaitingList],
+            AllTasksTab.AskedAgain => [AskedAgainList],
+            _ => [RowList, HistoryList],
+        };
+        foreach (var list in lists)
             for (var i = 0; i < list.Items.Count; i++)
                 if (IdOf(list.Items[i]) == id) return list.ItemContainerGenerator.ContainerFromIndex(i) as FrameworkElement;
         return null;

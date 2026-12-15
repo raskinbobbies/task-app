@@ -31,7 +31,7 @@ public sealed class ListRow(TaskRow row) : Observable
     public bool IsFirst { get => _first; internal set => Set(ref _first, value); }
 
     /// <summary>What a screen reader hears for the row; it adds the position itself.</summary>
-    public string SpokenName => string.Join(". ", new[] { Row.Summary, Row.Explanation, Row.ReplyLine }.Where(s => s is { Length: > 0 }));
+    public string SpokenName => string.Join(". ", new[] { Row.AskedAgainSpoken, Row.Summary, Row.Explanation, Row.ReplyLine }.Where(s => s is { Length: > 0 }));
 }
 
 /// <summary>Wide mode (docs/ui/WIDE-MODE.md): every section as one list with one selected row, whose task the window shows
@@ -127,9 +127,12 @@ public sealed partial class AllTasksViewModel
         var wasClosed = _selected is { IsClosed: true };
         var switched = _switched; // the tab changed: the page at the right is another tab's, whichever row is selected now
         _switched = false;
-        (string? Header, bool Closed, IReadOnlyList<TaskRow> Rows)[] sections = _tab == AllTasksTab.Waiting
-            ? [(null, false, [.. WaitingRows, .. OwnWaitingRows])]
-            : [(null, false, Rows), ("Done and dropped", true, HistoryRows)];
+        (string? Header, bool Closed, IReadOnlyList<TaskRow> Rows)[] sections = _tab switch
+        {
+            AllTasksTab.Waiting => [(null, false, [.. WaitingRows, .. OwnWaitingRows])],
+            AllTasksTab.AskedAgain => [(null, false, AskedAgainRows)],
+            _ => [(null, false, Rows), ("Done and dropped", true, HistoryRows)],
+        };
         // Once each: a load that straddles a Done can read the task as open and then as closed. The next refresh sorts it out.
         var now = sections.SelectMany(s => s.Rows.Select(row => (row, s.Closed, s.Header))).DistinctBy(r => r.row.Id).ToList();
         _filling = true;
@@ -167,7 +170,7 @@ public sealed partial class AllTasksViewModel
             Raise(nameof(Selected));
             return;
         }
-        else selected ??= sameList ? Next() : ListRows.FirstOrDefault();
+        else selected ??= sameList && !switched ? Next() : ListRows.FirstOrDefault();
 
         if (selected?.Id == shown && !switched)
         {

@@ -22,23 +22,26 @@ public class SettingsTabsTests
         root.DescendantsAndSelf().Select(e => e.Attribute(AutomationId)?.Value).OfType<string>().ToArray();
 
     [Fact]
-    public void There_are_four_tabs_in_the_order_of_the_SettingsTab_enum_each_with_an_id_and_a_name()
+    public void There_are_five_tabs_in_the_order_of_the_SettingsTab_enum_each_with_an_id_and_a_name()
     {
         var tabs = Tabs();
-        Assert.Equal(["General", "Shortcuts", "You", "Mail & data"], tabs.Select(t => t.Attribute("Header")!.Value));
-        Assert.Equal(["Settings.Tab.General", "Settings.Tab.Shortcuts", "Settings.Tab.You", "Settings.Tab.MailData"],
+        Assert.Equal(["General", "Shortcuts", "You", "Mail", "Model & data"], tabs.Select(t => t.Attribute("Header")!.Value));
+        Assert.Equal(["Settings.Tab.General", "Settings.Tab.Shortcuts", "Settings.Tab.You", "Settings.Tab.Mail", "Settings.Tab.ModelData"],
             tabs.Select(t => t.Attribute(AutomationId)?.Value));
         Assert.All(tabs, t => Assert.False(string.IsNullOrWhiteSpace(t.Attribute(AutomationName)?.Value)));
     }
 
     [Theory]
-    [InlineData(0, new[] { "Settings.OfferTriage", "Settings.EndOfDayOn", "Settings.EndOfDay", "Settings.EndOfDay.Error", "Settings.Workday.{0}",
-        "Settings.Workdays.Note", "Settings.AskAfterMeetings" })]
+    [InlineData(0, new[] { "Settings.Theme.System", "Settings.Theme.Light", "Settings.Theme.Dark",
+        "Settings.OfferTriage", "Settings.EndOfDayOn", "Settings.EndOfDay", "Settings.EndOfDay.Error", "Settings.Workday.{0}",
+        "Settings.Workdays.Note", "Settings.AskAfterMeetings", "Settings.OpenFocusOnStart" })]
     [InlineData(1, new[] { "Settings.Hotkey.{0}", "Settings.Hotkey.{0}.Reset", "Settings.Hotkey.{0}.Error" })]
     [InlineData(2, new[] { "Settings.OwnerName", "Settings.OwnerAliases", "Settings.OwnerAliases.Note", "Settings.OwnerAddresses", "Settings.OwnerAddresses.Error",
         "Settings.OwnerAddresses.Empty", "Settings.OwnerAddresses.UseOutlook", "Settings.Contacts", "Settings.Memory" })]
-    [InlineData(3, new[] { "Settings.Pause.Status", "Settings.Pause.Resume", "Settings.ReadOlder.Days", "Settings.ReadOlder.ReadNow", "Settings.ReadOlder.Status", "Settings.Export",
-        "Settings.Model.Status", "Settings.Model.Path", "Settings.OpenModelFolder", "Settings.DataFolder", "Settings.OpenDataFolder", "Settings.OpenLog" })]
+    [InlineData(3, new[] { "Settings.Pause.Status", "Settings.Pause.Resume", "Settings.ReadSubfolders", "Settings.ReadOlder.Days", "Settings.ReadOlder.ReadNow",
+        "Settings.ReadOlder.Status", "Settings.OfferDoneOnReply", "Settings.TrackWaiting" })]
+    [InlineData(4, new[] { "Settings.Export", "Settings.Model.Status", "Settings.Model.Path", "Settings.OpenModelFolder",
+        "Settings.DataFolder", "Settings.OpenDataFolder", "Settings.OpenLog" })]
     public void Every_control_sits_on_the_tab_the_UI_tests_select(int tab, string[] expected)
     {
         var ids = Ids(Tabs()[tab]);
@@ -78,9 +81,9 @@ public class SettingsTabsTests
     }
 
     [Fact]
-    public void The_strip_is_one_Tab_stop_and_arrows_cycle()
+    public void The_rail_is_one_Tab_stop_and_arrows_cycle()
     {
-        var panel = Window().Descendants(XName.Get("UniformGrid", X)).Single(e => e.Attribute("IsItemsHost") is not null);
+        var panel = Window().Descendants(XName.Get("StackPanel", X)).Single(e => e.Attribute("IsItemsHost") is not null);
         Assert.Equal("Once", panel.Attribute("KeyboardNavigation.TabNavigation")?.Value);
         Assert.Equal("Cycle", panel.Attribute("KeyboardNavigation.DirectionalNavigation")?.Value);
         var item = Window().Descendants(XName.Get("Style", X)).Single(s => s.Attribute("TargetType")?.Value == "TabItem");
@@ -125,8 +128,12 @@ public class SettingsTabsTests
     public void The_window_resizes_and_fits_the_work_area()
     {
         var root = Window().Root!;
-        Assert.Null(root.Attribute("ResizeMode"));
-        Assert.Equal("480", root.Attribute("MinHeight")?.Value);
+        Assert.Equal("CanResize", root.Attribute("ResizeMode")?.Value);
+        Assert.Equal("720", root.Attribute("Width")?.Value);
+        Assert.Equal("560", root.Attribute("Height")?.Value);
+        Assert.Equal("600", root.Attribute("MinWidth")?.Value);
+        Assert.Equal("440", root.Attribute("MinHeight")?.Value);
+        Assert.Null(root.Attribute("MaxWidth"));
         Assert.Contains("ScreenPlacement.FitToWorkArea(this);", File.ReadAllText(Path.Combine(SettingsDir(), "SettingsWindow.xaml.cs")));
     }
 

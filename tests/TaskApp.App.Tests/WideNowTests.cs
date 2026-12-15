@@ -56,8 +56,8 @@ public class WideNowTests
         Assert.Empty(Rows(t.Find<ListBox>("Now.UpNext")));
     });
 
-    /// <summary>Below the breakpoint, every part of Now where it stood on main before Up next (2026-12-15). The header is left
-    /// out: Refresh joins it in both layouts.</summary>
+    /// <summary>Below the breakpoint, every part of Now where it stood after the Focus alignment (2026-12-15: Segoe UI
+    /// Variable Text and 32×32 header icon buttons). The header is left out: Refresh joins it in both layouts.</summary>
     [Fact]
     public void Narrow_Now_is_as_before() => Run(async t =>
     {
@@ -69,9 +69,9 @@ public class WideNowTests
             .Select(e => $"{AutomationProperties.GetAutomationId(e)}{e.Name} {t.At(e).X:0},{t.At(e).Y:0} {e.ActualWidth:0}x{e.ActualHeight:0}");
         var then = t.Visible<TextBlock>().Where(x => x.Text.StartsWith("Owed ")).Select(x => $"{x.Text} {t.At(x).X:0},{t.At(x).Y:0} {x.ActualWidth:0}");
         var actual = string.Join("; ", [.. parts, .. then]);
-        const string expected = "QuickWinsToggle 24,660 133x20; CaptureHint 169,662 247x16; Now.SummarySummary 45,139 350x28; "
-            + "Now.StartStartButton 45,215 121x36; Now.Done 172,215 55x36; Now.More 234,215 73x36; Now.AllTasksAllTasksButton 358,293 65x24; "
-            + "Owed 1 45,139 350; Owed 2 26,330 277; Owed 3 26,366 277";
+        const string expected = "QuickWinsToggle 24,660 133x20; CaptureHint 169,662 247x16; Now.SummarySummary 45,143 350x30; "
+            + "Now.StartStartButton 45,221 120x36; Now.Done 171,221 55x36; Now.More 233,221 73x36; Now.AllTasksAllTasksButton 358,298 65x26; "
+            + "Owed 1 45,143 350; Owed 2 26,338 277; Owed 3 26,374 277";
         Assert.True(actual == expected, $"Narrow Now changed:\n{actual}");
     });
 
@@ -187,19 +187,20 @@ public class WideNowTests
     [Theory]
     [InlineData(440)]
     [InlineData(1280)]
-    public void Refresh_is_in_the_header_after_the_menu_and_off_while_reading_is_paused(int width) => Run(async t =>
+    public void Refresh_is_in_the_header_before_the_menu_and_off_while_reading_is_paused(int width) => Run(async t =>
     {
         t.Add(2);
         await t.Show(width, 700);
         var refresh = t.Find<Button>("Header.Refresh");
         var menu = t.Find<Button>("Header.Menu");
         Assert.Equal(t.At(menu).Y, t.At(refresh).Y, 0.5);
+        Assert.True(t.At(refresh).X < t.At(menu).X, "Refresh stands before Menu (action -> overflow)");
         Assert.Equal("Check for new mail now", AutomationProperties.GetName(refresh));
         Assert.Equal("Check for new mail now (F5)", refresh.ToolTip);
         Assert.True(refresh.IsEnabled);
-        Keyboard.Focus(menu);
-        menu.MoveFocus(new TraversalRequest(FocusNavigationDirection.Next));
-        Assert.Same(refresh, Keyboard.FocusedElement);
+        Keyboard.Focus(refresh);
+        refresh.MoveFocus(new TraversalRequest(FocusNavigationDirection.Next));
+        Assert.Same(menu, Keyboard.FocusedElement);
 
         t.Reading.Pause(PauseLength.OneHour);
         await t.Settle();

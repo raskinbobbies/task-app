@@ -64,16 +64,17 @@ public partial class SettingsWindow : Window
         }, DispatcherPriority.Background);
     }
 
-    /// <summary>Left and Right (and Home and End) move along the strip and wrap; with Ctrl, Alt or Shift held they are
-    /// left alone. Ctrl+Tab and Ctrl+Shift+Tab are the TabControl's own (it also moves the focus to the tab it selects).</summary>
+    /// <summary>Up/Down (and Left/Right, Home and End) move along the left nav rail and wrap; with Ctrl, Alt or Shift
+    /// held they are left alone. Ctrl+Tab and Ctrl+Shift+Tab are the TabControl's own (it also moves focus to the tab
+    /// it selects).</summary>
     private void OnTabsKey(object sender, KeyEventArgs e)
     {
         if (e.OriginalSource is not TabItem || e.Handled || Keyboard.Modifiers != ModifierKeys.None) return;
         var count = Tabs.Items.Count;
         var to = e.Key switch
         {
-            Key.Left => (Tabs.SelectedIndex + count - 1) % count,
-            Key.Right => (Tabs.SelectedIndex + 1) % count,
+            Key.Up or Key.Left => (Tabs.SelectedIndex + count - 1) % count,
+            Key.Down or Key.Right => (Tabs.SelectedIndex + 1) % count,
             Key.Home => 0,
             Key.End => count - 1,
             _ => -1,

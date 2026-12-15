@@ -31,13 +31,13 @@ New asks from email and Teams show up one at a time. You see the suggested task 
 </p>
 
 ### 2. Focus on one thing
-The **Now** screen keeps your attention on a single task, with **Start 10 min**, **Done**, **More** (snooze, effort, status, or reply helper), and **Open in Outlook** on email tasks. In a wide window, an **Up next** list sits quietly beside the card; when you finish or snooze the current task, the next item steps up.
+The **Now** screen keeps your attention on a single task, with **Start 10 min**, **Done**, **More** (snooze, effort, status, or reply helper), and **Open in Outlook** on email tasks. If someone follows up before you get to a task, an amber **Asked again** badge highlights it right on the card; you can also press the **Refresh** button (`F5`) in the header anytime to check for new mail and update your list. In a wide window, an **Up next** list sits quietly beside the card; when you finish or snooze the current task, the next item steps up.
 
 ### 3. Everything in one place — including what you're waiting on
-Open **All tasks** whenever you want the full picture: search, filter by person, add progress notes to a task's timeline, and switch to the **Waiting on** tab to track things you asked *other people* for — with a nudge when it is time to follow up.
+Open **All tasks** whenever you want the full picture: search, filter by person, add progress notes to a task's timeline, switch to the **Waiting on** tab to track things you asked *other people* for (with a nudge when it is time to follow up), or open the **Asked again** tab to see every task where someone has chased you.
 
 <p>
-  <img src="docs/screenshots/wide-alltasks-light.png" alt="All tasks: Tasks and Waiting on tabs with the task list on the left, selected task and update timeline on the right" width="680">
+  <img src="docs/screenshots/wide-alltasks-light.png" alt="All tasks: Tasks, Waiting on, and Asked again tabs with the task list on the left, selected task and update timeline on the right" width="680">
 </p>
 
 ### 4. Capture anything in two seconds
@@ -59,6 +59,12 @@ If you use Microsoft 365 Copilot at work, Task can prepare a prompt for you to c
 
 ---
 
+## Works with Focus
+
+Morning triage in Task; during the day, press **Start 10 min** in Task to open that task's workspace and email in [Focus](https://github.com/raskinbobbies/focus-app) over a local-only connection on your PC — optional and off by default in both apps.
+
+---
+
 ## Your data stays on your PC
 
 Task is designed so you can use it with real work email without sending anything to a third-party server:
@@ -68,6 +74,7 @@ Task is designed so you can use it with real work email without sending anything
 - **No hidden Copilot or cloud access.** Task never connects to Microsoft 365 Copilot or Microsoft Graph, and never reads Copilot's local files. The Copilot helper only uses what you explicitly copy and paste. Task only reads your clipboard when you press **Paste** or use **`Ctrl+Alt+V`**. See [docs/COPILOT.md](docs/COPILOT.md).
 - **Stored locally.** All of your tasks and settings stay in a local folder on your Windows user profile (`%LOCALAPPDATA%\Task`).
 - **Live email previews aren't stored.** In triage, the email preview is read live from Outlook and not saved to disk.
+- **Optional local Focus bridge.** Off by default. If you turn on the Focus option in **Settings**, pressing **Start** sends the task's ID, title, and email ID to Focus on the same PC over a local user-only named pipe — nothing leaves your PC.
 
 ---
 
@@ -75,7 +82,7 @@ Task is designed so you can use it with real work email without sending anything
 
 - **Windows 11 (64-bit)** (Windows-only app).
 - **Classic Outlook for Windows** (the desktop Outlook app — "New Outlook" does not expose the local Outlook interface Task reads).
-- **Light or dark mode**, narrow or wide window, and a quiet **system tray** icon (with optional start at sign-in).
+- **Appearance** in **Settings** (**Match Windows**, **Light**, or **Dark**), narrow or wide window, and a quiet **system tray** icon (with optional start at sign-in).
 
 ## Availability
 

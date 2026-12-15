@@ -6,12 +6,19 @@ using System.Text.Json.Serialization;
 
 namespace TaskApp.Ui.Settings;
 
+/// <summary>App color theme choice saved in settings.json.</summary>
+public enum ThemeMode { System, Light, Dark }
+
 /// <summary>
 /// User settings, changed in the Settings window and saved to settings.json. Hand edits still work: fields this
 /// version doesn't know are kept in <see cref="Extra"/> and written back. Comments in the file are not kept.
 /// </summary>
 public sealed record AppSettings
 {
+    /// <summary>Match Windows, Light, or Dark. Windows high contrast always wins.</summary>
+    [JsonConverter(typeof(JsonStringEnumConverter))]
+    public ThemeMode Theme { get; init; } = ThemeMode.System;
+
     public string QuickCaptureHotkey { get; init; } = "Ctrl+Alt+Space";
     public string ClipboardCaptureHotkey { get; init; } = "Ctrl+Alt+V";
     // Win+Shift+A: no AltGr clash (Ctrl+Alt is AltGr on many layouts) and not a compose shortcut in Office.
@@ -31,6 +38,9 @@ public sealed record AppSettings
 
     /// <summary>Ask "Any actions from …?" shortly after a calendar meeting ends.</summary>
     public bool MeetingPrompt { get; init; } = true;
+
+    /// <summary>Ask Focus on this PC (over a local user-only named pipe) to open the task's view when Start is pressed. Off by default.</summary>
+    public bool OpenFocusOnStart { get; init; }
 
     /// <summary>The owner's name as people write it ("Alex Rivera"). Mail where the owner is only on CC is dropped
     /// unless it addresses them by this name (or the first word of it, or an alias).</summary>
@@ -117,6 +127,7 @@ public sealed record AppSettings
     /// </summary>
     public AppSettings Cleaned() => this with
     {
+        Theme = Enum.IsDefined(Theme) ? Theme : Defaults.Theme,
         QuickCaptureHotkey = QuickCaptureHotkey ?? Defaults.QuickCaptureHotkey,
         ClipboardCaptureHotkey = ClipboardCaptureHotkey ?? Defaults.ClipboardCaptureHotkey,
         ScreenCaptureHotkey = ScreenCaptureHotkey ?? Defaults.ScreenCaptureHotkey,

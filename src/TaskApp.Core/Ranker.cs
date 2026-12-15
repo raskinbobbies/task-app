@@ -86,11 +86,11 @@ public sealed class Ranker(CoreOptions options, TimeProvider clock, Func<Guid, C
         }
         else if (nudge)
         {
-            // A chaser reads "asked again", dated from the chaser; otherwise it's dated from the first ask.
-            var chased = task.ChasedSinceTouched;
-            var days = chased ? Math.Max(0, CalendarDays(task.ChasedAt!.Value, now)) : waiting;
+            // A chaser or new ask after Done reads "asked again", dated from that ask; otherwise from the first ask.
+            var askedAgain = task.AskedAgain;
+            var days = askedAgain ? Math.Max(0, CalendarDays(task.AskedAgainAt!.Value, now)) : waiting;
             var when = (days == 0 ? "today" : $"{Plural(days, "day")} ago");
-            var verb = chased ? "asked again" : "asked";
+            var verb = askedAgain ? "asked again" : "asked";
             nudgeText = string.IsNullOrWhiteSpace(from)
                 ? $"{char.ToUpperInvariant(verb[0])}{verb[1..]} {when}"
                 : $"{from} {verb} {when}";
@@ -121,7 +121,7 @@ public sealed class Ranker(CoreOptions options, TimeProvider clock, Func<Guid, C
     public bool IsNudge(TaskItem task, DateTimeOffset now) =>
         task.Direction == TaskDirection.Waiting ? TakesNowSlot(task, now) :
         task.State == TaskState.Active &&
-        (task.ChasedSinceTouched || task.FlaggedSinceTouched ||
+        (task.AskedAgain || task.FlaggedSinceTouched ||
          (options.NudgeAfterDays > 0 && task.Progress != TaskProgress.Waiting && CalendarDays(task.LastTouchedAt, now) >= options.NudgeAfterDays));
 
     /// <summary>

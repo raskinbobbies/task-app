@@ -300,7 +300,7 @@ public class ReadmeScreenshotsTests
             AddActive("Approve the vendor invoice for the March offsite", "Priya Nair", "priya.nair@example.com",
                 askedDaysAgo: 1, dueInDays: 3, Effort.Quick, "mail-invoice");
             AddActive("Book the room for the design review", "Sam Patel", "sam.patel@example.com",
-                askedDaysAgo: 2, dueInDays: null, Effort.Quick, "mail-room");
+                askedDaysAgo: 2, dueInDays: null, Effort.Quick, "mail-room", chasedAt: _now.AddHours(-1));
             AddActive("Reply about the Tuesday architecture call", "Jonas Berg", "jonas.berg@example.com",
                 askedDaysAgo: 0, dueInDays: null, Effort.Quick, "mail-tuesday");
             AddActive("Order the new badge printer", "Jonas Berg", "jonas.berg@example.com",
@@ -314,7 +314,7 @@ public class ReadmeScreenshotsTests
             return topId;
         }
 
-        private void AddActive(string summary, string requester, string address, int askedDaysAgo, int? dueInDays, Effort effort, string sourceId)
+        private void AddActive(string summary, string requester, string address, int askedDaysAgo, int? dueInDays, Effort effort, string sourceId, DateTimeOffset? chasedAt = null)
         {
             var at = askedDaysAgo == 0 ? _now.AddHours(-2) : new DateTimeOffset(_now.AddDays(-askedDaysAgo).Date.AddHours(10), _now.Offset);
             DateTimeOffset? due = dueInDays is { } d
@@ -331,6 +331,7 @@ public class ReadmeScreenshotsTests
                 CreatedAt = at,
                 AskedAt = at,
                 LastTouchedAt = at,
+                ChasedAt = chasedAt,
                 DueAt = due,
                 Effort = effort,
                 State = TaskState.Active,
@@ -369,6 +370,8 @@ public class ReadmeScreenshotsTests
             };
             Window.SetDetail(Detail);
             if (copilot is not null) Window.SetCopilot(copilot);
+            TextOptions.SetTextFormattingMode(Window, TextFormattingMode.Display);
+            TextOptions.SetTextRenderingMode(Window, TextRenderingMode.Grayscale);
             Window.Show();
             (Window.Width, Window.Height) = (width, height);
             await Window.SwitchTo(screen);

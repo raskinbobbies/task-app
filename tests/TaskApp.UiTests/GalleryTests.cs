@@ -85,10 +85,10 @@ public class GalleryTests
 
         session.OpenTrayMenu(task, "Tray.Settings").AsMenuItem().Invoke();
         var settings = session.WaitForWindow(task, "SettingsWindow");
-        foreach (var tab in new[] { "General", "Shortcuts", "You", "MailData" })
+        foreach (var tab in new[] { "General", "Shortcuts", "You", "Mail", "ModelData" })
         {
             session.WaitForElement(task, $"Settings.Tab.{tab}").AsTabItem().Select();
-            Shot("settings-" + (tab == "MailData" ? "mail-data" : tab.ToLowerInvariant()), settings);
+            Shot("settings-" + (tab == "ModelData" ? "model-data" : tab.ToLowerInvariant()), settings);
         }
         session.RequireForeground(task, "SettingsWindow");
         Keyboard.Type(VirtualKeyShort.ESCAPE);

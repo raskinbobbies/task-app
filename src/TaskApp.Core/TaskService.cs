@@ -204,6 +204,15 @@ public sealed partial class TaskService(TaskStore store, CoreOptions options, Ti
             return new(IngestOutcome.AttachedToClosed, attached);
         }
 
+        // Rule 6: a new ask on a thread whose earlier owed task was marked Done links to the newest closed Done task.
+        // Dropped tasks don't link (the owner chose not to do them, rather than having finished them).
+        var follows = open is null
+            ? thread.Where(t => t.State == TaskState.Done && t.ClosedAt is not null)
+                .OrderByDescending(t => t.ClosedAt)
+                .ThenByDescending(t => t.CreatedAt)
+                .ThenBy(t => t.Id)
+                .FirstOrDefault()?.Id
+            : null;
         var summary = Summarise(ask, message);
         var now = UtcNow; // one read: a new task's LastTouchedAt equals its CreatedAt, which is how "never acted on" shows
         var task = new TaskItem
@@ -222,6 +231,7 @@ public sealed partial class TaskService(TaskStore store, CoreOptions options, Ti
             State = TaskState.New,
             LastTouchedAt = now,
             Notes = CapturedNotes(message, summary),
+            FollowsTaskId = follows,
         };
         task = WithContact(task, message, ask);
         Save(task, cause);

@@ -14,9 +14,7 @@ The mock (`mock.html`, rendered to the PNGs here) is the picture; the code is in
 
 ## Type
 
-One family: **Inter** (SIL OFL 1.1, `Assets/Fonts/LICENSE-Inter.txt`), bundled as a resource at weights 300, 400, 500
-and 600. Nothing uses Segoe UI or any system face; implicit styles put Inter on every TextBlock, TextBox, button, menu,
-tooltip and the day picker. Text rendering is WPF's default (Ideal), which suits unhinted Inter at large sizes.
+**Changed: 2026-12-15 (Focus visual alignment).** Switched from bundled Inter to **Segoe UI Variable Text** (with `Segoe UI` fallback), matching Focus and eliminating light-mode ClearType subpixel fringing. Implicit styles apply `Face.Text` (`Segoe UI Variable Text, Segoe UI`) to every TextBlock, TextBox, button, menu, tooltip and the day picker. `ThemeManager.TypeScale` and Windows text-size scaling are unchanged.
 
 | Role | Size / line | Weight | Used for | Resource |
 |---|---|---|---|---|
@@ -59,20 +57,22 @@ Numbers that change in place (timer, counts, calendar days) use tabular figures.
 
 ## Colour
 
-Warm paper neutrals, one moss accent for the single primary action, amber only for a nudge ("Sam asked again today").
-Dark mode is its own palette, not an inversion. High contrast uses system colours only (ThemeManager maps every token).
+**Changed: 2026-12-15 (Focus visual alignment).** Aligned to Focus's cool Fluent neutrals and cobalt accent (`#2563EB` light / `#6EA0FF` dark), keeping WCAG 1.4.11 ≥ 3:1 `Stroke`, High Contrast system-colour mapping, and amber `Nudge` for "Asked again". `ControlFill` (`#0A000000` light / `#0FFFFFFF` dark; transparent in high contrast) gives Secondary buttons and choice chips a subtle resting fill. Dark mode is its own palette, not an inversion. High contrast uses system colours only (ThemeManager maps every token).
 
 | Token | Light | Dark | Use | Contrast (light / dark) |
 |---|---|---|---|---|
-| Ink | #1F2421 | #E9ECE8 | Text | 15.6 / 13.8 on Card |
-| Muted | #55635B | #A3AEA7 | Secondary text | 6.3 / 7.2 on Card |
-| Faint | #626E67 | #8E9992 | Hints, section labels | 4.8 / 6.1 on Bg |
-| Stroke | #868C84 | #666E69 | Control boundaries (buttons, inputs, chips, switches) | 3.1 / 3.0 on Bg and Card (≥ 3:1) |
-| Line | #DAD6CC | #343B37 | Dividers and card edges (decorative) | — |
-| Accent / AccentInk | #2F5D4A / #FFF | #8CC4A8 / #0F1A14 | Primary action, selection, focus | 7.5 / 9.0 |
-| Accent on AccentSoft | | | Selected chip | 6.3 / 6.9 |
-| Nudge on NudgeSoft | #8A5A12 / #F6ECDC | #E3B66E / #2E2618 | The one nudge | 5.1 / 8.0 |
-| Error | #A04646 | #E59A9A | The error line, close-button hover | 5.5 / 8.1 on Bg |
+| Bg / Card | #F3F3F3 / #FFFFFF | #202020 / #272727 | Window background / elevated card | — |
+| Ink | #1B1B1B | #FFFFFF | Text | 17.2 / 14.9 on Card |
+| Muted | #5F6368 | #A8ADB4 | Secondary text | 6.1 / 6.6 on Card |
+| Faint | #686D73 | #8E939A | Hints, section labels | 4.7 / 5.3 on Bg |
+| Stroke | #868A90 | #6E7278 | Control boundaries (buttons, inputs, chips, switches) | 3.1 / 3.1 on Bg and Card (≥ 3:1) |
+| Line | #E0E0E0 | #383838 | Dividers and card edges (decorative) | — |
+| ControlFill | #0A000000 | #0FFFFFFF | Resting fill for Secondary buttons and chips | — |
+| Accent / AccentInk | #2563EB / #FFFFFF | #6EA0FF / #141923 | Primary action, selection, focus | 5.2 / 6.8 |
+| Accent on AccentSoft | #2563EB / #EBF2FF | #6EA0FF / #1E2D45 | Selected chip | 4.6 / 5.4 |
+| Nudge on NudgeSoft | #8A5A12 / #FEF5E4 | #F2C166 / #33291A | The one nudge / "Asked again" | 5.5 / 8.6 |
+| Error | #C42B1C | #FF99A4 | The error line | 5.1 / 8.0 on Bg |
+| CaptionClose / Ink | #C42B1C / #FFFFFF | #C42B1C / #FFFFFF | Close-button hover (Windows 11 red) | 5.7 / 5.7 |
 
 **Stroke vs Line (decided 2026-12-10).** `Stroke` (≥ 3:1 against Bg and Card, WCAG 1.4.11) marks the boundary of
 every interactive control: the text box, Secondary and Small buttons, the switch track (every CheckBox and toggle),
@@ -215,8 +215,9 @@ All templates are in `Styles/Controls.xaml`; nothing shows a stock WPF/Win32 loo
   Ctrl+Tab, Ctrl+Shift+Tab, Left/Right (wrapping), Home and End move between tabs and UI Automation reports each tab and
   the selected one. A tab with an error in it, while you are on another, shows a 6 px Error dot before its name (and "Has a
   problem" as its help text). Messages about the whole window (the save error) sit above the strip.
-- **Tabs (All tasks):** "Tasks" and "Waiting on (N)" as the same segmented strip (a TabControl with no pages, styles in
-  `AllTasksView.xaml`), between Back's row and the search, in both layouts. Ctrl+Tab and Ctrl+Shift+Tab switch from the list side.
+- **Tabs (All tasks):** "Tasks", "Waiting on (N)" and "Asked again (N)" as the same segmented strip (a TabControl with no pages, styles in
+  `AllTasksView.xaml`), between Back's row and the search, in both layouts. Ctrl+Tab and Ctrl+Shift+Tab cycle all three from the list side.
+- **"Asked again" badge (2026-12-15):** amber stays the nudge colour (`Nudge` on `NudgeSoft`, outlined in `Nudge` / system `WindowText` in high contrast so colour is never alone). Open chased tasks (`ChasedSinceTouched`) show a compact amber `Pill.Badge` ("Asked again", Narrator: "Asked again by Sam, today") on All tasks rows (narrow and wide), the triage card, and the Now card — where it replaces the amber fill of the nudge line with quiet `Text.Hint` who/when detail beside it, keeping button rows unchanged.
 - **Chips (Settings > You: other names, mail addresses):** a list typed into one box, the chips above it. A chip is a
   small Stroke-edged card with its text (click to move it back into the box to change it) and an x ("Remove <text>");
   one that can't be used has an Error edge and Error text, and the reason sits under the box in `Settings.Error`. A
@@ -304,8 +305,8 @@ All templates are in `Styles/Controls.xaml`; nothing shows a stock WPF/Win32 loo
 - It opens at the size and place the owner last gave it, maximised if it was (`settings.json`, `MainWindow`). On a screen
   too small for that size it shrinks, and the size comes back on a bigger one.
 - Caption buttons are a 46 × 40 hit area flush with the top-right corner (the corner pixel closes the window), with
-  the rounded 36 × 28 wash inset inside. Close hovers with a 14 % Error wash and an Error glyph, never the stock
-  solid red. Caption buttons aren't tab stops (as in any Windows title bar); Alt+F4 and Alt+Space work.
+  the rounded 36 × 28 wash inset inside. Close hovers in Windows 11 red (`#C42B1C`) with a white glyph (aligned to Focus).
+  Caption buttons aren't tab stops (as in any Windows title bar); Alt+F4 and Alt+Space work.
 - Windows 11: rounded corners, the dark or light frame attribute to match the app, and the frame border in Line.
 - Popups (quick capture, OCR confirmation) use `Window.Popup` + `Popup.Shadow` + `Popup.Surface`: borderless,
   transparent window, rounded card, `Shadow.Popup` on a sibling border.

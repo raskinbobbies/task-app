@@ -17,9 +17,9 @@ public sealed record TenantHostRow(string Host)
     public string AutomationId => "Settings.CopilotHosts.Remove." + Host;
 }
 
-/// <summary>The Settings tabs, in the order of the tab strip (<see cref="SettingsViewModel.SelectedTabIndex"/> is the
+/// <summary>The Settings tabs, in the order of the left nav rail (<see cref="SettingsViewModel.SelectedTabIndex"/> is the
 /// number).</summary>
-public enum SettingsTab { General, Shortcuts, You, MailAndData }
+public enum SettingsTab { General, Shortcuts, You, Mail, ModelAndData }
 
 /// <summary>Thrown by the save callback when settings.json no longer parses (a hand edit with a typo), so the window
 /// doesn't write over it. The message is shown as is.</summary>
@@ -201,7 +201,7 @@ public sealed class SettingsViewModel : Observable, IDisposable
         {
             if (!Set(ref _selectedTab, value)) return;
             Raise(nameof(SelectedTabIndex));
-            if (value == SettingsTab.MailAndData) Subfolders.Refresh(); // the listing may have come since the window opened
+            if (value == SettingsTab.Mail) Subfolders.Refresh(); // the listing may have come since the window opened
         }
     }
 
@@ -228,6 +228,30 @@ public sealed class SettingsViewModel : Observable, IDisposable
     /// <summary>The app lost a saved shortcut outside this window's own changes (another app took it while a
     /// field was recording): show why on its field.</summary>
     public void ShowHotkeyProblem(HotkeySlot slot) => Hotkeys.FirstOrDefault(h => h.Slot == slot)?.ShowRegistrationProblem();
+
+    /// <summary>Match Windows, Light, or Dark. Windows high contrast always wins.</summary>
+    public ThemeMode Theme
+    {
+        get => _current.Theme;
+        set
+        {
+            if (value == _current.Theme || !Enum.IsDefined(value)) return;
+            Change(_current with { Theme = value });
+            RaiseTheme();
+        }
+    }
+
+    public bool IsThemeSystem { get => Theme == ThemeMode.System; set { if (value) Theme = ThemeMode.System; } }
+    public bool IsThemeLight { get => Theme == ThemeMode.Light; set { if (value) Theme = ThemeMode.Light; } }
+    public bool IsThemeDark { get => Theme == ThemeMode.Dark; set { if (value) Theme = ThemeMode.Dark; } }
+
+    private void RaiseTheme()
+    {
+        Raise(nameof(Theme));
+        Raise(nameof(IsThemeSystem));
+        Raise(nameof(IsThemeLight));
+        Raise(nameof(IsThemeDark));
+    }
 
     public bool OfferTriageOnFirstOpen
     {
@@ -446,6 +470,21 @@ public sealed class SettingsViewModel : Observable, IDisposable
         }
     }
 
+    /// <summary>"Open the task's view in Focus when I press Start": asks Focus on this PC over a local pipe.</summary>
+    public bool OpenFocusOnStart
+    {
+        get => _current.OpenFocusOnStart;
+        set
+        {
+            if (value == _current.OpenFocusOnStart) return;
+            Change(_current with { OpenFocusOnStart = value });
+            Raise();
+        }
+    }
+
+    public const string OpenFocusOnStartLabel = "Open the task's view in Focus when I press Start";
+    public const string OpenFocusOnStartHelp = "Sends the task's id, title and email id to Focus on this PC. Nothing leaves this PC.";
+
     public string OwnerName
     {
         get => _current.OwnerName;
@@ -560,8 +599,8 @@ public sealed class SettingsViewModel : Observable, IDisposable
         ? _install.ModelNote?.Replace(StatusViewModel.ImportHint, "", StringComparison.Ordinal) : null;
     public bool HasModelError => !string.IsNullOrEmpty(ModelError);
 
-    /// <summary>The model failed to install or start: the Mail &amp; data tab shows the problem dot.</summary>
-    public bool MailAndDataHasProblem => _install?.Model == StatusViewModel.ModelState.Failed;
+    /// <summary>The model failed to install or start: the Model &amp; data tab shows the problem dot.</summary>
+    public bool ModelAndDataHasProblem => _install?.Model == StatusViewModel.ModelState.Failed;
 
     private void OnInstallChanged(object? sender, PropertyChangedEventArgs e)
     {
@@ -594,7 +633,7 @@ public sealed class SettingsViewModel : Observable, IDisposable
         ModelButton?.RaiseCanExecuteChanged();
         Raise(nameof(ModelError));
         Raise(nameof(HasModelError));
-        Raise(nameof(MailAndDataHasProblem));
+        Raise(nameof(ModelAndDataHasProblem));
     }
 
     /// <summary>The model file, or "Checking…" until <see cref="LoadAsync"/> has looked.</summary>
@@ -715,8 +754,10 @@ public sealed class SettingsViewModel : Observable, IDisposable
             Raise(nameof(PauseText));
         }
         var synced = Hotkeys.Where(h => h.Sync(WithHotkeyText(merged, h.Slot))).ToList();
+        if (was.Theme != merged.Theme) RaiseTheme();
         if (was.OfferTriageOnFirstOpen != merged.OfferTriageOnFirstOpen) Raise(nameof(OfferTriageOnFirstOpen));
         if (was.MeetingPrompt != merged.MeetingPrompt) Raise(nameof(AskAfterMeetings));
+        if (was.OpenFocusOnStart != merged.OpenFocusOnStart) Raise(nameof(OpenFocusOnStart));
         if (was.OfferDoneOnReply != merged.OfferDoneOnReply) Raise(nameof(OfferDoneOnReply));
         if (was.TrackWaiting != merged.TrackWaiting) { Raise(nameof(TrackWaiting)); Raise(nameof(TrackWaitingNote)); }
         if (was.ReadSubfolders != merged.ReadSubfolders) { Raise(nameof(ReadSubfolders)); Subfolders.RaiseNote(); }
@@ -765,6 +806,7 @@ public sealed class SettingsViewModel : Observable, IDisposable
     /// <summary>Three-way merge per field: <paramref name="mine"/> wins where it differs from <paramref name="baseline"/>.</summary>
     internal static AppSettings Merge(AppSettings baseline, AppSettings mine, AppSettings disk) => disk with
     {
+        Theme = Pick(baseline.Theme, mine.Theme, disk.Theme),
         QuickCaptureHotkey = Pick(baseline.QuickCaptureHotkey, mine.QuickCaptureHotkey, disk.QuickCaptureHotkey),
         ClipboardCaptureHotkey = Pick(baseline.ClipboardCaptureHotkey, mine.ClipboardCaptureHotkey, disk.ClipboardCaptureHotkey),
         ScreenCaptureHotkey = Pick(baseline.ScreenCaptureHotkey, mine.ScreenCaptureHotkey, disk.ScreenCaptureHotkey),
@@ -773,6 +815,7 @@ public sealed class SettingsViewModel : Observable, IDisposable
         EndOfDayEnabled = Pick(baseline.EndOfDayEnabled, mine.EndOfDayEnabled, disk.EndOfDayEnabled),
         Workdays = Workweek.Same(mine.Workdays, baseline.Workdays) ? disk.Workdays : mine.Workdays,
         MeetingPrompt = Pick(baseline.MeetingPrompt, mine.MeetingPrompt, disk.MeetingPrompt),
+        OpenFocusOnStart = Pick(baseline.OpenFocusOnStart, mine.OpenFocusOnStart, disk.OpenFocusOnStart),
         OfferDoneOnReply = Pick(baseline.OfferDoneOnReply, mine.OfferDoneOnReply, disk.OfferDoneOnReply),
         TrackWaiting = Pick(baseline.TrackWaiting, mine.TrackWaiting, disk.TrackWaiting),
         OfferDoneOnReplySince = Pick(baseline.OfferDoneOnReplySince, mine.OfferDoneOnReplySince, disk.OfferDoneOnReplySince),

@@ -239,7 +239,7 @@ public class LiveRegionTests
         t.Expect();
         vm.Reload(new AppSettings());
 
-        Select(window, "Settings.Tab.MailData");
+        Select(window, "Settings.Tab.Mail");
         t.Settle();
         t.Said.Clear();
         vm.Reload(new AppSettings { ReadingPausedUntil = TaskApp.Ui.Sync.ReadingViewModel.UntilResumed });
@@ -256,7 +256,7 @@ public class LiveRegionTests
         t.Pump(status.CheckModelAsync());
         var vm = Settings(out var window, status: status, installer: installer);
         t.Pump(vm.LoadAsync());
-        Select(window, "Settings.Tab.MailData");
+        Select(window, "Settings.Tab.ModelData");
         t.Settle();
         t.Said.Clear();
 

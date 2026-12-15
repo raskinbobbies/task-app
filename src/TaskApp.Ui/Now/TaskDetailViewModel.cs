@@ -31,6 +31,9 @@ public sealed class TaskDetailViewModel : Observable
     private int _refresh;
     private (TaskItem Before, TaskItem After)? _undo;
     private TaskEvent? _deleted; // the comment just deleted, kept in memory only while its Undo shows
+    private TaskItem? _earlier; // the done task this one follows (TaskItem.FollowsTaskId)
+    private bool _earlierExpanded;
+    private readonly Stack<Guid> _backStack = new();
 
     public TaskDetailViewModel(CoreGateway core, TimeProvider clock)
     {
@@ -44,12 +47,13 @@ public sealed class TaskDetailViewModel : Observable
         DoneCommand = new AsyncCommand(Done, () => CanDone);
         UndoCommand = new AsyncCommand(Undo, () => _undo is not null);
         RestoreCommentCommand = new AsyncCommand(RestoreComment, () => _deleted is not null);
+        OpenEarlierCommand = new AsyncCommand(OpenEarlier, () => _earlier is not null);
         ChaseCommand = OnRow(list => list.ChaseCommand);
         StillWaitingCommand = OnRow(list => list.StillWaitingCommand);
         ShowReplyCommand = OnRow(list => list.ShowReplyCommand);
         NotYetCommand = OnRow(list => list.NotYetCommand, after: async (done, _) => { await done; await RefreshAsync(); });
         DropCommand = OnRow(list => list.DropWaitingCommand, closes: true);
-        CloseCommand = new AsyncCommand(() => { SetDeleted(null); Closed?.Invoke(); return Task.CompletedTask; });
+        CloseCommand = new AsyncCommand(GoBack);
         RetryCommand = new AsyncCommand(() => RefreshAsync(), () => CanRetry);
     }
 
@@ -106,6 +110,27 @@ public sealed class TaskDetailViewModel : Observable
 
     public ObservableCollection<TimelineLine> Lines { get; } = [];
 
+    /// <summary>Read-only timeline of the earlier Done task this task follows (empty when there is none).</summary>
+    public ObservableCollection<TimelineLine> EarlierLines { get; } = [];
+
+    /// <summary>Opens the earlier Done task this task follows; Back returns here.</summary>
+    public AsyncCommand OpenEarlierCommand { get; }
+
+    public bool HasEarlier => _earlier is not null;
+    public string EarlierTitle => _earlier is null ? string.Empty : TaskTimeline.EarlierTitle(_earlier, _clock);
+    public string EarlierSummary => _earlier?.Summary ?? string.Empty;
+    public string EarlierToggleName => _earlier is null ? string.Empty : $"{EarlierTitle}, earlier task history";
+    public string OpenEarlierName => _earlier is null ? string.Empty : $"Open earlier task “{_earlier.Summary}”";
+
+    public bool EarlierExpanded
+    {
+        get => _earlierExpanded;
+        set => Set(ref _earlierExpanded, value);
+    }
+
+    /// <summary>True while viewing an earlier task opened from another task's timeline: Back returns to that task.</summary>
+    public bool CanGoBack => _backStack.Count > 0;
+
     public Guid? TaskId => _task?.Id;
 
     /// <summary>The task this page is for, also while it loads.</summary>
@@ -125,7 +150,7 @@ public sealed class TaskDetailViewModel : Observable
 
     public IReadOnlyList<StatusChoice> StatusChoices => TaskText.StatusChoices(_task?.Progress ?? TaskProgress.None);
 
-    public bool IsEmpty => _loaded && _task is not null && Lines.Count == 0;
+    public bool IsEmpty => _loaded && _task is not null && Lines.Count == 0 && !HasEarlier;
     public string EmptyText => "No updates yet. Add one above.";
 
     /// <summary>The comment box. Add is enabled once it holds something other than spaces. What isn't added yet is kept for
@@ -163,13 +188,35 @@ public sealed class TaskDetailViewModel : Observable
     /// <summary>Shows a task's page, with the update left unsaved on it and no error left from another task.</summary>
     public Task OpenAsync(Guid id)
     {
-        (_task, _loaded, _error, _note, _openId) = (null, false, null, null, id);
+        _backStack.Clear();
+        return OpenInternalAsync(id);
+    }
+
+    private Task OpenInternalAsync(Guid id)
+    {
+        (_task, _earlier, _earlierExpanded, _loaded, _error, _note, _openId) = (null, null, false, false, null, null, id);
         _undo = null;
         SetDeleted(null);
         Ask?.Clear();
         CommentText = _drafts.GetValueOrDefault(id, string.Empty); // _openId is this task by now
         Lines.Clear();
+        EarlierLines.Clear();
         return ShowLoadingAsync(RefreshAsync(id), id);
+    }
+
+    private Task OpenEarlier()
+    {
+        if (_task is not { } current || _earlier is not { } earlier) return Task.CompletedTask;
+        _backStack.Push(current.Id);
+        return OpenInternalAsync(earlier.Id);
+    }
+
+    private Task GoBack()
+    {
+        SetDeleted(null);
+        if (_backStack.TryPop(out var previous)) return OpenInternalAsync(previous);
+        Closed?.Invoke();
+        return Task.CompletedTask;
     }
 
     /// <summary>Beside the wide list the page is on screen while it loads. A quick load swaps it in one go; a slow one empties it
@@ -184,11 +231,13 @@ public sealed class TaskDetailViewModel : Observable
     public void Clear()
     {
         _refresh++; // a load still running is for nothing now
-        (_task, _loaded, _error, _note, _openId, _undo) = (null, false, null, null, null, null);
+        _backStack.Clear();
+        (_task, _earlier, _earlierExpanded, _loaded, _error, _note, _openId, _undo) = (null, null, false, false, null, null, null, null);
         SetDeleted(null);
         Ask?.Clear();
         CommentText = string.Empty;
         Lines.Clear();
+        EarlierLines.Clear();
         RaiseAll();
     }
 
@@ -275,23 +324,30 @@ public sealed class TaskDetailViewModel : Observable
         var seq = ++_refresh;
         try
         {
-            var (task, events, offered) = await _core.RunAsync(s =>
+            var (task, events, offered, earlier, earlierEvents) = await _core.RunAsync(s =>
             {
                 var t = s.Get(id);
-                return (t, s.History(id), t is not null && s.ReplyOffered(t));
+                var prev = t?.FollowsTaskId is { } fid ? s.Get(fid) : null;
+                var prevEvents = prev is not null ? s.History(prev.Id) : [];
+                return (t, s.History(id), t is not null && s.ReplyOffered(t), prev, prevEvents);
             });
             if (seq != _refresh) return;
             if (task is null)
             {
-                (_task, _note) = (null, GoneText); // a quiet, polite line (not an error): the task was deleted or never existed
+                (_task, _earlier, _earlierExpanded, _note) = (null, null, false, GoneText); // a quiet, polite line (not an error): the task was deleted or never existed
                 Ask?.Clear();
                 Lines.Clear();
+                EarlierLines.Clear();
             }
             else
             {
                 var lines = TaskTimeline.Build(task, events, _clock, _opener is not null); // can throw: before anything is set
+                var earlierLines = earlier is not null
+                    ? TaskTimeline.Build(earlier, earlierEvents, _clock, _opener is not null, readOnly: true)
+                    : [];
                 // A good load ends the load errors; a save error stays until the next action.
-                (_task, _error) = (task, _error is NowViewModel.LoadErrorText ? null : _error);
+                (_task, _earlier, _error) = (task, earlier, _error is NowViewModel.LoadErrorText ? null : _error);
+                if (earlier is null) _earlierExpanded = false;
                 if (_note == GoneText) _note = null;
                 FindRow();
                 // A row a search has dropped is only remembered here, so nothing else ends its reply offer.
@@ -302,6 +358,11 @@ public sealed class TaskDetailViewModel : Observable
                 {
                     Lines.Clear();
                     foreach (var line in lines) Lines.Add(line);
+                }
+                if (!earlierLines.SequenceEqual(EarlierLines))
+                {
+                    EarlierLines.Clear();
+                    foreach (var line in earlierLines) EarlierLines.Add(line);
                 }
             }
             _loaded = true;
@@ -344,7 +405,7 @@ public sealed class TaskDetailViewModel : Observable
 
     private async Task DeleteComment(TimelineLine? line)
     {
-        if (_task is not { } task || line is not { IsComment: true }) return;
+        if (_task is not { } task || line is not { CanDelete: true }) return;
         SetError(null);
         try
         {
@@ -507,5 +568,6 @@ public sealed class TaskDetailViewModel : Observable
         foreach (var (_, ours) in _onRow) ours.RaiseCanExecuteChanged();
         UndoCommand.RaiseCanExecuteChanged();
         RestoreCommentCommand.RaiseCanExecuteChanged();
+        OpenEarlierCommand.RaiseCanExecuteChanged();
     }
 }

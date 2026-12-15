@@ -131,7 +131,7 @@ public sealed class SubfolderSettingsTests : IDisposable
         Assert.Empty(vm.Subfolders.Folders);
 
         view = new SubfolderView([News], null);
-        vm.SelectedTab = SettingsTab.MailAndData;
+        vm.SelectedTab = SettingsTab.Mail;
 
         Assert.Equal([News.Path], vm.Subfolders.Folders.Select(f => f.Path));
     }
@@ -233,7 +233,7 @@ public sealed class SubfolderSettingsTests : IDisposable
         var made = new SkippedFolder("id-news-2", "Newsletters"); // deleted and created again: a new entry id
         var vm = Create(new AppSettings { SkippedFolders = [News] }, () => new SubfolderView([made, Alpha], null));
 
-        vm.SelectedTab = SettingsTab.MailAndData;
+        vm.SelectedTab = SettingsTab.Mail;
 
         Assert.Equal([made], _applied.Last().SkippedFolders); // read as skipped under its new id, so it isn't read
         var rows = vm.Subfolders.Folders;
@@ -249,7 +249,7 @@ public sealed class SubfolderSettingsTests : IDisposable
         var view = new SubfolderView([new("n-1", "Newsletters"), new("a-1", "Projects/Alpha"), new("r-1", "Receipts")], null);
         var vm = Create(new AppSettings { SkippedFolders = [Alpha, News] }, () => view);
 
-        vm.SelectedTab = SettingsTab.MailAndData;
+        vm.SelectedTab = SettingsTab.Mail;
 
         Assert.Equal(["a-1", "n-1"], _applied.Last().SkippedFolders.Select(f => f.Id).Order(StringComparer.Ordinal));
         Assert.Equal([true, true, false], vm.Subfolders.Folders.Select(f => f.IsSkipped)); // Newsletters, Projects/Alpha, Receipts
@@ -308,7 +308,7 @@ public sealed class SubfolderSettingsTests : IDisposable
         var made = new SkippedFolder("id-news-2", "Newsletters");
         var vm = Create(new AppSettings { SkippedFolders = [News] }, () => new SubfolderView([made], null, Complete: false));
 
-        vm.SelectedTab = SettingsTab.MailAndData;
+        vm.SelectedTab = SettingsTab.Mail;
 
         Assert.Empty(_applied); // not moved to the folder of the same name
         var row = vm.Subfolders.Folders.Single(f => f.Id == "id-news");
@@ -326,7 +326,7 @@ public sealed class SubfolderSettingsTests : IDisposable
         var fresh = new SkippedFolder("id-news-2", "Newsletters");
         var vm = Create(new AppSettings { SkippedFolders = [archive, News] }, () => new SubfolderView([archive, moved, fresh], null));
 
-        vm.SelectedTab = SettingsTab.MailAndData;
+        vm.SelectedTab = SettingsTab.Mail;
 
         Assert.Equal(["id-archive", "id-news"], _applied.Last().SkippedFolders.Select(f => f.Id)); // the skip stays on the moved folder (its path is refreshed)
         Assert.Equal("Archive/Newsletters", _applied.Last().SkippedFolders.Last().Path);
@@ -341,7 +341,7 @@ public sealed class SubfolderSettingsTests : IDisposable
         var made = new SkippedFolder("id-news-2", "Newsletters");
         var vm = Create(new AppSettings { SkippedFolders = [archive, News] }, () => new SubfolderView([archive, made], null));
 
-        vm.SelectedTab = SettingsTab.MailAndData;
+        vm.SelectedTab = SettingsTab.Mail;
 
         Assert.Equal(["id-archive", "id-news-2"], _applied.Last().SkippedFolders.Select(f => f.Id).Order(StringComparer.Ordinal));
         Assert.All(vm.Subfolders.Folders, f => Assert.False(f.NotFound));
@@ -394,7 +394,7 @@ public sealed class SubfolderSettingsTests : IDisposable
         var b = new SkippedFolder("id-b", "Newsletters");
         var vm = Create(new AppSettings { SkippedFolders = [a, b] }, () => new SubfolderView([new("id-n", "Newsletters")], null));
 
-        vm.SelectedTab = SettingsTab.MailAndData;
+        vm.SelectedTab = SettingsTab.Mail;
 
         Assert.Equal(["id-b", "id-n"], _applied.Last().SkippedFolders.Select(f => f.Id).Order(StringComparer.Ordinal));
         Assert.Equal(_applied.Last().SkippedFolders.Count, _applied.Last().SkippedFolders.Select(f => f.Id).Distinct().Count());

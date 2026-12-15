@@ -8,7 +8,7 @@ namespace TaskApp.Ui.Now;
 /// <param name="When">Empty for a line with no known time (an undated backfilled follow-up, the marker).</param>
 /// <param name="MailId">The mail behind the line, for "Open in Outlook"; null when there is none or it can't be opened.</param>
 public sealed record TimelineLine(
-    long Seq, string Text, string When, bool IsComment = false, bool IsMarker = false, string? MailId = null)
+    long Seq, string Text, string When, bool IsComment = false, bool IsMarker = false, string? MailId = null, bool ReadOnly = false)
 {
     public bool HasWhen => When.Length > 0;
     public bool HasMail => MailId is not null;
@@ -19,8 +19,8 @@ public sealed record TimelineLine(
     /// <summary>The "Open in Outlook" button's name: which line's mail it opens.</summary>
     public string OpenName => $"Open the mail for “{Text}” in Outlook";
 
-    /// <summary>Only comments are deleted; system lines are history.</summary>
-    public bool CanDelete => IsComment;
+    /// <summary>Only comments on the task itself are deleted; system lines and earlier-task lines are read-only history.</summary>
+    public bool CanDelete => IsComment && !ReadOnly;
 
     /// <summary>The delete button's name: the comment on one line (a multi-line comment would read as several).</summary>
     public string DeleteName
@@ -39,8 +39,14 @@ public static class TaskTimeline
     public const string UndonePrefix = "Undone: ";
     public const string MarkerNoDate = "Earlier history was rebuilt from what Task kept";
 
+    /// <summary>The folded header for an earlier task this one follows: "Earlier: done 3 Dec".</summary>
+    public static string EarlierTitle(TaskItem earlier, TimeProvider clock) =>
+        earlier.ClosedAt is { } closed
+            ? $"Earlier: {(earlier.State == TaskState.Done ? "done" : earlier.NotMine ? "not for me" : "dropped")} {TaskText.ShortDate(closed, clock)}"
+            : "Earlier";
+
     public static IReadOnlyList<TimelineLine> Build(
-        TaskItem task, IReadOnlyList<TaskEvent> newestFirst, TimeProvider clock, bool canOpenMail)
+        TaskItem task, IReadOnlyList<TaskEvent> newestFirst, TimeProvider clock, bool canOpenMail, bool readOnly = false)
     {
         var lines = new List<TimelineLine>(newestFirst.Count + 1);
         var markerAt = newestFirst.ToList().FindIndex(e => e.Cause == TaskEventCause.Backfill);
@@ -49,7 +55,7 @@ public static class TaskTimeline
         for (var i = 0; i < newestFirst.Count; i++)
         {
             if (i == markerAt) lines.Add(Marker(newestFirst, clock));
-            lines.Add(Line(task, newestFirst[i], clock, canOpenMail, wasSentBack: i < sentBack));
+            lines.Add(Line(task, newestFirst[i], clock, canOpenMail, wasSentBack: i < sentBack, readOnly));
         }
         return lines;
     }
@@ -62,10 +68,10 @@ public static class TaskTimeline
         return new TimelineLine(0, text, string.Empty, IsMarker: true);
     }
 
-    private static TimelineLine Line(TaskItem task, TaskEvent e, TimeProvider clock, bool canOpenMail, bool wasSentBack)
+    private static TimelineLine Line(TaskItem task, TaskEvent e, TimeProvider clock, bool canOpenMail, bool wasSentBack, bool readOnly)
     {
         if (e.Kind == TaskEventKind.Comment)
-            return new TimelineLine(e.Seq, e.Text ?? string.Empty, TaskText.When(e.At, clock), IsComment: true);
+            return new TimelineLine(e.Seq, e.Text ?? string.Empty, TaskText.When(e.At, clock), IsComment: true, ReadOnly: readOnly);
 
         var text = Text(task, e, clock, wasSentBack);
         if (e.Cause == TaskEventCause.Undo) text = UndonePrefix + char.ToLowerInvariant(text[0]) + text[1..];
@@ -75,7 +81,7 @@ public static class TaskTimeline
         var at = byMail ? e.SourceAt ?? e.At : e.At;
         var mail = canOpenMail && task.SourceKind == SourceKind.Email && e.Kind is TaskEventKind.Created or TaskEventKind.SourceAdded
             ? e.SourceId?.Split('#')[0] : null;
-        return new TimelineLine(e.Seq, text, undated ? string.Empty : TaskText.When(at, clock), MailId: mail is { Length: > 0 } ? mail : null);
+        return new TimelineLine(e.Seq, text, undated ? string.Empty : TaskText.When(at, clock), MailId: mail is { Length: > 0 } ? mail : null, ReadOnly: readOnly);
     }
 
     private static string Text(TaskItem task, TaskEvent e, TimeProvider clock, bool wasSentBack) => e.Kind switch

@@ -54,6 +54,13 @@ public static partial class TaskText
         return local.ToString(local.Year == now.Year ? "ddd d MMM" : "ddd d MMM yyyy", CultureInfo.InvariantCulture);
     }
 
+    /// <summary>"3 Dec", with the year when it isn't this one. Local time of the app clock.</summary>
+    public static string ShortDate(DateTimeOffset at, TimeProvider clock)
+    {
+        var (local, now) = (TimeZoneInfo.ConvertTime(at, clock.LocalTimeZone), clock.GetLocalNow());
+        return local.ToString(local.Year == now.Year ? "d MMM" : "d MMM yyyy", CultureInfo.InvariantCulture);
+    }
+
     /// <summary>"today", "yesterday", "Tue" within the last week, else "11 Dec": the day a status was set.</summary>
     public static string Since(DateTimeOffset at, TimeProvider clock)
     {
@@ -91,5 +98,37 @@ public static partial class TaskText
             < 7 => $"{local.ToString("ddd", CultureInfo.InvariantCulture)} {time}",
             _ => $"{Day(at, clock)} {time}",
         };
+    }
+
+    /// <summary>The requester name as <see cref="Ranker"/> shows it: the contact's display name (when not shared), else <see cref="TaskItem.Requester"/>.</summary>
+    public static string? RequesterOf(TaskItem task, IReadOnlyDictionary<Guid, Contact> contacts) =>
+        task.ContactId is { } id && contacts.TryGetValue(id, out var c) && !c.Shared ? c.DisplayName : task.Requester;
+
+    /// <summary>Same as <see cref="RequesterOf(TaskItem, IReadOnlyDictionary{Guid, Contact})"/> when only <see cref="TaskService"/> is at hand (call on Core's thread).</summary>
+    public static string? RequesterOf(TaskService service, TaskItem task) =>
+        task.ContactId is { } id && service.ContactsWithKeys().FirstOrDefault(c => c.Contact.Id == id)?.Contact is { Shared: false } c
+            ? c.DisplayName : task.Requester;
+
+    /// <summary>"today", "1 day ago", "3 days ago": days since a chaser arrived, matching <see cref="Ranker"/>'s nudge text.</summary>
+    public static string AskedAgainWhen(DateTimeOffset chasedAt, TimeProvider clock)
+    {
+        var days = Math.Max(0, clock.GetLocalNow().Date.Subtract(TimeZoneInfo.ConvertTime(chasedAt, clock.LocalTimeZone).Date).Days);
+        return days == 0 ? "today" : days == 1 ? "1 day ago" : $"{days} days ago";
+    }
+
+    /// <summary>"Asked again by Sam, today" (or "Asked again, today" with no requester): what a screen reader hears for the badge.</summary>
+    public static string AskedAgainSpoken(TaskItem task, string? from, TimeProvider clock)
+    {
+        if (task.AskedAgainAt is not { } at) return string.Empty;
+        var when = AskedAgainWhen(at, clock);
+        return string.IsNullOrWhiteSpace(from) ? $"Asked again, {when}" : $"Asked again by {from.Trim()}, {when}";
+    }
+
+    /// <summary>"Sam · today" (or "today" with no requester): quiet detail beside the Now card's "Asked again" badge.</summary>
+    public static string AskedAgainDetail(TaskItem task, string? from, TimeProvider clock)
+    {
+        if (task.AskedAgainAt is not { } at) return string.Empty;
+        var when = AskedAgainWhen(at, clock);
+        return string.IsNullOrWhiteSpace(from) ? when : $"{from.Trim()} · {when}";
     }
 }

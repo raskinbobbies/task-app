@@ -1298,12 +1298,15 @@ public sealed class SettingsViewModelTests
         Assert.Equal(2, vm.SelectedTabIndex);
         Assert.Contains(nameof(SettingsViewModel.SelectedTabIndex), changed);
 
-        vm.SelectedTabIndex = 3; // the tab strip's two-way binding
-        Assert.Equal(SettingsTab.MailAndData, vm.SelectedTab);
+        vm.SelectedTabIndex = 3; // the left nav rail's two-way binding
+        Assert.Equal(SettingsTab.Mail, vm.SelectedTab);
 
-        vm.SelectedTabIndex = -1; // nothing selected while the strip rebuilds: kept as it was
+        vm.SelectedTabIndex = 4;
+        Assert.Equal(SettingsTab.ModelAndData, vm.SelectedTab);
+
+        vm.SelectedTabIndex = -1; // nothing selected while the rail rebuilds: kept as it was
         vm.SelectedTabIndex = 9;
-        Assert.Equal(SettingsTab.MailAndData, vm.SelectedTab);
+        Assert.Equal(SettingsTab.ModelAndData, vm.SelectedTab);
     }
 
     [Fact]
@@ -1516,5 +1519,15 @@ public sealed class SettingsViewModelTests
 
         // Not tracking: the settings are the whole story, as before.
         Assert.Empty(CoreSettings.OptionsFor(on with { OwnerAddresses = [] }, new CoreOptions { OwnerAddresses = ["alex@example.test"] }).OwnerAddresses);
+    }
+
+    [Fact]
+    public void Cleaned_resets_an_invalid_ThemeMode_enum_value_to_System()
+    {
+        var invalid = new AppSettings { Theme = (ThemeMode)999 };
+        Assert.Equal(ThemeMode.System, invalid.Cleaned().Theme);
+
+        var valid = new AppSettings { Theme = ThemeMode.Dark };
+        Assert.Equal(ThemeMode.Dark, valid.Cleaned().Theme);
     }
 }

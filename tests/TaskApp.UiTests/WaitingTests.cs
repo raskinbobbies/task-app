@@ -192,10 +192,10 @@ public class WaitingTests
         session.WaitForWindow(task, "SettingsWindow");
         WaitUntil(() =>
         {
-            var tab = session.WaitForElement(task, "Settings.Tab.MailData").AsTabItem();
+            var tab = session.WaitForElement(task, "Settings.Tab.Mail").AsTabItem();
             if (!tab.IsSelected) tab.Select();
             return tab.IsSelected;
-        }, "the Mail and data tab to be selected");
+        }, "the Mail tab to be selected");
     }
 
     [UiFact]

@@ -47,6 +47,12 @@ public sealed record TaskRow(Guid Id, string Summary, string Explanation)
 
     /// <summary>The "Details" button's accessible name: which task's page it opens.</summary>
     public string DetailsName => $"Details for {Summary}";
+
+    /// <summary>Someone chased after the owner last acted (<see cref="TaskItem.ChasedSinceTouched"/>): shows the amber "Asked again" badge.</summary>
+    public bool IsAskedAgain { get; init; }
+
+    /// <summary>What a screen reader hears for the badge ("Asked again by Sam, today").</summary>
+    public string? AskedAgainSpoken { get; init; }
 }
 
 /// <summary>One contact in the filter menu.</summary>
@@ -131,7 +137,7 @@ public sealed partial class AllTasksViewModel : Observable
         _quickWinsFirst = quickWinsFirst ?? (() => false);
         _clock = clock ?? TimeProvider.System;
         _debounce = debounce ?? DefaultDebounce;
-        Waiting = new WaitingActions(core, RefreshAsync, id => Rows.Any(r => r.Id == id) || WaitingRows.Any(r => r.Id == id) || OwnWaitingRows.Any(r => r.Id == id), "all tasks");
+        Waiting = new WaitingActions(core, RefreshAsync, id => Rows.Any(r => r.Id == id) || WaitingRows.Any(r => r.Id == id) || OwnWaitingRows.Any(r => r.Id == id) || AskedAgainRows.Any(r => r.Id == id), "all tasks");
         // What the actions say (an Undo, an error, the open line) reads through this page's own properties.
         Waiting.PropertyChanged += (_, _) => Raise(string.Empty);
         ClearSearchCommand = new AsyncCommand(() => SetSearchAsync(string.Empty), () => HasSearch);
@@ -215,12 +221,16 @@ public sealed partial class AllTasksViewModel : Observable
     /// search narrow it as they do the owed rows (a search also finds snoozed ones); empty with waiting off.</summary>
     public ObservableCollection<TaskRow> WaitingRows { get; } = [];
 
-    /// <summary>The "Waiting on" section's second kind: the owner's own tasks marked "Waiting on someone" (task page status,
+    /// <summary>The owner's own tasks marked "Waiting on someone" (task page status,
     /// <see cref="TaskProgress.Waiting"/>). They leave the main list for this one, below <see cref="WaitingRows"/>, in the
     /// order the main list had them (the ranker's, or a search's); a new mail that clears the status puts a task back in
     /// the main list on the next refresh. Rows are ordinary owed rows (Details, Open in Outlook), not Chase rows.
     /// Shown with waiting tracking off too: the status is the owner's own.</summary>
     public ObservableCollection<TaskRow> OwnWaitingRows { get; } = [];
+
+    /// <summary>"Asked again": open tasks with <see cref="TaskItem.ChasedSinceTouched"/>, newest chase first. A view over the
+    /// open list (they also stay in <see cref="Rows"/>).</summary>
+    public ObservableCollection<TaskRow> AskedAgainRows { get; } = [];
 
     /// <summary>A quiet line naming the task whose mail couldn't be opened; empty otherwise. Cleared by the next try,
     /// when that task leaves the list (another filter or search), or when the list is opened again. A refresh that
@@ -342,10 +352,17 @@ public sealed partial class AllTasksViewModel : Observable
     public bool IsFiltered => _contactId is not null;
     public bool IsEveryone => !IsFiltered;
 
-    public bool IsEmpty => _loaded && (_tab == AllTasksTab.Tasks ? Rows.Count == 0 : WaitingCount == 0);
+    public bool IsEmpty => _loaded && (_tab switch
+    {
+        AllTasksTab.Waiting => WaitingCount == 0,
+        AllTasksTab.AskedAgain => AskedAgainCount == 0,
+        _ => Rows.Count == 0,
+    });
     public string EmptyText =>
         _tab == AllTasksTab.Waiting
             ? HasSearch ? $"Nothing waiting matches {Quoted}." : IsFiltered ? $"Nothing waiting on {_contactName}." : "Nothing waiting on an answer."
+        : _tab == AllTasksTab.AskedAgain
+            ? HasSearch ? $"Nothing asked again matches {Quoted}." : IsFiltered ? $"Nothing asked again from {_contactName}." : "Nothing asked again."
         : HasSearch
             ? (_history ? "No open tasks" : "Nothing") + (IsFiltered ? $" from {_contactName}" : "") + $" match{(_history ? "" : "es")} {Quoted}." +
               (_history ? "" : " Turn on Include done and dropped to search those too.")
@@ -359,7 +376,12 @@ public sealed partial class AllTasksViewModel : Observable
         {
             if (!_loaded) return null;
             if (!HasSearch) return IsEmpty ? EmptyText : HistoryIsEmpty ? HistoryEmptyText : null;
-            var open = _tab == AllTasksTab.Tasks ? Rows.Count : WaitingCount;
+            var open = _tab switch
+            {
+                AllTasksTab.Waiting => WaitingCount,
+                AllTasksTab.AskedAgain => AskedAgainCount,
+                _ => Rows.Count,
+            };
             var parts = new List<string> { open > 0 ? $"{open} open {(open == 1 ? "task" : "tasks")} found" : EmptyText };
             if (ShowHistory)
                 parts.Add(HistoryRows.Count == 0
@@ -413,6 +435,9 @@ public sealed partial class AllTasksViewModel : Observable
         // The name and weight come from the next refresh, which looks the contact up even with nothing active.
         (_contactId, _contactName, _contactFullName, _loaded) = (kept, string.Empty, string.Empty, false);
         Rows.Clear();
+        WaitingRows.Clear();
+        OwnWaitingRows.Clear();
+        AskedAgainRows.Clear();
         ClearListRows();
         ClearHistory();
         Select(null);
@@ -427,6 +452,7 @@ public sealed partial class AllTasksViewModel : Observable
         Rows.Clear(); // never the last filter's rows or weight under a new name
         WaitingRows.Clear();
         OwnWaitingRows.Clear();
+        AskedAgainRows.Clear();
         ClearListRows();
         ClearHistory();
         Select(null);
@@ -442,7 +468,7 @@ public sealed partial class AllTasksViewModel : Observable
         var searching = TaskSearch.Words(text).Count > 0;
         try
         {
-            var (ranked, counts, everyone, closed, offers, waiting, tracking) = await _core.RunAsync(s =>
+            var (ranked, askedAgainHits, counts, everyone, closed, offers, waiting, tracking) = await _core.RunAsync(s =>
             {
                 // As on Now: "Quick wins first" with none left keeps the usual order.
                 var energyLow = quick && s.RankActive().Any(r => r.Item.Effort == Effort.Quick && r.Item.Progress != TaskProgress.Waiting);
@@ -451,15 +477,20 @@ public sealed partial class AllTasksViewModel : Observable
                     ? s.SearchOpen(text, contactId, energyLow)
                     : (contactId is { } id ? s.RankActive(id, energyLow) : s.RankActive(energyLow))
                         .Select(r => new SearchHit(r.Item, r.Explanation)).ToList();
+                // "Asked again" includes any open task (including New tasks after Done) asked again since the owner's last action.
+                var askedAgain = (searching ? hits : s.SearchOpen(null, contactId, energyLow))
+                    .Where(h => h.Item.AskedAgain).ToList();
                 var closed = history ? s.SearchClosed(text, contactId, limit) : null;
                 // The same filter and search as the owed rows; all empty with waiting off.
                 var waiting = searching
                     ? s.SearchWaiting(text, contactId)
                     : (contactId is { } who ? s.RankWaiting(who) : s.RankWaiting())
                         .Select(r => new SearchHit(r.Item, r.Explanation)).ToList();
-                var offers = hits.Select(h => h.Item).Concat(waiting.Select(w => w.Item)).Select(t => (t.Id, Offer: ReplyOffer.For(s, t, _clock)))
+                var offers = hits.Concat(askedAgain).Select(h => h.Item).Concat(waiting.Select(w => w.Item))
+                    .DistinctBy(t => t.Id)
+                    .Select(t => (t.Id, Offer: ReplyOffer.For(s, t, _clock)))
                     .Where(o => o.Offer is not null).ToDictionary(o => o.Id, o => o.Offer!);
-                return (hits, s.ActiveTasksByContact(), s.ContactsWithKeys(), closed, offers, waiting, s.Options.TrackWaiting);
+                return (hits, askedAgain, s.ActiveTasksByContact(), s.ContactsWithKeys(), closed, offers, waiting, s.Options.TrackWaiting);
             });
             if (seq != _refresh) return;
             _loadError = null;
@@ -478,15 +509,19 @@ public sealed partial class AllTasksViewModel : Observable
                 _contactName = _contactFullName = ContactNames.For(everyone)[known.Contact.Id];
                 Select(known.Contact.Weight ?? 1);
             }
+            var contactsById = everyone.ToDictionary(c => c.Contact.Id, c => c.Contact);
             TaskRow OwedRow(SearchHit h)
             {
                 var offer = offers.GetValueOrDefault(h.Item.Id);
                 var why = h.Explanation ?? OpenState(h.Item);
+                var chased = h.Item.AskedAgain;
                 return new TaskRow(h.Item.Id, h.Item.Summary, TaskText.Card(offer is null ? why : ReplyOffer.WithoutExplanation(why), h.Item.Progress))
                 {
                     MailId = _opener is null ? null : TaskMail.IdOf(h.Item),
                     ReplyLine = offer?.Line,
                     ReplyId = _replyOpener is null ? null : offer?.ReplyId,
+                    IsAskedAgain = chased,
+                    AskedAgainSpoken = chased ? TaskText.AskedAgainSpoken(h.Item, TaskText.RequesterOf(h.Item, contactsById), _clock) : null,
                 };
             }
             // The owner's own "Waiting on someone" tasks move down to the "Waiting on" section; the rest stay in the list.
@@ -494,6 +529,9 @@ public sealed partial class AllTasksViewModel : Observable
             Fill(OwnWaitingRows, ranked.Where(h => h.Item.Progress == TaskProgress.Waiting).Select(OwedRow).ToList());
             Fill(WaitingRows, waiting.Select(w =>
                 Waiting.Row(w.Item, w.Explanation ?? OpenState(w.Item), offers.GetValueOrDefault(w.Item.Id))).ToList());
+            // "Asked again": open tasks asked again since the owner's last action, newest first.
+            Fill(AskedAgainRows, askedAgainHits
+                .OrderByDescending(h => h.Item.AskedAgainAt).ThenBy(h => h.Item.Id).Select(OwedRow).ToList());
             Waiting.Prune();
             Fill(HistoryRows, closed?.Items.Select(t => new TaskRow(t.Id, t.Summary, ClosedState(t))).ToList() ?? []);
             _historyMore = closed?.HasMore ?? false;

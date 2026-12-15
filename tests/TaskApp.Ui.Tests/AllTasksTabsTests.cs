@@ -262,10 +262,14 @@ public class AllTasksTabsTests : IDisposable
         Assert.Equal([AllTasksTab.Tasks], changing);
         Assert.Contains(string.Empty, raised);
         vm.SwitchTab();
+        Assert.Equal(AllTasksTab.AskedAgain, vm.Tab);
+        vm.SwitchTab();
         Assert.Equal(AllTasksTab.Tasks, vm.Tab);
-        Assert.Equal([AllTasksTab.Tasks, AllTasksTab.Waiting], changing);
+        Assert.Equal([AllTasksTab.Tasks, AllTasksTab.Waiting, AllTasksTab.AskedAgain], changing);
+        vm.SwitchTab(reverse: true);
+        Assert.Equal(AllTasksTab.AskedAgain, vm.Tab);
         vm.TabIndex = 0; // already there
         vm.TabIndex = 9; // never past the last
-        Assert.Equal(AllTasksTab.Waiting, vm.Tab);
+        Assert.Equal(AllTasksTab.AskedAgain, vm.Tab);
     }
 }

@@ -30,7 +30,7 @@
     <DockPanel KeyboardNavigation.TabNavigation="Local">
         <Button x:Name="BackButton" Style="{StaticResource Button.Back}" KeyboardNavigation.TabIndex="0"
                 AutomationProperties.AutomationId="Copilot.Back" Command="{Binding CloseCommand}"/>
-        <Grid DockPanel.Dock="Top" Margin="0,0,0,12" MinHeight="28">
+        <Grid DockPanel.Dock="Top" Margin="0,0,0,12" MinHeight="32">
             <TextBlock Style="{StaticResource Text.Label}" Text="From Copilot" VerticalAlignment="Center"
                        AutomationProperties.HeadingLevel="Level1" AutomationProperties.AutomationId="Copilot.Title"/>
             <TextBlock Style="{StaticResource Text.Hint}" Text="{Binding ProgressText}" HorizontalAlignment="Right"
@@ -38,6 +38,9 @@
         </Grid>
 
         <DockPanel DockPanel.Dock="Bottom" Margin="0,12,0,0" LastChildFill="False" KeyboardNavigation.TabIndex="2">
+            <Button DockPanel.Dock="Left" Style="{StaticResource Button.Link}" Margin="-8,0,0,0" Content="Paste another answer"
+                    Command="{Binding PasteAnotherCommand}" AutomationProperties.AutomationId="Copilot.Card.PasteAnother"
+                    Visibility="{Binding ShowCard, Converter={StaticResource Show}}"/>
             <Button DockPanel.Dock="Right" Style="{StaticResource Button.Link}" Margin="0,0,-8,0" Content="Dismiss the rest"
                     Command="{Binding DismissRestCommand}" AutomationProperties.AutomationId="Copilot.DismissRest"
                     ToolTip="Dismiss every proposal still waiting"
@@ -82,11 +85,13 @@
                     <TextBox Text="{Binding Prompt, Mode=OneWay}" IsReadOnly="True" TextWrapping="Wrap" AcceptsReturn="True" Margin="0,12,0,0"
                              MaxHeight="150" MinHeight="72" Padding="10,8" VerticalScrollBarVisibility="Auto" VerticalContentAlignment="Top"
                              AutomationProperties.Name="The prompt for Copilot" AutomationProperties.AutomationId="Copilot.Prompt"/>
-                    <Button x:Name="CopyButton" Style="{StaticResource Button.Primary}" Content="Copy for Copilot" HorizontalAlignment="Left" Margin="0,16,0,0"
-                            Command="{Binding CopyCommand}" AutomationProperties.AutomationId="Copilot.Copy"/>
-                    <Button Style="{StaticResource Button.Secondary}" Content="Paste from Copilot" HorizontalAlignment="Left" Margin="0,8,0,0"
-                            Command="{Binding PasteCommand}" AutomationProperties.AutomationId="Copilot.Paste"
-                            ToolTip="Reads the clipboard now"/>
+                    <WrapPanel Margin="0,16,0,-6">
+                        <Button x:Name="CopyButton" Style="{StaticResource Button.Primary}" Content="Copy for Copilot" Margin="0,0,8,6"
+                                Command="{Binding CopyCommand}" AutomationProperties.AutomationId="Copilot.Copy"/>
+                        <Button Style="{StaticResource Button.Secondary}" Content="Paste from Copilot" Margin="0,0,8,6"
+                                Command="{Binding PasteCommand}" AutomationProperties.AutomationId="Copilot.Paste"
+                                ToolTip="Reads the clipboard now"/>
+                    </WrapPanel>
                     <TextBlock Style="{StaticResource Text.Hint}" Text="{Binding ClipboardNoteText}" TextWrapping="Wrap" Margin="0,12,0,0"
                                AutomationProperties.AutomationId="Copilot.ClipboardNote"/>
                     <Button Style="{StaticResource Button.Link}" Content="Back to the proposals" HorizontalAlignment="Left" Margin="-8,8,0,0"
@@ -166,15 +171,10 @@
                                     AutomationProperties.AutomationId="Copilot.Card.SameAs">
                                 <TextBlock Text="{Binding SpokenSameAs}" TextTrimming="CharacterEllipsis"/>
                             </Button>
-                            <DockPanel Margin="0,12,0,0">
-                                <Button DockPanel.Dock="Right" Style="{StaticResource Button.Link}" Content="Paste another answer" Margin="0,0,-8,0"
-                                        Command="{Binding DataContext.PasteAnotherCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
-                                        AutomationProperties.AutomationId="Copilot.Card.PasteAnother"/>
-                                <Button Style="{StaticResource Button.Ghost}" Content="Stop for now" HorizontalAlignment="Left" Margin="-8,0,0,0"
-                                        ToolTip="Leave the rest waiting"
-                                        Command="{Binding DataContext.DoneForNowCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
-                                        AutomationProperties.AutomationId="Copilot.Card.DoneForNow"/>
-                            </DockPanel>
+                            <Button Style="{StaticResource Button.Ghost}" Content="Stop for now" HorizontalAlignment="Left" Margin="-8,12,0,0"
+                                    ToolTip="Leave the rest waiting"
+                                    Command="{Binding DataContext.DoneForNowCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                    AutomationProperties.AutomationId="Copilot.Card.DoneForNow"/>
                         </StackPanel>
                     </Border>
                 </Grid>

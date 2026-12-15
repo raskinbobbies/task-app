@@ -929,4 +929,61 @@ public class TaskDetailViewModelTests : IDisposable
         Assert.DoesNotContain("since today", now.Explanation);
         Assert.NotNull(waiting);
     }
+
+    [Fact]
+    public async Task Task_following_done_shows_folded_earlier_history_read_only_and_back_returns()
+    {
+        // Harness.Wed10am is 2025-12-10 10:00+01:00; close the earlier task on 3 Dec 2025.
+        var dec3 = new DateTimeOffset(2025, 12, 3, 14, 0, 0, TimeSpan.FromHours(1));
+        _h.Clock.Advance(dec3.AddHours(-2) - Harness.Wed10am);
+        var oldMsg = new SourceMessage("m-old", SourceKind.Email, "Sam Rivers", "sam@example.test", ["me@example.test"], [],
+            "Q1 draft", "Send Q1 draft", dec3.AddHours(-2), "conv-1");
+        var oldAsk = new ExtractedAsk("m-old", true, "Send Q1 draft", "Sam Rivers", null, Effort.Quick, 0.9);
+        var earlier = _h.Service.Ingest(oldMsg, oldAsk).Task!;
+        _h.Clock.Advance(TimeSpan.FromHours(1));
+        _h.Service.AddComment(earlier.Id, "Sent draft v1");
+        _h.Clock.Advance(TimeSpan.FromHours(1));
+        _h.Service.Done(earlier.Id);
+
+        _h.Clock.Advance(Harness.Wed10am - dec3);
+        var newMsg = new SourceMessage("m-new", SourceKind.Email, "Sam Rivers", "sam@example.test", ["me@example.test"], [],
+            "Re: Q1 draft", "Also send Q2", Harness.Wed10am, "conv-1");
+        var newAsk = new ExtractedAsk("m-new", true, "Send Q2 draft", "Sam Rivers", null, Effort.Quick, 0.9);
+        var current = _h.Service.Ingest(newMsg, newAsk).Task!;
+        Assert.Equal(earlier.Id, current.FollowsTaskId);
+
+        var closedCount = 0;
+        var vm = new TaskDetailViewModel(_h.Core, _h.Clock);
+        vm.Closed += () => closedCount++;
+        await vm.OpenAsync(current.Id);
+
+        Assert.True(vm.HasEarlier);
+        Assert.False(vm.EarlierExpanded);
+        Assert.Equal("Earlier: done 3 Dec", vm.EarlierTitle);
+        Assert.Equal("Send Q1 draft", vm.EarlierSummary);
+        Assert.Contains(vm.EarlierLines, l => l.Text == "Done");
+        var earlierComment = Assert.Single(vm.EarlierLines, l => l.IsComment && l.Text == "Sent draft v1");
+        Assert.False(earlierComment.CanDelete);
+
+        // Read-only: attempting to delete an earlier task's comment does nothing.
+        await vm.DeleteCommentCommand.ExecuteAsync(earlierComment);
+        Assert.Contains(_h.Service.History(earlier.Id), e => e.Kind == TaskEventKind.Comment && e.Text == "Sent draft v1");
+
+        // Opening the earlier task navigates there; Back returns to the new task without closing the page.
+        await vm.OpenEarlierCommand.ExecuteAsync(null);
+        Assert.Equal(earlier.Id, vm.TaskId);
+        Assert.True(vm.CanGoBack);
+        Assert.False(vm.HasEarlier);
+        Assert.Equal(0, closedCount);
+
+        await vm.CloseCommand.ExecuteAsync(null);
+        Assert.Equal(current.Id, vm.TaskId);
+        Assert.False(vm.CanGoBack);
+        Assert.True(vm.HasEarlier);
+        Assert.Equal(0, closedCount);
+
+        // Second Back leaves the page.
+        await vm.CloseCommand.ExecuteAsync(null);
+        Assert.Equal(1, closedCount);
+    }
 }

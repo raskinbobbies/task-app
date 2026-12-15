@@ -39,7 +39,7 @@
                                Visibility="{Binding HasDetail, Converter={StaticResource Show}}"/>
                 </StackPanel>
                 <!-- Meetings with other people: an icon that opens the prep prompt under the row. Copying is its own click. -->
-                <Button Grid.Column="2" Style="{StaticResource Button.Icon}" Width="28" Height="28" Margin="8,-4,-6,-4" VerticalAlignment="Top"
+                <Button Grid.Column="2" Style="{StaticResource Button.Icon}" Margin="8,-6,-6,-6" VerticalAlignment="Top"
                         ui:ButtonIcon.Data="{StaticResource Icon.Copy}" Command="{Binding Prep.ToggleCommand}"
                         Visibility="{Binding HasPrep, Converter={StaticResource Show}}"
                         ToolTip="Prep for Copilot" AutomationProperties.Name="{Binding Prep.ToggleName}"

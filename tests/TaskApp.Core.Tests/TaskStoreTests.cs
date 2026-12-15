@@ -10,7 +10,7 @@ public class TaskStoreTests
     public void New_store_is_at_latest_schema_version()
     {
         using var store = TaskStore.InMemory();
-        Assert.Equal(12, TaskStore.LatestVersion);
+        Assert.Equal(13, TaskStore.LatestVersion);
         Assert.Equal(TaskStore.LatestVersion, store.SchemaVersion);
     }
 
@@ -579,7 +579,7 @@ public class TaskStoreTests
 
         var after = Columns(file);
         Assert.Equal(before, after[..before.Length]); // every old column as it was
-        Assert.Equal(["0", "", "0", ""], after[before.Length..]);
+        Assert.Equal(["0", "", "0", "", ""], after[before.Length..]);
         Assert.Equal(1L, file.Scalar("SELECT COUNT(*) FROM sqlite_master WHERE name = 'ix_tasks_direction_state';"));
 
         static string[] Columns(TempDb f)
@@ -636,7 +636,7 @@ public class TaskStoreTests
 
         using (var store = TaskStore.Open(file.Path))
         {
-            Assert.Equal(12, store.SchemaVersion);
+            Assert.Equal(TaskStore.LatestVersion, store.SchemaVersion);
             Assert.NotNull(store.Get(Guid.Parse(OldId)));
             // The upgraded file takes a proposal and gives it back, including the v12 columns.
             var at = new DateTimeOffset(2026, 12, 14, 9, 0, 0, TimeSpan.Zero);
@@ -656,6 +656,27 @@ public class TaskStoreTests
         }
         Assert.Equal(1L, file.Scalar("SELECT COUNT(*) FROM copilot_proposals;"));
         Assert.Equal(1L, file.Scalar("SELECT COUNT(*) FROM sqlite_master WHERE name = 'ix_copilot_proposals_status';"));
+    }
+
+    [Fact]
+    public void Migrating_a_v12_file_to_v13_keeps_the_tasks_backs_up_and_stores_follows_task_id()
+    {
+        using var file = new TempDb();
+        file.Run(string.Join('\n', MigrationSteps().Take(12)) + OldRow + "PRAGMA user_version = 12;");
+
+        using (var store = TaskStore.Open(file.Path))
+        {
+            Assert.Equal(13, store.SchemaVersion);
+            Assert.StartsWith("schema v12 -> v13 in ", store.MigrationNote);
+            Assert.True(File.Exists($"{file.Path}.v12.bak"));
+            var old = store.Get(Guid.Parse(OldId));
+            Assert.NotNull(old);
+            Assert.Null(old!.FollowsTaskId);
+
+            var next = old with { Id = Guid.NewGuid(), SourceIds = ["m-follow"], FollowsTaskId = old.Id };
+            store.Save(next);
+            Assert.Equal(old.Id, store.Get(next.Id)!.FollowsTaskId);
+        }
     }
 
     [Fact]

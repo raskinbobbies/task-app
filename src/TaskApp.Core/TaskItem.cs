@@ -139,6 +139,12 @@ public sealed record TaskItem
     /// <summary>Waiting only: the latest reply from the person owing. Null on owed tasks, or no reply yet.</summary>
     public DateTimeOffset? AnsweredAt { get; init; }
 
+    /// <summary>
+    /// The newest closed Done owed task on the same conversation that this task follows (ingest rule 6: a new ask after
+    /// Done). Null for tasks not following a Done task (including tasks on a conversation whose prior task was Dropped).
+    /// </summary>
+    public Guid? FollowsTaskId { get; init; }
+
     public bool IsOpen => State is TaskState.New or TaskState.Active or TaskState.Snoozed;
 
     /// <summary>
@@ -159,6 +165,19 @@ public sealed record TaskItem
 
     /// <summary>A chaser arrived after the owner last acted on this task.</summary>
     public bool ChasedSinceTouched => ChasedAt is { } c && c > LastTouchedAt;
+
+    /// <summary>
+    /// Someone asked again and the owner hasn't acted since: either a chaser arrived on this task
+    /// (<see cref="ChasedSinceTouched"/>), or this task is a new ask on a thread whose earlier task was marked Done
+    /// (<see cref="FollowsTaskId"/>) and the owner hasn't acted on it yet.
+    /// </summary>
+    public bool AskedAgain => ChasedSinceTouched || (FollowsTaskId is not null && !OwnerHasActed);
+
+    /// <summary>
+    /// When the latest "asked again" happened: the chaser's time when <see cref="ChasedSinceTouched"/>, else
+    /// <see cref="AskedAt"/> for an untouched ask after Done; null when <see cref="AskedAgain"/> is false.
+    /// </summary>
+    public DateTimeOffset? AskedAgainAt => ChasedSinceTouched ? ChasedAt : FollowsTaskId is not null && !OwnerHasActed ? AskedAt : null;
 
     /// <summary>Reopened by a flag the owner hasn't acted on yet.</summary>
     public bool FlaggedSinceTouched => FlaggedAt is { } f && f > LastTouchedAt;

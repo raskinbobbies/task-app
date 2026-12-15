@@ -40,6 +40,15 @@ Snoozes wake lazily: every ranked query (`Now`, `RankActive`, `EndOfDay`) first 
    message was part of what the owner closed and was just ingested late, so its source id is attached and nothing
    reopens.
 6. Otherwise (no conversation id, a new conversation, or a message newer than every close) → `Created` as `New`.
+   When the conversation already has a closed `Done` owed task (and no open owed task), the new task's
+   `FollowsTaskId` links to the newest closed `Done` owed task of that conversation (dropped tasks do not link: the
+   owner chose not to do them rather than having finished them). While the owner has not acted on it
+   (`!OwnerHasActed`), it counts as "asked again" (`TaskItem.AskedAgain`): same badge, tab membership and nudge boost
+   as a chaser.
+
+Changed: 2026-12-15: a rule 6 ask after a closed `Done` owed task on the same conversation now sets `FollowsTaskId`
+to the newest closed `Done` owed task, counts as `AskedAgain` until the owner acts on it, and starts its timeline with
+the earlier task's history folded. Before, it was created with no link to the closed task.
 
 **Owner-flagged mail** (`Ingest(message, result, ownerFlagged: true)`, from the pipeline) always ends as an open
 task. Where the rules above would leave a closed task closed, it is reopened instead (`Reopened`): rule 1 when the
@@ -179,13 +188,17 @@ Known limit: there is no start of the working day (opened at 06:30 it plans from
 ## Resurfacing
 
 An `Active` task is nudged when its `LastTouchedAt` is at least `NudgeAfterDays` (default 3) calendar days ago,
-when a chaser arrived after it (`ChasedAt > LastTouchedAt`), or when a flag reopened it after it
+when someone asked again after it (`TaskItem.AskedAgain`: a chaser arrived after `LastTouchedAt`, or a new ask
+following a closed `Done` task on the same thread hasn't been acted on yet), or when a flag reopened it after it
 (`FlaggedAt > LastTouchedAt`, `NudgeText` "Flagged again"). A task waiting on someone gets no time-based nudge; a
-chaser or flag still nudges it. It gets the +15 above and `NudgeText`: `Sam asked 3 days
-ago`, or `Sam asked again today` for a chaser (`Asked …` with no requester). Owner actions
+chaser, ask after Done, or flag still nudges it. It gets the +15 above and `NudgeText`: `Sam asked 3 days
+ago`, or `Sam asked again today` for a chaser or untouched ask after Done (`Asked …` with no requester). Owner actions
 (keep, snooze, done, drop, not mine, notes, an effort correction, a status, a comment) set `LastTouchedAt`
 (a comment on a closed task too); follow-up messages and `MarkSurfaced` (the UI
 showing it) don't.
+
+Changed: 2026-12-15: `TaskItem.AskedAgain` unifies chasers (`ChasedSinceTouched`) and untouched rule 6 asks after Done
+(`FollowsTaskId != null && !OwnerHasActed`) for ranking, nudge wording, the "Asked again" tab and the badge.
 
 ### Waiting tasks (F7, `CoreOptions.TrackWaiting` on)
 

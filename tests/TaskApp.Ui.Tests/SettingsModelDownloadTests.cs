@@ -50,7 +50,7 @@ public sealed class SettingsModelDownloadTests
         Assert.True(vm.ModelButtonVisible);
         Assert.Equal($"Download ({vm.ModelSize})", vm.ModelButtonText);
         Assert.True(vm.ModelButton!.CanExecute(null));
-        Assert.False(vm.MailAndDataHasProblem);
+        Assert.False(vm.ModelAndDataHasProblem);
     }
 
     [Fact]
@@ -95,7 +95,7 @@ public sealed class SettingsModelDownloadTests
         Assert.Equal("Download paused. It picks up where it stopped.", vm.ModelError);
         Assert.True(vm.ModelButtonVisible);
         Assert.Equal($"Resume download ({vm.ModelSize})", vm.ModelButtonText);
-        Assert.False(vm.MailAndDataHasProblem);
+        Assert.False(vm.ModelAndDataHasProblem);
     }
 
     [Fact]
@@ -111,7 +111,7 @@ public sealed class SettingsModelDownloadTests
         Assert.Equal($"Installed · {vm.ModelSize}", vm.ModelSummary);
         Assert.False(vm.ModelButtonVisible);
         Assert.False(vm.HasModelError);
-        Assert.False(vm.MailAndDataHasProblem);
+        Assert.False(vm.ModelAndDataHasProblem);
     }
 
     [Fact]
@@ -131,8 +131,8 @@ public sealed class SettingsModelDownloadTests
         Assert.Equal("Couldn't reach the download site.", vm.ModelError); // no "import the file": Settings has no Import
         Assert.True(vm.ModelButtonVisible);
         Assert.Equal($"Resume download ({vm.ModelSize})", vm.ModelButtonText); // the partial file is kept
-        Assert.True(vm.MailAndDataHasProblem);
-        Assert.Contains(nameof(SettingsViewModel.MailAndDataHasProblem), raised);
+        Assert.True(vm.ModelAndDataHasProblem);
+        Assert.Contains(nameof(SettingsViewModel.ModelAndDataHasProblem), raised);
     }
 
     [Fact]
@@ -245,7 +245,7 @@ public sealed class SettingsModelDownloadTests
         Assert.True(vm.ModelInstalled);
         Assert.Equal($"Installed · {vm.ModelSize}", vm.ModelSummary);
         Assert.Equal("The model is installed but couldn't start. Details are in the log.", vm.ModelError);
-        Assert.True(vm.MailAndDataHasProblem);
+        Assert.True(vm.ModelAndDataHasProblem);
         Assert.False(vm.ModelButtonVisible);
     }
 

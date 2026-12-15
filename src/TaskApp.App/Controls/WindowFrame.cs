@@ -5,6 +5,7 @@ using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Threading;
 using Microsoft.Win32;
+using TaskApp.App.Theme;
 
 namespace TaskApp.App.Controls;
 
@@ -79,8 +80,14 @@ public static class WindowFrame
         UserPreferenceChangedEventHandler onTheme = (_, _) =>
             // After ThemeManager has republished the brushes (it uses Normal priority).
             window.Dispatcher.BeginInvoke(() => ApplyFrame(window), DispatcherPriority.Background);
+        Action onApplied = () => ApplyFrame(window);
         SystemEvents.UserPreferenceChanged += onTheme;
-        window.Closed += (_, _) => SystemEvents.UserPreferenceChanged -= onTheme;
+        ThemeManager.Applied += onApplied;
+        window.Closed += (_, _) =>
+        {
+            SystemEvents.UserPreferenceChanged -= onTheme;
+            ThemeManager.Applied -= onApplied;
+        };
     }
 
     private static IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)

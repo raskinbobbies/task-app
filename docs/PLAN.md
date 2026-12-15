@@ -8,7 +8,9 @@ trouble starting. Everything runs on the device.
 
 - **Task itself sends no work data anywhere.** No cloud LLM, no telemetry, no crash upload, no Copilot, Graph or other
   Microsoft cloud API. The only network call Task makes is downloading the model file (from a fixed URL, with a SHA-256
-  check) when the owner asks for it.
+  check) when the owner asks for it. When the optional Focus setting (`OpenFocusOnStart`, off by default) is turned on,
+  pressing Start sends the task's ID, title, and email ID over a local current-user-only named pipe to Focus on the same
+  PC; nothing leaves the PC.
 - **Microsoft 365 Copilot is the owner's employer-approved assistant, outside Task; the clipboard, driven by the owner,
   is the only link** (changed 2026-12-14, `docs/COPILOT.md`). A prompt the owner copies out of Task carries task data
   (summaries, names, subjects, their note) into the employer's tenant: by the owner's action, into the assistant that

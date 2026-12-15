@@ -1,0 +1,147 @@
+using System.Diagnostics;
+using System.IO;
+using System.IO.Pipes;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using Microsoft.Win32.SafeHandles;
+using TaskApp.Ui;
+
+namespace TaskApp.App.Shell;
+
+/// <summary>
+/// Connects to Focus on this PC over a local, current-user-only named pipe (<c>FocusApp.Tasks.v1.&lt;session&gt;</c>),
+/// sends one line of JSON, reads one line, and disconnects. Never blocks the UI thread or starts Focus.
+/// </summary>
+public sealed class FocusPipeOpener : IWorkspaceOpener
+{
+    public const int ProtocolVersion = 1;
+
+    internal static readonly TimeSpan DefaultConnectTimeout = TimeSpan.FromMilliseconds(500);
+    internal static readonly TimeSpan DefaultExchangeTimeout = TimeSpan.FromSeconds(2);
+
+    private readonly string _pipeName;
+    private readonly TimeSpan _connectTimeout;
+    private readonly TimeSpan _exchangeTimeout;
+
+    public FocusPipeOpener() : this(PipeNameFor(Process.GetCurrentProcess().SessionId)) { }
+
+    /// <summary>For tests, which must pass their own pipe name so a real Focus instance is never contacted.</summary>
+    internal FocusPipeOpener(string pipeName, TimeSpan? connectTimeout = null, TimeSpan? exchangeTimeout = null)
+    {
+        _pipeName = pipeName;
+        _connectTimeout = connectTimeout ?? DefaultConnectTimeout;
+        _exchangeTimeout = exchangeTimeout ?? DefaultExchangeTimeout;
+    }
+
+    internal static string PipeNameFor(int sessionId) => $"FocusApp.Tasks.v1.{sessionId}";
+
+    public async Task<WorkspaceOpenResult> OpenTaskAsync(Guid taskId, string title, string? mailId, CancellationToken cancellationToken)
+    {
+        await using var client = new NamedPipeClientStream(
+            ".", _pipeName, PipeDirection.InOut, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
+
+        using var connectCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        connectCts.CancelAfter(_connectTimeout);
+        try
+        {
+            await client.ConnectAsync(connectCts.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            return WorkspaceOpenResult.NotRunning;
+        }
+        catch (Exception ex) when (ex is TimeoutException or IOException or UnauthorizedAccessException)
+        {
+            return WorkspaceOpenResult.NotRunning;
+        }
+
+        // Best-effort: allow Focus to bring its choice box or view window to the front.
+        try
+        {
+            if (GetNamedPipeServerProcessId(client.SafePipeHandle, out var pid) && pid != 0)
+                AllowSetForegroundWindow(pid);
+        }
+        catch (Exception) { }
+
+        using var exchangeCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        exchangeCts.CancelAfter(_exchangeTimeout);
+        try
+        {
+            var payload = new OpenTaskRequest(
+                ProtocolVersion,
+                "open-task",
+                taskId.ToString("N"),
+                WorkspaceOpen.SanitizeTitle(title),
+                string.IsNullOrEmpty(mailId) ? null : mailId);
+            var bytes = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(payload) + "\n");
+            // Straight to the pipe: a StreamWriter flushes synchronously on Dispose().
+            await client.WriteAsync(bytes, exchangeCts.Token).ConfigureAwait(false);
+
+            using var reader = new StreamReader(client, Encoding.UTF8, detectEncodingFromByteOrderMarks: false, leaveOpen: true);
+            var line = await reader.ReadLineAsync(exchangeCts.Token).ConfigureAwait(false);
+            return ParseReply(line);
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            return WorkspaceOpenResult.NoAnswer;
+        }
+        catch (IOException)
+        {
+            return WorkspaceOpenResult.NoAnswer;
+        }
+    }
+
+    internal static WorkspaceOpenResult ParseReply(string? line)
+    {
+        if (string.IsNullOrWhiteSpace(line)) return WorkspaceOpenResult.NoAnswer;
+        try
+        {
+            using var doc = JsonDocument.Parse(line);
+            var root = doc.RootElement;
+            if (root.ValueKind != JsonValueKind.Object) return WorkspaceOpenResult.NoAnswer;
+            if (!root.TryGetProperty("v", out var vEl) || vEl.ValueKind != JsonValueKind.Number || !vEl.TryGetInt32(out var v))
+                return WorkspaceOpenResult.NoAnswer;
+            if (!root.TryGetProperty("ok", out var okEl) || okEl.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+                return WorkspaceOpenResult.NoAnswer;
+
+            if (!okEl.GetBoolean())
+            {
+                if (!root.TryGetProperty("error", out var errEl) || errEl.ValueKind != JsonValueKind.String)
+                    return WorkspaceOpenResult.NoAnswer;
+                var error = errEl.GetString();
+                if (error == "version") return WorkspaceOpenResult.VersionMismatch;
+                if (v != ProtocolVersion) return WorkspaceOpenResult.NoAnswer;
+                return error switch
+                {
+                    "busy" => WorkspaceOpenResult.Busy,
+                    "quitting" => WorkspaceOpenResult.NotRunning,
+                    _ => WorkspaceOpenResult.NoAnswer,
+                };
+            }
+
+            if (v != ProtocolVersion) return WorkspaceOpenResult.NoAnswer;
+            if (!root.TryGetProperty("result", out var resEl) || resEl.ValueKind != JsonValueKind.String)
+                return WorkspaceOpenResult.NoAnswer;
+            return resEl.GetString() is "opened" or "asking" ? WorkspaceOpenResult.Opened : WorkspaceOpenResult.NoAnswer;
+        }
+        catch (JsonException)
+        {
+            return WorkspaceOpenResult.NoAnswer;
+        }
+    }
+
+    private sealed record OpenTaskRequest(
+        [property: JsonPropertyName("v")] int Version,
+        [property: JsonPropertyName("op")] string Op,
+        [property: JsonPropertyName("task")] string Task,
+        [property: JsonPropertyName("title")] string Title,
+        [property: JsonPropertyName("mail"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Mail);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool GetNamedPipeServerProcessId(SafePipeHandle pipe, out uint processId);
+
+    [DllImport("user32.dll")]
+    private static extern bool AllowSetForegroundWindow(uint processId);
+}

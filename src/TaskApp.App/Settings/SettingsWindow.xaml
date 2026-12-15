@@ -4,11 +4,11 @@
         xmlns:ui="clr-namespace:TaskApp.App.Controls"
         xmlns:vm="clr-namespace:TaskApp.Ui.Settings;assembly=TaskApp.Ui"
         AutomationProperties.AutomationId="SettingsWindow"
-        Title="Settings" Width="480" MinWidth="480" MaxWidth="480" Height="680" MinHeight="480"
+        Title="Settings" Width="720" Height="560" MinWidth="600" MinHeight="440" ResizeMode="CanResize"
         Style="{StaticResource Window.Panel}" WindowStartupLocation="CenterScreen" ShowInTaskbar="False"
         PreviewMouseWheel="OnWheel">
     <!-- Every change applies at once and is saved to settings.json after a short pause; nothing needs a restart.
-         The window resizes from the bottom edge (the page scrolls); ScreenPlacement.FitToWorkArea keeps it on screen. -->
+         ScreenPlacement.FitToWorkArea keeps the window on screen. -->
     <Window.Resources>
         <!-- An error line that takes no space when there is no error. -->
         <Style x:Key="Settings.Error" TargetType="TextBlock" BasedOn="{StaticResource Text.Error}">
@@ -30,9 +30,61 @@
             <Setter Property="TextElement.FontSize" Value="{DynamicResource Font.Small}"/>
             <Setter Property="TextElement.FontWeight" Value="Normal"/>
         </Style>
-        <!-- A switch here is the setting itself: its label is ink, so it doesn't read like the help under it. -->
-        <Style x:Key="Settings.Switch" TargetType="ToggleButton" BasedOn="{StaticResource Switch}">
+        <!-- A switch matching Focus: label on the left, 40x20 toggle track flush-right, MinHeight 36. -->
+        <Style x:Key="Settings.Switch" TargetType="ToggleButton">
             <Setter Property="Foreground" Value="{DynamicResource Brush.Ink}"/>
+            <Setter Property="FontSize" Value="{DynamicResource Font.Small}"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+            <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRing.Small}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ToggleButton">
+                        <Grid x:Name="Root" Background="Transparent" MinHeight="36">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <ContentPresenter VerticalAlignment="Center" Margin="0,4">
+                                <ContentPresenter.Resources>
+                                    <Style TargetType="TextBlock">
+                                        <Setter Property="TextWrapping" Value="Wrap"/>
+                                    </Style>
+                                </ContentPresenter.Resources>
+                            </ContentPresenter>
+                            <Border x:Name="Track" Grid.Column="1" Width="40" Height="20" CornerRadius="10" Margin="16,0,0,0"
+                                    VerticalAlignment="Center" BorderThickness="1.5" BorderBrush="{DynamicResource Brush.Stroke}"
+                                    Background="Transparent" SnapsToDevicePixels="True">
+                                <Ellipse x:Name="Knob" Width="12" Height="12" Margin="3,0" HorizontalAlignment="Left"
+                                         Fill="{DynamicResource Brush.Stroke}"/>
+                            </Border>
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Track" Property="BorderBrush" Value="{DynamicResource Brush.Muted}"/>
+                                <Setter TargetName="Knob" Property="Fill" Value="{DynamicResource Brush.Muted}"/>
+                            </Trigger>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="Track" Property="Background" Value="{DynamicResource Brush.Accent}"/>
+                                <Setter TargetName="Track" Property="BorderBrush" Value="{DynamicResource Brush.Accent}"/>
+                                <Setter TargetName="Knob" Property="Fill" Value="{DynamicResource Brush.AccentInk}"/>
+                                <Setter TargetName="Knob" Property="Width" Value="14"/>
+                                <Setter TargetName="Knob" Property="Height" Value="14"/>
+                                <Setter TargetName="Knob" Property="Margin" Value="2,0"/>
+                                <Setter TargetName="Knob" Property="HorizontalAlignment" Value="Right"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="Root" Property="Opacity" Value="0.4"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <!-- Segmented choice button for Appearance (Match Windows / Light / Dark). -->
+        <Style x:Key="Settings.Segment" TargetType="RadioButton" BasedOn="{StaticResource {x:Type RadioButton}}">
+            <Setter Property="MinHeight" Value="36"/>
+            <Setter Property="Margin" Value="0,0,6,6"/>
         </Style>
         <Style x:Key="Settings.Help" TargetType="TextBlock" BasedOn="{StaticResource Text.Muted}">
             <Setter Property="FontSize" Value="{DynamicResource Font.Small}"/>
@@ -109,23 +161,28 @@
             <Setter Property="Foreground" Value="{DynamicResource Brush.Muted}"/>
             <Setter Property="FontSize" Value="{DynamicResource Font.Small}"/>
             <Setter Property="FontWeight" Value="Medium"/>
+            <Setter Property="MinHeight" Value="36"/>
             <Setter Property="Cursor" Value="Hand"/>
             <Setter Property="Margin" Value="0,0,6,0"/>
             <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRing.Small}"/>
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="ToggleButton">
-                        <Border x:Name="Chip" CornerRadius="{StaticResource Radius.Small}" BorderThickness="1" Padding="0,6"
-                                BorderBrush="{DynamicResource Brush.Stroke}" Background="Transparent" SnapsToDevicePixels="True">
-                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                        </Border>
+                        <Grid SnapsToDevicePixels="True">
+                            <Border x:Name="Chip" CornerRadius="{StaticResource Radius.Small}" BorderThickness="1" Padding="0,6"
+                                    BorderBrush="{DynamicResource Brush.Stroke}" Background="Transparent"/>
+                            <Border x:Name="Wash" CornerRadius="{StaticResource Radius.Small}" Background="{TemplateBinding Foreground}" Opacity="0"/>
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" Margin="4,6"/>
+                        </Grid>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
                                 <Setter TargetName="Chip" Property="BorderBrush" Value="{DynamicResource Brush.Faint}"/>
+                                <Setter TargetName="Wash" Property="Opacity" Value="0.07"/>
                             </Trigger>
                             <Trigger Property="IsChecked" Value="True">
                                 <Setter TargetName="Chip" Property="Background" Value="{DynamicResource Brush.AccentSoft}"/>
                                 <Setter TargetName="Chip" Property="BorderBrush" Value="{DynamicResource Brush.Accent}"/>
+                                <Setter TargetName="Wash" Property="Opacity" Value="0"/>
                                 <Setter Property="Foreground" Value="{DynamicResource Brush.Accent}"/>
                             </Trigger>
                             <MultiDataTrigger>
@@ -156,7 +213,7 @@
             <EventSetter Event="GotKeyboardFocus" Handler="OnTextFocus"/>
             <EventSetter Event="LostKeyboardFocus" Handler="OnTextBlur"/>
         </Style>
-        <!-- Paths: muted 13 px with a line border, no fill (the mock's .ro). -->
+        <!-- Paths: muted 13 px with a subtle tinted surface on the Card pane so it reads as read-only info. -->
         <Style x:Key="Settings.ReadOnly" TargetType="TextBox" BasedOn="{StaticResource {x:Type TextBox}}">
             <Setter Property="IsReadOnly" Value="True"/>
             <Setter Property="TextWrapping" Value="Wrap"/>
@@ -165,18 +222,17 @@
             <Setter Property="Padding" Value="10,7"/>
             <Setter Property="FontSize" Value="{DynamicResource Font.Small}"/>
             <Setter Property="Foreground" Value="{DynamicResource Brush.Muted}"/>
-            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="Background" Value="{DynamicResource Brush.Bg}"/>
             <Setter Property="BorderBrush" Value="{DynamicResource Brush.Line}"/>
         </Style>
 
-        <!-- The tab strip: a segmented control (a Stroke-edged card, the selected segment filled like a chosen chip).
-             A TabControl underneath, so Ctrl+Tab, Ctrl+Shift+Tab and the arrow keys move between tabs and UI
-             Automation reports each tab and which one is selected. Tag="True" marks a tab with a problem in it. -->
+        <!-- Left navigation rail matching Focus: a TabControl underneath so UI Automation reports Tab/TabItem roles
+             and Ctrl+Tab, Ctrl+Shift+Tab and Up/Down/Home/End move between sections. Tag="True" marks a problem dot. -->
         <Style x:Key="Settings.TabFocus">
             <Setter Property="Control.Template">
                 <Setter.Value>
                     <ControlTemplate>
-                        <Border Margin="-1" BorderThickness="2" CornerRadius="7" BorderBrush="{DynamicResource Brush.Focus}"
+                        <Border Margin="-1" BorderThickness="2" CornerRadius="9" BorderBrush="{DynamicResource Brush.Focus}"
                                 SnapsToDevicePixels="True"/>
                     </ControlTemplate>
                 </Setter.Value>
@@ -184,23 +240,32 @@
         </Style>
         <Style TargetType="TabItem">
             <Setter Property="Foreground" Value="{DynamicResource Brush.Muted}"/>
-            <!-- The strip is one Tab stop (the selected tab); Left/Right, Home and End move along it. -->
+            <!-- The rail is one Tab stop (the selected item); Up/Down, Home and End move along it. -->
             <Setter Property="IsTabStop" Value="False"/>
             <Setter Property="FontSize" Value="{DynamicResource Font.Small}"/>
             <Setter Property="FontWeight" Value="Medium"/>
+            <Setter Property="Margin" Value="0,0,0,2"/>
             <Setter Property="Cursor" Value="Hand"/>
             <Setter Property="FocusVisualStyle" Value="{StaticResource Settings.TabFocus}"/>
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="TabItem">
-                        <Grid SnapsToDevicePixels="True" Background="Transparent">
-                            <Border x:Name="Segment" CornerRadius="{StaticResource Radius.Small}" Background="Transparent"/>
-                            <Border x:Name="Wash" Background="{TemplateBinding Foreground}" CornerRadius="{StaticResource Radius.Small}" Opacity="0"/>
-                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="6,7">
-                                <Ellipse x:Name="Problem" Width="6" Height="6" Margin="0,1,6,0" Fill="{DynamicResource Brush.Error}"
-                                         Visibility="Collapsed"/>
-                                <ContentPresenter ContentSource="Header" RecognizesAccessKey="True"/>
-                            </StackPanel>
+                        <Grid MinHeight="36" SnapsToDevicePixels="True" Background="Transparent">
+                            <Border x:Name="Segment" CornerRadius="{StaticResource Radius.Control}" Background="Transparent"/>
+                            <Border x:Name="Wash" Background="{TemplateBinding Foreground}" CornerRadius="{StaticResource Radius.Control}" Opacity="0"/>
+                            <Border x:Name="Bar" Width="3" Height="16" CornerRadius="1.5" HorizontalAlignment="Left" VerticalAlignment="Center"
+                                    Background="{DynamicResource Brush.Accent}" Visibility="Collapsed"/>
+                            <DockPanel Margin="12,6" VerticalAlignment="Center">
+                                <Ellipse x:Name="Problem" DockPanel.Dock="Right" Width="6" Height="6" Margin="8,0,0,0"
+                                         Fill="{DynamicResource Brush.Error}" Visibility="Collapsed" VerticalAlignment="Center"/>
+                                <ContentPresenter ContentSource="Header" RecognizesAccessKey="True" VerticalAlignment="Center">
+                                    <ContentPresenter.Resources>
+                                        <Style TargetType="TextBlock">
+                                            <Setter Property="TextWrapping" Value="Wrap"/>
+                                        </Style>
+                                    </ContentPresenter.Resources>
+                                </ContentPresenter>
+                            </DockPanel>
                         </Grid>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
@@ -208,8 +273,10 @@
                             </Trigger>
                             <Trigger Property="IsSelected" Value="True">
                                 <Setter Property="IsTabStop" Value="True"/>
+                                <Setter Property="FontWeight" Value="SemiBold"/>
                                 <Setter TargetName="Segment" Property="Background" Value="{DynamicResource Brush.AccentSoft}"/>
                                 <Setter TargetName="Wash" Property="Opacity" Value="0"/>
+                                <Setter TargetName="Bar" Property="Visibility" Value="Visible"/>
                                 <Setter Property="Foreground" Value="{DynamicResource Brush.Accent}"/>
                             </Trigger>
                             <!-- Only on a tab you are not on: on the selected one the error is on the page. -->
@@ -228,6 +295,7 @@
                                     <Condition Binding="{Binding IsSelected, RelativeSource={RelativeSource Self}}" Value="True"/>
                                 </MultiDataTrigger.Conditions>
                                 <Setter TargetName="Segment" Property="Background" Value="{DynamicResource Brush.Accent}"/>
+                                <Setter TargetName="Bar" Property="Background" Value="{DynamicResource Brush.AccentInk}"/>
                                 <Setter Property="Foreground" Value="{DynamicResource Brush.AccentInk}"/>
                             </MultiDataTrigger>
                         </ControlTemplate.Triggers>
@@ -244,18 +312,20 @@
                 <Setter.Value>
                     <ControlTemplate TargetType="TabControl">
                         <Grid>
-                            <Grid.RowDefinitions>
-                                <RowDefinition Height="Auto"/>
-                                <RowDefinition Height="*"/>
-                            </Grid.RowDefinitions>
-                            <Border Margin="24,8,24,4" Padding="3" Background="{DynamicResource Brush.Card}" BorderBrush="{DynamicResource Brush.Stroke}"
-                                    BorderThickness="1" CornerRadius="{StaticResource Radius.Control}" SnapsToDevicePixels="True">
-                                <UniformGrid x:Name="HeaderPanel" Rows="1" IsItemsHost="True" KeyboardNavigation.TabIndex="1"
-                                         KeyboardNavigation.TabNavigation="Once" KeyboardNavigation.DirectionalNavigation="Cycle"/>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="200"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <Border Background="{DynamicResource Brush.Bg}" Padding="10,12,10,12">
+                                <StackPanel x:Name="HeaderPanel" IsItemsHost="True" KeyboardNavigation.TabIndex="1"
+                                            KeyboardNavigation.TabNavigation="Once" KeyboardNavigation.DirectionalNavigation="Cycle"/>
                             </Border>
-                            <ScrollViewer x:Name="PART_Page" Grid.Row="1" VerticalScrollBarVisibility="Auto" Focusable="False" KeyboardNavigation.TabIndex="2">
-                                <ContentPresenter x:Name="PART_SelectedContentHost" ContentSource="SelectedContent" Margin="{StaticResource Pad.Window}"/>
-                            </ScrollViewer>
+                            <Border Grid.Column="1" Background="{DynamicResource Brush.Card}" BorderBrush="{DynamicResource Brush.Line}"
+                                    BorderThickness="1,0,0,0" SnapsToDevicePixels="True">
+                                <ScrollViewer x:Name="PART_Page" VerticalScrollBarVisibility="Auto" Focusable="False" KeyboardNavigation.TabIndex="2">
+                                    <ContentPresenter x:Name="PART_SelectedContentHost" ContentSource="SelectedContent" Margin="28,12,28,24"/>
+                                </ScrollViewer>
+                            </Border>
                         </Grid>
                     </ControlTemplate>
                 </Setter.Value>
@@ -281,26 +351,37 @@
         </StackPanel>
         <!-- To add a setting: put its rows (a Settings.Heading, then the control, then a Settings.Error line) in the
              StackPanel of the tab it belongs to. A page scrolls by itself. A new tab needs a TabItem here (with
-             Settings.Tab.<Name> as id, a name, and Tag bound to a <Name>HasProblem flag if it can show an error), a
-             SettingsTab value in the view model, and a segment in the tab strip's UniformGrid (it splits the width). -->
+             Settings.Tab.<Name> as id, a name, and Tag bound to a <Name>HasProblem flag if it can show an error) and a
+             SettingsTab value in the view model. -->
         <TabControl Grid.Row="1" x:Name="Tabs" SelectedIndex="{Binding SelectedTabIndex, Mode=TwoWay}"
                     PreviewKeyDown="OnTabsKey" SelectionChanged="OnTabChanged"
                     AutomationProperties.AutomationId="Settings.Tabs" AutomationProperties.Name="Settings sections">
             <TabItem Header="General" AutomationProperties.AutomationId="Settings.Tab.General" AutomationProperties.Name="General" Tag="{Binding GeneralHasProblem}">
                 <StackPanel Style="{StaticResource Settings.Page}">
-                    <TextBlock Style="{StaticResource Settings.Heading}" Margin="0,12,0,6" Text="Daily routine"/>
+                    <TextBlock Style="{StaticResource Settings.Heading}" Margin="0,4,0,6" Text="Appearance"/>
+                    <TextBlock Style="{StaticResource Settings.Help}" Margin="0,0,0,8" Text="Light, dark, or the same as Windows. High contrast always wins."/>
+                    <WrapPanel Orientation="Horizontal" AutomationProperties.Name="Appearance">
+                        <RadioButton Style="{StaticResource Settings.Segment}" GroupName="Theme" Content="Match Windows"
+                                     IsChecked="{Binding IsThemeSystem}" AutomationProperties.AutomationId="Settings.Theme.System"/>
+                        <RadioButton Style="{StaticResource Settings.Segment}" GroupName="Theme" Content="Light"
+                                     IsChecked="{Binding IsThemeLight}" AutomationProperties.AutomationId="Settings.Theme.Light"/>
+                        <RadioButton Style="{StaticResource Settings.Segment}" GroupName="Theme" Content="Dark"
+                                     IsChecked="{Binding IsThemeDark}" AutomationProperties.AutomationId="Settings.Theme.Dark"/>
+                    </WrapPanel>
+
+                    <TextBlock Style="{StaticResource Settings.Heading}" Margin="0,20,0,6" Text="Daily routine"/>
                     <ToggleButton Style="{StaticResource Settings.Switch}" IsChecked="{Binding OfferTriageOnFirstOpen}" AutomationProperties.AutomationId="Settings.OfferTriage"
                                   Content="Start on Triage the first time I open Task each day"/>
                     <TextBlock Style="{StaticResource Settings.Help}" Text="Only after 6:00, on your workdays, and when something is waiting."/>
                     <!-- End of day: a switch with its time. Off, the time still tells Task what "by EOD" in a mail means. -->
                     <Grid Style="{StaticResource Settings.Row}" Margin="0,16,0,0">
                         <Grid.ColumnDefinitions>
-                            <ColumnDefinition/>
-                            <ColumnDefinition Width="112"/>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto" MinWidth="112"/>
                         </Grid.ColumnDefinitions>
                         <ToggleButton Style="{StaticResource Settings.Switch}" IsChecked="{Binding EndOfDayEnabled}" VerticalAlignment="Center"
                                       AutomationProperties.AutomationId="Settings.EndOfDayOn" Content="{x:Static vm:SettingsViewModel.EndOfDayLabel}"/>
-                        <ComboBox x:Name="EndOfDayBox" Grid.Column="1" ItemsSource="{Binding EndOfDayChoices}" DisplayMemberPath="Text"
+                        <ComboBox x:Name="EndOfDayBox" Grid.Column="1" Margin="12,0,0,0" ItemsSource="{Binding EndOfDayChoices}" DisplayMemberPath="Text"
                                   SelectedValuePath="Time" SelectedValue="{Binding EndOfDayTime}"
                                   AutomationProperties.AutomationId="Settings.EndOfDay" AutomationProperties.Name="Time to wrap up"/>
                     </Grid>
@@ -339,6 +420,11 @@
                                   Content="Ask for actions after meetings"/>
                     <TextBlock Style="{StaticResource Settings.Help}"
                                Text="Task asks “Any actions from …?” shortly after a meeting in your Outlook calendar ends."/>
+
+                    <TextBlock Style="{StaticResource Settings.Heading}" Text="Focus"/>
+                    <ToggleButton Style="{StaticResource Settings.Switch}" IsChecked="{Binding OpenFocusOnStart}" AutomationProperties.AutomationId="Settings.OpenFocusOnStart"
+                                  Content="{x:Static vm:SettingsViewModel.OpenFocusOnStartLabel}"/>
+                    <TextBlock Style="{StaticResource Settings.Help}" Text="{x:Static vm:SettingsViewModel.OpenFocusOnStartHelp}" TextWrapping="Wrap"/>
                 </StackPanel>
             </TabItem>
             <TabItem Header="Shortcuts" AutomationProperties.AutomationId="Settings.Tab.Shortcuts" AutomationProperties.Name="Shortcuts" Tag="{Binding ShortcutsHasProblem}">
@@ -352,8 +438,8 @@
                                 <StackPanel Margin="0,0,0,16">
                                     <Grid>
                                         <Grid.ColumnDefinitions>
-                                            <ColumnDefinition/>
-                                            <ColumnDefinition Width="200"/>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto" MinWidth="180"/>
                                         </Grid.ColumnDefinitions>
                                         <StackPanel VerticalAlignment="Center">
                                             <TextBlock Text="{Binding Label}" FontWeight="Medium" TextWrapping="Wrap" Margin="0,0,12,0"/>
@@ -424,10 +510,10 @@
                             Content="What Task knows" Click="OnMemory" AutomationProperties.AutomationId="Settings.Memory"/>
                 </StackPanel>
             </TabItem>
-            <TabItem Header="Mail &amp; data" AutomationProperties.AutomationId="Settings.Tab.MailData" AutomationProperties.Name="Mail and data" Tag="{Binding MailAndDataHasProblem}">
+            <TabItem Header="Mail" AutomationProperties.AutomationId="Settings.Tab.Mail" AutomationProperties.Name="Mail">
                 <StackPanel Style="{StaticResource Settings.Page}">
                     <!-- Pausing is in the tray and on Now; this row shows the state, and Resume ends a pause. -->
-                    <TextBlock Style="{StaticResource Settings.Heading}" Margin="0,12,0,6" Text="Mail reading"/>
+                    <TextBlock Style="{StaticResource Settings.Heading}" Margin="0,4,0,6" Text="Mail reading"/>
                     <DockPanel>
                         <Button DockPanel.Dock="Right" Style="{StaticResource Button.Secondary}" Margin="12,0,0,0" Content="Resume" Command="{Binding ResumeReading}"
                                 Visibility="{Binding IsReadingPaused, Converter={StaticResource Settings.BoolVisible}}"
@@ -467,11 +553,11 @@
                                Text="Reads your Inbox from the last few days. Mail Task already read is skipped. New tasks go to triage. It keeps going if you close Settings."/>
                     <Grid Style="{StaticResource Settings.Row}" Margin="0,12,0,0">
                         <Grid.ColumnDefinitions>
-                            <ColumnDefinition/>
-                            <ColumnDefinition Width="120"/>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto" MinWidth="120"/>
                         </Grid.ColumnDefinitions>
                         <TextBlock Text="Go back" VerticalAlignment="Center"/>
-                        <ComboBox x:Name="ReadOlderDaysBox" Grid.Column="1" ItemsSource="{x:Static vm:ReadOlderMailViewModel.DayChoices}"
+                        <ComboBox x:Name="ReadOlderDaysBox" Grid.Column="1" Margin="12,0,0,0" ItemsSource="{x:Static vm:ReadOlderMailViewModel.DayChoices}"
                                   DisplayMemberPath="Text" SelectedValuePath="Days" SelectedValue="{Binding ReadOlder.Days}"
                                   IsEnabled="{Binding ReadOlder.CanEditDays}"
                                   AutomationProperties.AutomationId="Settings.ReadOlder.Days" AutomationProperties.Name="Days to go back">
@@ -536,12 +622,11 @@
                         </ItemsControl.ItemTemplate>
                     </ItemsControl>
 
-                    <TextBlock Style="{StaticResource Settings.Heading}" Text="Export"/>
-                    <TextBlock Style="{StaticResource Settings.Help}" Margin="0" Text="Save your tasks to a CSV or Markdown file you choose."/>
-                    <Button x:Name="ExportButton" Style="{StaticResource Button.Secondary}" HorizontalAlignment="Left" Margin="0,8,0,0"
-                            Content="Export tasks…" Click="OnExport" AutomationProperties.AutomationId="Settings.Export"/>
-
-                    <TextBlock Style="{StaticResource Settings.Heading}" Text="AI model (runs on this PC)"/>
+                </StackPanel>
+            </TabItem>
+            <TabItem Header="Model &amp; data" AutomationProperties.AutomationId="Settings.Tab.ModelData" AutomationProperties.Name="Model and data" Tag="{Binding ModelAndDataHasProblem}">
+                <StackPanel Style="{StaticResource Settings.Page}">
+                    <TextBlock Style="{StaticResource Settings.Heading}" Margin="0,4,0,6" Text="AI model (runs on this PC)"/>
                     <TextBlock Text="{Binding ModelSummary}" AutomationProperties.LiveSetting="Polite" AutomationProperties.AutomationId="Settings.Model.Status"
                                ui:LiveRegion.Said="{Binding ModelSummary}"/>
                     <ProgressBar Margin="0,6,0,0" Value="{Binding ModelFraction, Mode=OneWay}"
@@ -563,6 +648,11 @@
                     <Button Style="{StaticResource Button.Secondary}" HorizontalAlignment="Left" Margin="0,8,0,0"
                             ui:ButtonIcon.Data="{StaticResource Icon.FolderOpen}" Content="Open model folder" Command="{Binding OpenModelFolder}"
                             AutomationProperties.AutomationId="Settings.OpenModelFolder"/>
+
+                    <TextBlock Style="{StaticResource Settings.Heading}" Text="Export"/>
+                    <TextBlock Style="{StaticResource Settings.Help}" Margin="0" Text="Save your tasks to a CSV or Markdown file you choose."/>
+                    <Button x:Name="ExportButton" Style="{StaticResource Button.Secondary}" HorizontalAlignment="Left" Margin="0,8,0,0"
+                            Content="Export tasks…" Click="OnExport" AutomationProperties.AutomationId="Settings.Export"/>
 
                     <TextBlock Style="{StaticResource Settings.Heading}" Text="Data"/>
                     <TextBlock Style="{StaticResource Settings.Help}" Margin="0" Text="{x:Static vm:SettingsViewModel.DataNote}"/>

@@ -38,6 +38,7 @@ public partial class App : Application
     private TaskStore? _store;
     private bool _storeTemporary;
     private NowViewModel? _now;
+    private IWorkspaceOpener? _focusOpener;
     private CoreGateway? _core;
     private RitualSchedule? _rituals;
     private AppSync? _sync;
@@ -132,6 +133,7 @@ public partial class App : Application
                 $"{problem} Fix {_settingsStore.Path}; Task picks it up within 30 s.");
         }
 
+        ThemeManager.Mode = settings.Theme;
         ThemeManager.Start(this);
         UiLog.Sink = AppLog.Error;
         UiLog.InfoSink = AppLog.Write;
@@ -142,6 +144,9 @@ public partial class App : Application
         _ = core.RunAsync(s => { s.StartContacts(); return 0; }).ContinueWith(
             t => AppLog.Error("contacts start", t.Exception!.GetBaseException()), TaskContinuationOptions.OnlyOnFaulted);
         _now = new NowViewModel(core, Clock);
+        // Never contact Focus during TASK_DATA_DIR test runs.
+        _focusOpener = AppPaths.Current.IsOverridden ? null : new FocusPipeOpener();
+        _now.UseWorkspaceOpener(settings.OpenFocusOnStart ? _focusOpener : null);
         if (_storeTemporary) _now.MarkStoreTemporary();
         // A test switch in use shows in the tray, so a stray TASK_NOW or --fake-* can't go unnoticed.
         _now.TrayTooltipChanged += text => { _nowTip = text; ApplyTrayTooltip(); };
@@ -805,6 +810,7 @@ public partial class App : Application
     private void ApplySettings(AppSettings settings)
     {
         _appSettings = settings;
+        ThemeManager.SetMode(settings.Theme);
         // Shortcuts changed in the window are already registered; ones from a hand edit are registered here.
         foreach (var slot in Enum.GetValues<HotkeySlot>())
         {
@@ -824,6 +830,7 @@ public partial class App : Application
         _sync?.UpdateMailFolders(settings);
         if (_sync is not null) _sync.Status.NeedsOwnAddress = settings.OwnerAddresses.Count == 0;
         _reading?.Apply(settings.ReadingPausedUntil);
+        _now?.UseWorkspaceOpener(settings.OpenFocusOnStart ? _focusOpener : null);
         _ = _core?.RunAsync(s => s.Options = CoreSettings.OptionsFor(settings, s.Options));
         UpdateCaptureHint(); // off or refused: no hint
     }

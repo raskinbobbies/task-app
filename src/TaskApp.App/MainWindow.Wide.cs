@@ -40,7 +40,7 @@ public partial class MainWindow
     {
         detail.UseList(_allTasks);
         detail.AfterDrop = BackToList;
-        DetailView.TakesClicks = () => _allTasks.SelectedId == detail.OpenId && (detail.HasTask || detail.CanRetry);
+        DetailView.TakesClicks = () => (_allTasks.SelectedId == detail.OpenId || detail.CanGoBack) && (detail.HasTask || detail.CanRetry);
     }
 
     /// <summary>Waiting in the list for the task to load.</summary>

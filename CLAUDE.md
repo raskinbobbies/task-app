@@ -8,7 +8,9 @@ Local-first work task triage for Windows. Read `docs/PLAN.md` first (product, ha
   runs in-process. The one link to the owner's Microsoft 365 Copilot is the clipboard, driven by the owner: a prompt
   the owner copies out of Task carries task data into the employer's tenant by the owner's action, never Task's. Task
   never opens a Copilot link with a prefilled prompt and never reads Copilot or Microsoft 365 local files or caches
-  (`docs/COPILOT.md`).
+  (`docs/COPILOT.md`). When the optional Focus setting (`OpenFocusOnStart`, off by default) is turned on, pressing Start
+  sends the task's ID, title, and email ID over a local current-user-only named pipe to Focus on the same PC (nothing
+  leaves the PC).
 - Test data is fictional. Never put real emails, names or company details in the repo.
 
 ## Layout

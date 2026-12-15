@@ -7,43 +7,50 @@
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
                     xmlns:sys="clr-namespace:System;assembly=mscorlib">
 
-    <!-- Color: warm paper, one moss accent, amber only for "they asked again". Line is for dividers and card edges
-         (decorative); Stroke is the boundary of a control (buttons, inputs, chips) and keeps 3:1 against Card and Bg.
+    <!-- Color: cool Fluent neutrals, cobalt accent (aligned to Focus), amber only for "they asked again". Line is for
+         dividers and card edges (decorative); Stroke is the boundary of a control (buttons, inputs, chips) and keeps
+         3:1 against Card and Bg. ControlFill is the subtle resting fill for Secondary buttons and chips.
          Contrast ratios: docs/ui/DESIGN.md. -->
-    <Color x:Key="Light.Bg">#F6F4EE</Color>
-    <Color x:Key="Light.Card">#FFFEFB</Color>
-    <Color x:Key="Light.Ink">#1F2421</Color>
-    <Color x:Key="Light.Muted">#55635B</Color>
-    <Color x:Key="Light.Faint">#626E67</Color>
-    <Color x:Key="Light.Line">#DAD6CC</Color>
-    <Color x:Key="Light.Stroke">#868C84</Color>
-    <Color x:Key="Light.Accent">#2F5D4A</Color>
+    <Color x:Key="Light.Bg">#F3F3F3</Color>
+    <Color x:Key="Light.Card">#FFFFFF</Color>
+    <Color x:Key="Light.Ink">#1B1B1B</Color>
+    <Color x:Key="Light.Muted">#5F6368</Color>
+    <Color x:Key="Light.Faint">#686D73</Color>
+    <Color x:Key="Light.Line">#E0E0E0</Color>
+    <Color x:Key="Light.Stroke">#868A90</Color>
+    <Color x:Key="Light.ControlFill">#0A000000</Color>
+    <Color x:Key="Light.Accent">#2563EB</Color>
     <Color x:Key="Light.AccentInk">#FFFFFF</Color>
-    <Color x:Key="Light.AccentSoft">#E4EDE7</Color>
+    <Color x:Key="Light.AccentSoft">#EBF2FF</Color>
     <Color x:Key="Light.Nudge">#8A5A12</Color>
-    <Color x:Key="Light.NudgeSoft">#F6ECDC</Color>
-    <Color x:Key="Light.Focus">#2F5D4A</Color>
-    <Color x:Key="Light.Error">#A04646</Color>
+    <Color x:Key="Light.NudgeSoft">#FEF5E4</Color>
+    <Color x:Key="Light.Focus">#2563EB</Color>
+    <Color x:Key="Light.Error">#C42B1C</Color>
+    <Color x:Key="Light.CaptionClose">#C42B1C</Color>
+    <Color x:Key="Light.CaptionCloseInk">#FFFFFF</Color>
 
-    <Color x:Key="Dark.Bg">#141716</Color>
-    <Color x:Key="Dark.Card">#1C201E</Color>
-    <Color x:Key="Dark.Ink">#E9ECE8</Color>
-    <Color x:Key="Dark.Muted">#A3AEA7</Color>
-    <Color x:Key="Dark.Faint">#8E9992</Color>
-    <Color x:Key="Dark.Line">#343B37</Color>
-    <Color x:Key="Dark.Stroke">#666E69</Color>
-    <Color x:Key="Dark.Accent">#8CC4A8</Color>
-    <Color x:Key="Dark.AccentInk">#0F1A14</Color>
-    <Color x:Key="Dark.AccentSoft">#22302A</Color>
-    <Color x:Key="Dark.Nudge">#E3B66E</Color>
-    <Color x:Key="Dark.NudgeSoft">#2E2618</Color>
-    <Color x:Key="Dark.Focus">#8CC4A8</Color>
-    <Color x:Key="Dark.Error">#E59A9A</Color>
+    <Color x:Key="Dark.Bg">#202020</Color>
+    <Color x:Key="Dark.Card">#272727</Color>
+    <Color x:Key="Dark.Ink">#FFFFFF</Color>
+    <Color x:Key="Dark.Muted">#A8ADB4</Color>
+    <Color x:Key="Dark.Faint">#8E939A</Color>
+    <Color x:Key="Dark.Line">#383838</Color>
+    <Color x:Key="Dark.Stroke">#6E7278</Color>
+    <Color x:Key="Dark.ControlFill">#0FFFFFFF</Color>
+    <Color x:Key="Dark.Accent">#6EA0FF</Color>
+    <Color x:Key="Dark.AccentInk">#141923</Color>
+    <Color x:Key="Dark.AccentSoft">#1E2D45</Color>
+    <Color x:Key="Dark.Nudge">#F2C166</Color>
+    <Color x:Key="Dark.NudgeSoft">#33291A</Color>
+    <Color x:Key="Dark.Focus">#6EA0FF</Color>
+    <Color x:Key="Dark.Error">#FF99A4</Color>
+    <Color x:Key="Dark.CaptionClose">#C42B1C</Color>
+    <Color x:Key="Dark.CaptionCloseInk">#FFFFFF</Color>
 
-    <!-- Type: Inter, bundled (Assets/Fonts, SIL OFL). One family; roles differ by size and weight only.
+    <!-- Type: Segoe UI Variable Text (with Segoe UI fallback, aligned to Focus). One family; roles differ by size and weight only.
          Sizes and line heights are Font.* / Line.* (set in code, scaled). The scale is in docs/ui/DESIGN.md. -->
-    <FontFamily x:Key="Face.Text">pack://application:,,,/Assets/Fonts/#Inter</FontFamily>
-    <FontFamily x:Key="Face.Display">pack://application:,,,/Assets/Fonts/#Inter</FontFamily>
+    <FontFamily x:Key="Face.Text">Segoe UI Variable Text, Segoe UI</FontFamily>
+    <FontFamily x:Key="Face.Display">Segoe UI Variable Text, Segoe UI</FontFamily>
 
     <!-- Space: 4-pt steps. The title bar gives the window its top space. -->
     <sys:Double x:Key="Space.1">4</sys:Double>
@@ -142,6 +149,10 @@
                 <Setter Property="BorderBrush" Value="{DynamicResource Brush.Nudge}"/>
             </DataTrigger>
         </Style.Triggers>
+    </Style>
+    <!-- Compact amber badge ("Asked again") on All tasks rows, the Now card and the triage card. Inherits HC outline from Pill. -->
+    <Style x:Key="Pill.Badge" TargetType="Border" BasedOn="{StaticResource Pill}">
+        <Setter Property="Padding" Value="6,1,6,2"/>
     </Style>
     <Style x:Key="Row" TargetType="Border">
         <Setter Property="BorderBrush" Value="{DynamicResource Brush.Line}"/>

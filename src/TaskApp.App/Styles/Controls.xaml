@@ -86,7 +86,7 @@
 
     <Style x:Key="Button.Secondary" TargetType="ButtonBase">
         <Setter Property="Foreground" Value="{DynamicResource Brush.Ink}"/>
-        <Setter Property="Background" Value="Transparent"/>
+        <Setter Property="Background" Value="{DynamicResource Brush.ControlFill}"/>
         <Setter Property="BorderBrush" Value="{DynamicResource Brush.Stroke}"/>
         <Setter Property="BorderThickness" Value="1"/>
         <Setter Property="Padding" Value="{StaticResource Pad.Button}"/>
@@ -115,6 +115,7 @@
     <!-- Text only: the least likely action ("Not mine", "Close"). -->
     <Style x:Key="Button.Ghost" TargetType="ButtonBase" BasedOn="{StaticResource Button.Secondary}">
         <Setter Property="Foreground" Value="{DynamicResource Brush.Muted}"/>
+        <Setter Property="Background" Value="Transparent"/>
         <Setter Property="BorderBrush" Value="Transparent"/>
     </Style>
     <Style x:Key="Button.Quiet" TargetType="ButtonBase" BasedOn="{StaticResource Button.Ghost}"/>
@@ -158,6 +159,7 @@
     </Style>
     <Style x:Key="Button.Ghost.Small" TargetType="ButtonBase" BasedOn="{StaticResource Button.Small}">
         <Setter Property="Foreground" Value="{DynamicResource Brush.Muted}"/>
+        <Setter Property="Background" Value="Transparent"/>
         <Setter Property="BorderBrush" Value="Transparent"/>
     </Style>
     <!-- The one Back, top left of a screen's content: "← Back", first child of the screen's DockPanel (Dock Top).
@@ -175,7 +177,7 @@
 
     <!-- Title-bar buttons: a 46 x 40 hit area flush with the window's top-right corner (so the corner pixel closes),
          with the rounded 36 x 28 hover wash inset inside it. Not tab stops (like any window's caption buttons);
-         Alt+F4 and Alt+Space cover the keyboard. Close washes red at the pressed strength (14 %), never stock solid red.
+         Alt+F4 and Alt+Space cover the keyboard. Close hovers in Windows 11 red (#C42B1C) with a white glyph (aligned to Focus).
          The glyph takes Data and Foreground by TemplateBinding (set as the template is built, not by a deferred
          binding or inheritance), so nothing about the title bar's window chrome or a DPI change can leave it blank. -->
     <ControlTemplate x:Key="Button.Caption.Template" TargetType="Button">
@@ -221,7 +223,7 @@
     </ControlTemplate>
     <ControlTemplate x:Key="Button.Caption.Close.Template" TargetType="Button">
         <Grid Background="Transparent">
-            <Border x:Name="Wash" Margin="5,6" CornerRadius="{StaticResource Radius.Small}" Background="{DynamicResource Brush.Error}"
+            <Border x:Name="Wash" Margin="5,6" CornerRadius="{StaticResource Radius.Small}" Background="{DynamicResource Brush.CaptionClose}"
                     Opacity="0"/>
             <Border x:Name="Edge" Margin="5,6" CornerRadius="{StaticResource Radius.Small}" BorderThickness="2"
                     BorderBrush="Transparent"/>
@@ -234,15 +236,16 @@
                     <Condition Binding="{Binding Path=(SystemParameters.HighContrast)}" Value="False"/>
                     <Condition Binding="{Binding IsMouseOver, RelativeSource={RelativeSource Self}}" Value="True"/>
                 </MultiDataTrigger.Conditions>
-                <Setter TargetName="Wash" Property="Opacity" Value="0.14"/>
-                <Setter TargetName="Glyph" Property="Foreground" Value="{DynamicResource Brush.Error}"/>
+                <Setter TargetName="Wash" Property="Opacity" Value="1"/>
+                <Setter TargetName="Glyph" Property="Foreground" Value="{DynamicResource Brush.CaptionCloseInk}"/>
             </MultiDataTrigger>
             <MultiDataTrigger>
                 <MultiDataTrigger.Conditions>
                     <Condition Binding="{Binding Path=(SystemParameters.HighContrast)}" Value="False"/>
                     <Condition Binding="{Binding IsPressed, RelativeSource={RelativeSource Self}}" Value="True"/>
                 </MultiDataTrigger.Conditions>
-                <Setter TargetName="Wash" Property="Opacity" Value="0.22"/>
+                <Setter TargetName="Wash" Property="Opacity" Value="0.85"/>
+                <Setter TargetName="Glyph" Property="Foreground" Value="{DynamicResource Brush.CaptionCloseInk}"/>
             </MultiDataTrigger>
             <MultiDataTrigger>
                 <MultiDataTrigger.Conditions>
@@ -322,7 +325,7 @@
             <Setter.Value>
                 <ControlTemplate TargetType="RadioButton">
                     <Border x:Name="Chip" CornerRadius="{StaticResource Radius.Small}" BorderThickness="1" Padding="10,4"
-                            BorderBrush="{DynamicResource Brush.Stroke}" Background="Transparent" SnapsToDevicePixels="True">
+                            BorderBrush="{DynamicResource Brush.Stroke}" Background="{DynamicResource Brush.ControlFill}" SnapsToDevicePixels="True">
                         <ContentPresenter RecognizesAccessKey="True" VerticalAlignment="Center"/>
                     </Border>
                     <ControlTemplate.Triggers>

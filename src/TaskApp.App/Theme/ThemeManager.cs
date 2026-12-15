@@ -2,6 +2,7 @@ using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Effects;
 using Microsoft.Win32;
+using ThemeMode = TaskApp.Ui.Settings.ThemeMode;
 
 namespace TaskApp.App.Theme;
 
@@ -13,7 +14,7 @@ namespace TaskApp.App.Theme;
 public static class ThemeManager
 {
     public static readonly string[] BrushKeys =
-        ["Bg", "Card", "Ink", "Muted", "Faint", "Line", "Stroke", "Accent", "AccentInk", "AccentSoft", "Nudge", "NudgeSoft", "Focus", "Error"];
+        ["Bg", "Card", "Ink", "Muted", "Faint", "Line", "Stroke", "ControlFill", "Accent", "AccentInk", "AccentSoft", "Nudge", "NudgeSoft", "Focus", "Error", "CaptionClose", "CaptionCloseInk"];
 
     /// <summary>Type scale at 100 % Windows text size, in WPF units: (size, line height). Roles in
     /// docs/ui/DESIGN.md: Display = Title and Heading, Title = Subtitle, Label = Small, Numeral = Timer.</summary>
@@ -33,8 +34,22 @@ public static class ThemeManager
 
     private static Application? _app;
 
+    /// <summary>Raised after <see cref="Apply"/> republishes the active brushes and type sizes, so open windows can refresh DWM frames.</summary>
+    public static event Action? Applied;
+
     /// <summary>TASK_THEME (a test seam, see TestSeams): light or dark whatever Windows says; null follows Windows.</summary>
     public static bool? ForceDark { get; set; }
+
+    /// <summary>User's Appearance setting (System / Light / Dark). <see cref="ForceDark"/> wins when set.</summary>
+    public static ThemeMode Mode { get; set; } = ThemeMode.System;
+
+    /// <summary>Updates <see cref="Mode"/> and republishes the active brushes.</summary>
+    public static void SetMode(ThemeMode mode)
+    {
+        if (Mode == mode) return;
+        Mode = mode;
+        Reapply();
+    }
 
     public static void Start(Application app)
     {
@@ -53,7 +68,12 @@ public static class ThemeManager
     public static void Apply(ResourceDictionary resources)
     {
         var highContrast = SystemParameters.HighContrast;
-        var dark = ForceDark ?? AppsUseDarkMode();
+        var dark = ForceDark ?? Mode switch
+        {
+            ThemeMode.Dark => true,
+            ThemeMode.Light => false,
+            _ => AppsUseDarkMode(),
+        };
         var prefix = dark ? "Dark." : "Light.";
         foreach (var key in BrushKeys)
         {
@@ -73,6 +93,8 @@ public static class ThemeManager
             resources["Font." + key] = Math.Round(size * scale, 1);
             resources["Line." + key] = Math.Round(line * scale, 1);
         }
+
+        Applied?.Invoke();
     }
 
     private static DropShadowEffect Shadow(double blur, double depth, double opacity)
@@ -89,9 +111,10 @@ public static class ThemeManager
     /// <summary>High contrast uses the owner's chosen system colors only.</summary>
     private static SolidColorBrush HighContrastBrush(string key) => new(key switch
     {
+        "ControlFill" => Colors.Transparent,
         "Bg" or "Card" or "NudgeSoft" or "AccentSoft" => SystemColors.WindowColor,
-        "Accent" or "Focus" => SystemColors.HighlightColor,
-        "AccentInk" => SystemColors.HighlightTextColor,
+        "Accent" or "Focus" or "CaptionClose" => SystemColors.HighlightColor,
+        "AccentInk" or "CaptionCloseInk" => SystemColors.HighlightTextColor,
         _ => SystemColors.WindowTextColor,
     });
 
@@ -123,5 +146,9 @@ public static class ThemeManager
         if (e.PropertyName == nameof(SystemParameters.HighContrast)) Reapply();
     }
 
-    private static void Reapply() => _app?.Dispatcher.BeginInvoke(() => Apply(_app.Resources));
+    private static void Reapply()
+    {
+        var app = _app ?? Application.Current;
+        app?.Dispatcher.BeginInvoke(() => Apply(app.Resources));
+    }
 }

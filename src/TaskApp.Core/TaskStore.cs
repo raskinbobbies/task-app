@@ -252,6 +252,8 @@ public sealed partial class TaskStore : IDisposable
         );
         CREATE INDEX ix_copilot_proposals_status ON copilot_proposals(status, created_at);
         """,
+        // v13: link from a new ask after Done to the closed Done owed task it follows (TaskItem.FollowsTaskId).
+        "ALTER TABLE tasks ADD COLUMN follows_task_id TEXT REFERENCES tasks(id) ON DELETE SET NULL;",
     ];
 
     public static int LatestVersion => Migrations.Length;
@@ -300,7 +302,7 @@ public sealed partial class TaskStore : IDisposable
         "id, summary, requester, source_kind, conversation_id, created_at, asked_at, due_at, effort, state, " +
         "snoozed_until, last_surfaced_at, last_touched_at, chased_at, closed_at, not_mine, notes, carried_over_to, flagged_at, " +
         "contact_id, requester_address, owner_snoozes, model_effort, newest_source_at, progress, replied_at, reply_id, " +
-        "direction, chase_at, chases, answered_at";
+        "direction, chase_at, chases, answered_at, follows_task_id";
 
     private readonly SqliteConnection _db;
     private readonly object _gate = new();
@@ -614,7 +616,7 @@ public sealed partial class TaskStore : IDisposable
             INSERT INTO tasks ({Columns}) VALUES ($id, $summary, $requester, $kind, $conv, $created, $asked,
                 $due, $effort, $state, $snoozed, $surfaced, $touched, $chased, $closed, $notMine, $notes, $carried, $flagged,
                 (SELECT id FROM contacts WHERE id = $contact), $address, $snoozes, $modelEffort, $newest, $progress, $repliedAt, $replyId,
-                $direction, $chaseAt, $chases, $answeredAt)
+                $direction, $chaseAt, $chases, $answeredAt, (SELECT id FROM tasks WHERE id = $follows))
             ON CONFLICT(id) DO UPDATE SET summary = $summary, requester = $requester, source_kind = $kind,
                 conversation_id = $conv, created_at = $created, asked_at = $asked, due_at = $due,
                 effort = $effort, state = $state, snoozed_until = $snoozed, last_surfaced_at = $surfaced,
@@ -623,7 +625,7 @@ public sealed partial class TaskStore : IDisposable
                 contact_id = excluded.contact_id, requester_address = $address, owner_snoozes = $snoozes,
                 model_effort = $modelEffort, newest_source_at = $newest, progress = $progress,
                 replied_at = $repliedAt, reply_id = $replyId, direction = $direction, chase_at = $chaseAt,
-                chases = $chases, answered_at = $answeredAt;
+                chases = $chases, answered_at = $answeredAt, follows_task_id = excluded.follows_task_id;
             """,
             ("$id", task.Id.ToString()),
             ("$summary", task.Summary),
@@ -655,7 +657,8 @@ public sealed partial class TaskStore : IDisposable
             ("$direction", (int)task.Direction),
             ("$chaseAt", Write(task.ChaseAt)),
             ("$chases", task.Chases),
-            ("$answeredAt", Write(task.AnsweredAt)));
+            ("$answeredAt", Write(task.AnsweredAt)),
+            ("$follows", (object?)task.FollowsTaskId?.ToString() ?? DBNull.Value));
 
         Exec("DELETE FROM task_sources WHERE task_id = $id;", ("$id", task.Id.ToString()));
         for (var i = 0; i < task.SourceIds.Count; i++)
@@ -923,6 +926,7 @@ public sealed partial class TaskStore : IDisposable
                         ChaseAt = ReadTime(r, 28),
                         Chases = r.GetInt32(29),
                         AnsweredAt = ReadTime(r, 30),
+                        FollowsTaskId = r.IsDBNull(31) ? null : Guid.Parse(r.GetString(31)),
                     });
                 }
             }

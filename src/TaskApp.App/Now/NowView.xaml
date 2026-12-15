@@ -74,13 +74,10 @@
                         Command="{Binding OpenTriageCommand}" Content="{Binding TriageText}" ToolTip="Triage (T)"
                         Visibility="{Binding ShowTriageLink, Converter={StaticResource Show}}"
                         AutomationProperties.Name="{Binding TriageText, StringFormat='Open triage, {0}'}"/>
-                <!-- The way to Settings and the other screens without the tray icon. -->
-                <Button x:Name="MenuButton" AutomationProperties.AutomationId="Header.Menu" Style="{StaticResource Button.Icon}" ui:ButtonIcon.Data="{StaticResource Icon.More}" Width="28" Height="28"
-                        Click="OnMenuClick" ToolTip="Menu" AutomationProperties.Name="Menu"/>
                 <!-- Refresh: reads Outlook now instead of at the next 5-minute check. Off while one runs or reading is paused; the
                      reading line above the card says what it does. Never takes focus. -->
                 <Button x:Name="RefreshButton" AutomationProperties.AutomationId="Header.Refresh" ui:ButtonIcon.Data="{StaticResource Icon.Refresh}"
-                        Width="28" Height="28" Margin="2,0,0,0" DataContext="{Binding DataContext, ElementName=StatusLines}" Command="{Binding CheckNowCommand}"
+                        DataContext="{Binding DataContext, ElementName=StatusLines}" Command="{Binding CheckNowCommand}"
                         ToolTip="{Binding CheckNowTip}" ToolTipService.ShowOnDisabled="True" AutomationProperties.Name="{x:Static sync:StatusViewModel.CheckNowText}"
                         AutomationProperties.HelpText="{Binding CheckNowTip}">
                     <Button.Style>
@@ -93,6 +90,9 @@
                         </Style>
                     </Button.Style>
                 </Button>
+                <!-- The way to Settings and the other screens without the tray icon. -->
+                <Button x:Name="MenuButton" AutomationProperties.AutomationId="Header.Menu" Style="{StaticResource Button.Icon}" ui:ButtonIcon.Data="{StaticResource Icon.More}"
+                        Margin="2,0,0,0" Click="OnMenuClick" ToolTip="Menu" AutomationProperties.Name="Menu"/>
             </StackPanel>
         </Grid>
 
@@ -170,10 +170,21 @@
             <Border Style="{StaticResource Card.Shadow}"/>
             <Border x:Name="Card" Style="{StaticResource Card}">
                 <StackPanel>
-                    <Border Style="{StaticResource Pill}" Margin="0,0,0,12" Visibility="{Binding ShowNudge, Converter={StaticResource Show}}">
+                    <Border Style="{StaticResource Pill}" Margin="0,0,0,12" Visibility="{Binding ShowPlainNudge, Converter={StaticResource Show}}">
                         <TextBlock Text="{Binding NudgeText}" FontSize="{DynamicResource Font.Caption}" LineHeight="{DynamicResource Line.Caption}"
                                    Foreground="{DynamicResource Brush.Nudge}" TextWrapping="Wrap" TextTrimming="CharacterEllipsis" ui:TextLines.Max="2"/>
                     </Border>
+                    <!-- Chased since last acted: the amber "Asked again" badge beside quiet detail, so amber isn't duplicated. -->
+                    <WrapPanel Margin="0,0,0,12" Visibility="{Binding ShowAskedAgain, Converter={StaticResource Show}}">
+                        <Border Style="{StaticResource Pill.Badge}" Margin="0,0,6,0" VerticalAlignment="Center"
+                                AutomationProperties.AutomationId="Now.AskedAgain">
+                            <TextBlock Text="Asked again" FontSize="{DynamicResource Font.Caption}" LineHeight="{DynamicResource Line.Caption}"
+                                       FontWeight="Medium" Foreground="{DynamicResource Brush.Nudge}"
+                                       AutomationProperties.Name="{Binding AskedAgainSpoken}"/>
+                        </Border>
+                        <TextBlock Style="{StaticResource Text.Hint}" Text="{Binding AskedAgainDetail}" VerticalAlignment="Center"
+                                   TextWrapping="Wrap" AutomationProperties.AutomationId="Now.AskedAgainDetail"/>
+                    </WrapPanel>
                     <!-- You replied on this thread: stands where the nudge line would (never both). A decision, not a question; nothing moves or sounds. -->
                     <WrapPanel Margin="0,0,0,12" Visibility="{Binding ShowReply, Converter={StaticResource Show}}">
                         <Border Style="{StaticResource Pill}" Margin="0,0,6,0" VerticalAlignment="Center">
@@ -299,6 +310,9 @@
                             <Button x:Name="RunningDone" AutomationProperties.AutomationId="Now.RunningDone" Style="{StaticResource Button.Primary}" Content="Done" ui:ButtonIcon.Data="{StaticResource Icon.Check}" ToolTip="Done (D)" Command="{Binding DoneCommand}" Margin="0,0,6,6"/>
                             <Button Style="{StaticResource Button.Secondary}" Content="Stop timer" AutomationProperties.AutomationId="Now.StopTimer" Command="{Binding StopFocusCommand}" Margin="0,0,6,6"/>
                         </WrapPanel>
+                        <TextBlock Style="{StaticResource Text.Hint}" Text="{Binding FocusMessage}" Margin="0,12,0,0" TextWrapping="Wrap"
+                                   AutomationProperties.LiveSetting="Polite" AutomationProperties.AutomationId="Now.FocusStatus"
+                                   Visibility="{Binding HasFocusMessage, Converter={StaticResource Show}}"/>
                     </StackPanel>
 
                     <!-- Ended: keep going? -->
@@ -352,7 +366,7 @@
                 <DockPanel Margin="0,0,0,8">
                     <Button DockPanel.Dock="Right" AutomationProperties.AutomationId="Now.UpNext.AllTasks" Style="{StaticResource Button.Link}"
                             Content="All tasks" ToolTip="All tasks (L)" Click="OnAllTasksClick" Margin="0,-4,-6,-4"/>
-                    <TextBlock Style="{StaticResource Text.Section}" Text="Up next" VerticalAlignment="Center" AutomationProperties.HeadingLevel="Level2"/>
+                    <TextBlock Style="{StaticResource Text.Section}" Text="Up next" VerticalAlignment="Center" Margin="2,0,0,0" AutomationProperties.HeadingLevel="Level2"/>
                 </DockPanel>
                 <TextBlock Style="{StaticResource Text.Muted}" Text="{x:Static now:NowViewModel.UpNextEmptyText}" AutomationProperties.AutomationId="Now.UpNext.Empty"
                            Visibility="{Binding UpNextIsEmpty, Converter={StaticResource Show}}"/>

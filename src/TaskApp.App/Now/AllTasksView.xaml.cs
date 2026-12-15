@@ -180,11 +180,11 @@ public partial class AllTasksView : UserControl
     private void OnKey(object sender, KeyEventArgs e)
     {
         if (Vm is not { } vm) return;
-        // Ctrl+Tab and Ctrl+Shift+Tab: the other tab, from wherever focus is here (the strip's own handling would only work on the strip).
+        // Ctrl+Tab and Ctrl+Shift+Tab: cycle all three tabs from wherever focus is here (the strip's own handling would only work on the strip).
         if (e.Key == Key.Tab && e.KeyboardDevice.Modifiers is ModifierKeys.Control or (ModifierKeys.Control | ModifierKeys.Shift))
         {
             var leave = ListHasFocus || Bottom.IsKeyboardFocusWithin;
-            vm.SwitchTab();
+            vm.SwitchTab(reverse: (e.KeyboardDevice.Modifiers & ModifierKeys.Shift) != 0);
             if (leave) FocusList(); // the row that had focus, or the history switch below Tasks, is not on the other tab
             e.Handled = true;
             return;

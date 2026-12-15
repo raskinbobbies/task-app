@@ -1,6 +1,6 @@
 <!--
-  Type: Inter everywhere (Assets/Fonts, SIL OFL), applied by implicit styles so nothing falls back to the system face,
-  including popups (menus, tooltips, the day picker), which don't inherit the window's font.
+  Type: Segoe UI Variable Text (with Segoe UI fallback, aligned to Focus), applied by implicit styles so every
+  control, including popups (menus, tooltips, the day picker), uses the same face.
   The scale (docs/ui/DESIGN.md):
     Display  22/28 SemiBold   the Now task, ritual headings      Font.Title, Font.Heading, Font.Display
     Title    17/24 SemiBold   sub-headings in dialogs             Font.Subtitle

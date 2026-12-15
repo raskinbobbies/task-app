@@ -57,6 +57,61 @@
                 </MultiDataTrigger>
             </Style.Triggers>
         </Style>
+        <DataTemplate x:Key="TimelineLineTemplate" DataType="{x:Type now:TimelineLine}">
+            <Border Style="{StaticResource Row}">
+                <Grid>
+                    <!-- A comment: body text, its time beneath, a delete icon (hidden on read-only earlier-task lines). -->
+                    <DockPanel>
+                        <DockPanel.Style>
+                            <Style TargetType="DockPanel">
+                                <Setter Property="Visibility" Value="Collapsed"/>
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding IsComment}" Value="True">
+                                        <Setter Property="Visibility" Value="Visible"/>
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </DockPanel.Style>
+                        <Button DockPanel.Dock="Right" Style="{StaticResource Button.Icon}" ToolTip="Delete this comment" VerticalAlignment="Top"
+                                Margin="4,-6,-6,-6" ui:ButtonIcon.Data="{StaticResource Icon.Trash}"
+                                Visibility="{Binding CanDelete, Converter={StaticResource Show}}"
+                                Command="{Binding DataContext.DeleteCommentCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                CommandParameter="{Binding}" AutomationProperties.Name="{Binding DeleteName}"
+                                AutomationProperties.AutomationId="Detail.DeleteComment"/>
+                        <StackPanel>
+                            <TextBlock Text="{Binding Text}" TextWrapping="Wrap"/>
+                            <TextBlock Style="{StaticResource Text.Hint}" Text="{Binding When}"/>
+                        </StackPanel>
+                    </DockPanel>
+                    <!-- A system line: smaller, with the time after it; mail lines have Open in Outlook. -->
+                    <DockPanel>
+                        <DockPanel.Style>
+                            <Style TargetType="DockPanel">
+                                <Setter Property="Visibility" Value="Visible"/>
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding IsComment}" Value="True">
+                                        <Setter Property="Visibility" Value="Collapsed"/>
+                                    </DataTrigger>
+                                    <DataTrigger Binding="{Binding IsMarker}" Value="True">
+                                        <Setter Property="Visibility" Value="Collapsed"/>
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </DockPanel.Style>
+                        <Button DockPanel.Dock="Right" Style="{StaticResource Button.Icon}" ToolTip="Open in Outlook" VerticalAlignment="Center"
+                                Margin="4,-6,-6,-6" ui:ButtonIcon.Data="{StaticResource Icon.ExternalLink}"
+                                Visibility="{Binding HasMail, Converter={StaticResource Show}}"
+                                Command="{Binding DataContext.OpenInOutlookCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                CommandParameter="{Binding}" AutomationProperties.Name="{Binding OpenName}"
+                                AutomationProperties.AutomationId="Detail.OpenInOutlook"/>
+                        <TextBlock Style="{StaticResource Text.Hint}" Text="{Binding Display}" TextWrapping="Wrap" VerticalAlignment="Center"/>
+                    </DockPanel>
+                    <!-- "History starts Mon 8 Dec": above the lines rebuilt from what Task kept. -->
+                    <TextBlock Style="{StaticResource Text.Hint}" Text="{Binding Text}" TextWrapping="Wrap"
+                               Visibility="{Binding IsMarker, Converter={StaticResource Show}}"/>
+                </Grid>
+            </Border>
+        </DataTemplate>
     </UserControl.Resources>
     <DockPanel KeyboardNavigation.TabNavigation="Local">
         <Button x:Name="BackButton" Style="{StaticResource Button.Back}" KeyboardNavigation.TabIndex="0"
@@ -106,26 +161,26 @@
                         </WrapPanel>
                     </StackPanel>
                     <!-- Done, as on Now and in All tasks (open tasks only); after it "Done · Undo" takes its place. -->
-                    <WrapPanel Margin="0,16,0,0" Visibility="{Binding CanDone, Converter={StaticResource Show}}">
+                    <WrapPanel Margin="0,16,0,-6" Visibility="{Binding CanDone, Converter={StaticResource Show}}">
                         <!-- An ask you sent (wide only): Chase, Still waiting, Done, Drop. -->
-                        <Button Style="{StaticResource Chase.Primary}" Content="Chase" Margin="0,0,6,0" ui:ButtonIcon.Data="{StaticResource Icon.ExternalLink}" ToolTip="Show the mail you sent in Outlook" Click="OnRowActionClick"
+                        <Button Style="{StaticResource Chase.Primary}" Content="Chase" Margin="0,0,6,6" ui:ButtonIcon.Data="{StaticResource Icon.ExternalLink}" ToolTip="Show the mail you sent in Outlook" Click="OnRowActionClick"
                                 Command="{Binding ChaseCommand}"
                                 AutomationProperties.Name="{Binding Row.ChaseName}" AutomationProperties.AutomationId="Detail.Chase"/>
-                        <Button Style="{StaticResource Chase.Secondary}" Content="Chase" Margin="0,0,6,0" ui:ButtonIcon.Data="{StaticResource Icon.ExternalLink}" ToolTip="Show the mail you sent in Outlook" Click="OnRowActionClick"
+                        <Button Style="{StaticResource Chase.Secondary}" Content="Chase" Margin="0,0,6,6" ui:ButtonIcon.Data="{StaticResource Icon.ExternalLink}" ToolTip="Show the mail you sent in Outlook" Click="OnRowActionClick"
                                 Command="{Binding ChaseCommand}"
                                 AutomationProperties.Name="{Binding Row.ChaseName}" AutomationProperties.AutomationId="Detail.Chase.WithProposal"/>
-                        <Button Style="{StaticResource Button.Secondary}" Content="Still waiting" Margin="0,0,6,0" ToolTip="Ask again in two working days" Click="OnRowActionClick"
+                        <Button Style="{StaticResource Button.Secondary}" Content="Still waiting" Margin="0,0,6,6" ToolTip="Ask again in two working days" Click="OnRowActionClick"
                                 Command="{Binding StillWaitingCommand}" Visibility="{Binding IsOpenAsk, Converter={StaticResource Show}}"
                                 AutomationProperties.Name="{Binding Row.StillWaitingName}" AutomationProperties.AutomationId="Detail.StillWaiting"/>
-                        <Button Style="{StaticResource Button.Secondary}" Content="Done" Margin="0,0,6,0" PreviewMouseLeftButtonDown="OnDoneMouseDown"
+                        <Button Style="{StaticResource Button.Secondary}" Content="Done" Margin="0,0,6,6" PreviewMouseLeftButtonDown="OnDoneMouseDown"
                                 Command="{Binding DoneCommand}" Visibility="{Binding CanDone, Converter={StaticResource Show}}"
                                 ToolTip="Mark this task done" AutomationProperties.Name="{Binding DoneName}"
                                 AutomationProperties.AutomationId="Detail.Done"/>
-                        <Button Style="{StaticResource Button.Secondary}" Content="Drop" ToolTip="Stop waiting for an answer"
+                        <Button Style="{StaticResource Button.Secondary}" Content="Drop" Margin="0,0,6,6" ToolTip="Stop waiting for an answer"
                                 Command="{Binding DropCommand}" Visibility="{Binding IsOpenAsk, Converter={StaticResource Show}}"
                                 AutomationProperties.Name="{Binding Row.DropName}" AutomationProperties.AutomationId="Detail.Drop"/>
                         <!-- Wide only: below the breakpoint the list's row has it. -->
-                        <Button x:Name="OpenMail" Style="{StaticResource Button.Ghost}" Content="Open in Outlook" Margin="6,0,0,0" ui:ButtonIcon.Data="{StaticResource Icon.ExternalLink}"
+                        <Button x:Name="OpenMail" Style="{StaticResource Button.Ghost}" Content="Open in Outlook" Margin="0,0,6,6" ui:ButtonIcon.Data="{StaticResource Icon.ExternalLink}"
                                 Command="{Binding OpenTaskMailCommand}" Visibility="Collapsed"
                                 AutomationProperties.Name="Open this task's mail in Outlook" AutomationProperties.AutomationId="Detail.OpenTaskMail"/>
                     </WrapPanel>
@@ -245,69 +300,41 @@
                         </StackPanel>
                     </StackPanel>
 
-                    <!-- The timeline: comments in body text, system lines smaller; mail lines open in Outlook. -->
+                    <!-- The timeline: optional folded earlier task, then comments in body text and system lines smaller. -->
                     <TextBlock Style="{StaticResource Text.Section}" Text="Timeline" Margin="2,24,0,4" AutomationProperties.HeadingLevel="Level2"/>
                     <TextBlock Style="{StaticResource Text.Muted}" Text="{Binding EmptyText}" Margin="2,4,0,0" AutomationProperties.LiveSetting="Polite"
                                AutomationProperties.AutomationId="Detail.Empty" Visibility="{Binding IsEmpty, Converter={StaticResource Show}}"/>
-                    <ItemsControl ItemsSource="{Binding Lines}" Focusable="False" AutomationProperties.Name="Timeline, newest first"
-                                  AutomationProperties.AutomationId="Detail.Timeline">
-                        <ItemsControl.ItemTemplate>
-                            <DataTemplate DataType="{x:Type now:TimelineLine}">
-                                <Border Style="{StaticResource Row}">
-                                    <Grid>
-                                        <!-- A comment: body text, its time beneath, a delete icon. -->
-                                        <DockPanel>
-                                            <DockPanel.Style>
-                                                <Style TargetType="DockPanel">
-                                                    <Setter Property="Visibility" Value="Collapsed"/>
-                                                    <Style.Triggers>
-                                                        <DataTrigger Binding="{Binding IsComment}" Value="True">
-                                                            <Setter Property="Visibility" Value="Visible"/>
-                                                        </DataTrigger>
-                                                    </Style.Triggers>
-                                                </Style>
-                                            </DockPanel.Style>
-                                            <Button DockPanel.Dock="Right" Style="{StaticResource Button.Icon}" ToolTip="Delete this comment" VerticalAlignment="Top"
-                                                    Margin="4,-6,-6,-6" ui:ButtonIcon.Data="{StaticResource Icon.Trash}"
-                                                    Command="{Binding DataContext.DeleteCommentCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
-                                                    CommandParameter="{Binding}" AutomationProperties.Name="{Binding DeleteName}"
-                                                    AutomationProperties.AutomationId="Detail.DeleteComment"/>
-                                            <StackPanel>
-                                                <TextBlock Text="{Binding Text}" TextWrapping="Wrap"/>
-                                                <TextBlock Style="{StaticResource Text.Hint}" Text="{Binding When}"/>
-                                            </StackPanel>
-                                        </DockPanel>
-                                        <!-- A system line: smaller, with the time after it; mail lines have Open in Outlook. -->
-                                        <DockPanel>
-                                            <DockPanel.Style>
-                                                <Style TargetType="DockPanel">
-                                                    <Setter Property="Visibility" Value="Visible"/>
-                                                    <Style.Triggers>
-                                                        <DataTrigger Binding="{Binding IsComment}" Value="True">
-                                                            <Setter Property="Visibility" Value="Collapsed"/>
-                                                        </DataTrigger>
-                                                        <DataTrigger Binding="{Binding IsMarker}" Value="True">
-                                                            <Setter Property="Visibility" Value="Collapsed"/>
-                                                        </DataTrigger>
-                                                    </Style.Triggers>
-                                                </Style>
-                                            </DockPanel.Style>
-                                            <Button DockPanel.Dock="Right" Style="{StaticResource Button.Icon}" ToolTip="Open in Outlook" VerticalAlignment="Center"
-                                                    Margin="4,-6,-6,-6" ui:ButtonIcon.Data="{StaticResource Icon.ExternalLink}"
-                                                    Visibility="{Binding HasMail, Converter={StaticResource Show}}"
-                                                    Command="{Binding DataContext.OpenInOutlookCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
-                                                    CommandParameter="{Binding}" AutomationProperties.Name="{Binding OpenName}"
-                                                    AutomationProperties.AutomationId="Detail.OpenInOutlook"/>
-                                            <TextBlock Style="{StaticResource Text.Hint}" Text="{Binding Display}" TextWrapping="Wrap" VerticalAlignment="Center"/>
-                                        </DockPanel>
-                                        <!-- "History starts Mon 8 Dec": above the lines rebuilt from what Task kept. -->
-                                        <TextBlock Style="{StaticResource Text.Hint}" Text="{Binding Text}" TextWrapping="Wrap"
-                                                   Visibility="{Binding IsMarker, Converter={StaticResource Show}}"/>
-                                    </Grid>
-                                </Border>
-                            </DataTemplate>
-                        </ItemsControl.ItemTemplate>
-                    </ItemsControl>
+                    <StackPanel Margin="0,2,0,4" Visibility="{Binding HasEarlier, Converter={StaticResource Show}}"
+                                AutomationProperties.AutomationId="Detail.Earlier">
+                        <ToggleButton x:Name="EarlierToggle" HorizontalAlignment="Left" Margin="-8,0,0,0"
+                                      Content="{Binding EarlierTitle}" IsChecked="{Binding EarlierExpanded, Mode=TwoWay}"
+                                      ToolTip="Show or hide the earlier task's history"
+                                      AutomationProperties.Name="{Binding EarlierToggleName}" AutomationProperties.AutomationId="Detail.Earlier.Toggle">
+                            <ToggleButton.Style>
+                                <Style TargetType="ToggleButton" BasedOn="{StaticResource Button.Link}">
+                                    <Setter Property="ui:ButtonIcon.Data" Value="{StaticResource Icon.ChevronRight}"/>
+                                    <Style.Triggers>
+                                        <Trigger Property="IsChecked" Value="True">
+                                            <Setter Property="ui:ButtonIcon.Data" Value="{StaticResource Icon.ChevronDown}"/>
+                                        </Trigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </ToggleButton.Style>
+                        </ToggleButton>
+                        <Border Margin="4,4,0,4" Padding="12,0,0,0" BorderThickness="2,0,0,0" BorderBrush="{DynamicResource Brush.Line}"
+                                Visibility="{Binding EarlierExpanded, Converter={StaticResource Show}}"
+                                AutomationProperties.AutomationId="Detail.Earlier.Body">
+                            <StackPanel>
+                                <Button Style="{StaticResource Button.Link}" Content="Open earlier task" HorizontalAlignment="Left" Margin="-8,0,0,4"
+                                        Command="{Binding OpenEarlierCommand}" ToolTip="{Binding EarlierSummary}"
+                                        AutomationProperties.Name="{Binding OpenEarlierName}" AutomationProperties.AutomationId="Detail.Earlier.Open"/>
+                                <ItemsControl ItemsSource="{Binding EarlierLines}" ItemTemplate="{StaticResource TimelineLineTemplate}" Focusable="False"
+                                              AutomationProperties.Name="Earlier task history, newest first" AutomationProperties.AutomationId="Detail.Earlier.Lines"/>
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                    <ItemsControl ItemsSource="{Binding Lines}" ItemTemplate="{StaticResource TimelineLineTemplate}" Focusable="False"
+                                  AutomationProperties.Name="Timeline, newest first" AutomationProperties.AutomationId="Detail.Timeline"/>
                 </StackPanel>
             </StackPanel>
         </ScrollViewer>

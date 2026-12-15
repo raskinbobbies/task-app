@@ -115,6 +115,13 @@
                             </Style>
                         </ScrollViewer.Style>
                     <StackPanel x:Name="CardBody" Margin="12,0,12,4">
+                        <Border Style="{StaticResource Pill.Badge}" Margin="0,0,0,8"
+                                Visibility="{Binding IsAskedAgain, Converter={StaticResource Show}}"
+                                AutomationProperties.AutomationId="Triage.AskedAgain">
+                            <TextBlock Text="Asked again" FontSize="{DynamicResource Font.Caption}" LineHeight="{DynamicResource Line.Caption}"
+                                       FontWeight="Medium" Foreground="{DynamicResource Brush.Nudge}"
+                                       AutomationProperties.Name="{Binding AskedAgainSpoken}"/>
+                        </Border>
                         <TextBlock Style="{StaticResource Text.Title}" Text="{Binding Summary}" AutomationProperties.HeadingLevel="Level1"/>
                         <TextBlock Style="{StaticResource Text.Muted}" Text="{Binding Meta}" Margin="0,8,0,0"/>
                         <!-- You replied on this thread: a line under the summary, with a way out that isn't a decision about the card. -->

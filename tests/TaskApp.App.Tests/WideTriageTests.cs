@@ -181,10 +181,10 @@ public class WideTriageTests
         Assert.Single(t.Buttons().Select(p => Math.Round(p.Y)).Distinct());
     });
 
-    /// <summary>Below the breakpoint, every part of the card where it stood on main before the wide rework (2026-12-15).</summary>
+    /// <summary>Below the breakpoint, every part of the card where it stood after the Focus alignment (2026-12-15: Segoe UI Variable Text).</summary>
     [Theory]
-    [InlineData(440, 700, 1, "Triage.Back 16,44 66x22; Triage.Keep 45,405 83x54; Triage.Snooze 134,405 83x54; Triage.NotForMe 223,405 83x54; Triage.Done 312,405 83x54; Triage.MailSubject 45,191 350x20; Triage.PreviewHeader 45,219 350x16; Triage.PreviewText 37,237 366x116; Triage.OpenInOutlook 37,361 137x24; Triage.Undo 376,656 48x24; Snooze|Snooze/13; till tomorrow|till tomorrow/12; |Already/done/13; Mail: Budget review for the fictional quarter 14; Hello, could you look at the fictional budget review before Friday?//It needs the numbers for the quarter.")]
-    [InlineData(440, 700, 1.5, "Triage.Back 16,44 80x30; Triage.Keep 45,527 83x89; Triage.Snooze 134,527 83x89; Triage.NotForMe 223,527 83x89; Triage.Done 312,527 83x89; Triage.MailSubject 45,265 350x60; Triage.PreviewHeader 45,333 350x24; Triage.PreviewText 37,358 366x116; Triage.OpenInOutlook 37,482 186x31; Triage.Undo 359,649 65x31; Snooze|Snooze/19.5; till tomorrow|till tomorrow/18; |Already/done/19.5; Mail: Budget review for the fictional quarter 21; Hello, could you look at the fictional budget review before Friday?//It needs the numbers for the quarter.")]
+    [InlineData(440, 700, 1, "Triage.Back 16,44 66x24; Triage.Keep 45,410 83x57; Triage.Snooze 134,410 83x57; Triage.NotForMe 223,410 83x57; Triage.Done 312,410 83x57; Triage.MailSubject 45,194 350x20; Triage.PreviewHeader 45,222 350x16; Triage.PreviewText 37,240 366x116; Triage.OpenInOutlook 37,364 137x26; Triage.Undo 376,654 48x26; Snooze|Snooze/13; till tomorrow|till tomorrow/12; |Already/done/13; Mail: Budget review for the fictional quarter 14; Hello, could you look at the fictional budget review before Friday?//It needs the numbers for the quarter.")]
+    [InlineData(440, 700, 1.5, "Triage.Back 16,44 80x32; Triage.Keep 45,518 83x96; Triage.Snooze 134,518 83x96; Triage.NotForMe 223,518 83x96; Triage.Done 312,518 83x96; Triage.MailSubject 45,271 350x60; Triage.PreviewHeader 45,339 350x24; Triage.PreviewText 37,365 366x116; Triage.OpenInOutlook 37,489 186x34; Triage.Undo 359,646 65x34; Snooze|Snooze/19.5; till tomorrow|till tomorrow/18; |Already/done/19.5; Mail: Budget review for the fictional quarter 21; Hello, could you look at the fictional budget review before Friday?//It needs the numbers for the quarter.")]
     public void The_narrow_card_is_as_before(int width, int height, double textScale, string expected) => Run(textScale, async t =>
     {
         var mail = new MailPreview("Sam Rivers", DateTimeOffset.UtcNow.AddHours(-1),
@@ -306,8 +306,9 @@ public class WideTriageTests
         await vm.PasteCommand.ExecuteAsync();
         await t.Settle();
 
-        double Gap() => t.At(t.Find<Button>("Copilot.DismissRest")).Y - (t.At(t.Find<Button>("Copilot.Card.PasteAnother")).Y + t.Find<Button>("Copilot.Card.PasteAnother").ActualHeight);
+        double Gap() => t.At(t.Find<Button>("Copilot.DismissRest")).Y - (t.At(t.Find<Button>("Copilot.Card.DoneForNow")).Y + t.Find<Button>("Copilot.Card.DoneForNow").ActualHeight);
         Assert.InRange(Gap(), 0, 60);
+        Assert.Equal(t.At(t.Find<Button>("Copilot.Card.PasteAnother")).Y, t.At(t.Find<Button>("Copilot.DismissRest")).Y, 0.5);
         await t.Resize(899);
         var bottom = t.At(t.Find<Button>("Copilot.DismissRest")).Y + t.Find<Button>("Copilot.DismissRest").ActualHeight;
         Assert.InRange(t.Window.ActualHeight - bottom, 0, 30);

@@ -74,6 +74,9 @@ public sealed class NowViewModel : Observable
     private IMailOpener? _opener;
     private IMailOpener? _replyOpener;
     private string? _openMessage;
+    private IWorkspaceOpener? _workspaceOpener;
+    private string? _focusMessage;
+    private int _focusAttempt;
     private bool _acting; // an owner action is with Core
     private int _ownChanges; // owner actions whose new card isn't shown yet
     private bool _windowVisible;
@@ -90,6 +93,7 @@ public sealed class NowViewModel : Observable
     private DateTimeOffset? _nextWake;
     private IReadOnlyDictionary<Guid, DateTimeOffset?> _since = new Dictionary<Guid, DateTimeOffset?>();
     private IReadOnlyDictionary<Guid, ReplyOffer> _offers = new Dictionary<Guid, ReplyOffer>();
+    private IReadOnlyDictionary<Guid, string?> _chasedFrom = new Dictionary<Guid, string?>();
     private bool _quickWinsFellBack;
     private bool _storeTemporary;
     private (TaskItem Before, string Label, DateTimeOffset Until)? _undo;
@@ -108,8 +112,8 @@ public sealed class NowViewModel : Observable
     {
         _core = core;
         _clock = clock;
-        StartFocusCommand = new AsyncCommand(StartFocus, () => ShowCard && !IsWaiting);
-        KeepGoingCommand = new AsyncCommand(StartFocus, () => ShowCard && !IsWaiting);
+        StartFocusCommand = new AsyncCommand(() => StartFocus(openWorkspace: true), () => ShowCard && !IsWaiting);
+        KeepGoingCommand = new AsyncCommand(() => StartFocus(openWorkspace: false), () => ShowCard && !IsWaiting);
         StopFocusCommand = new AsyncCommand(() => { SetFocus(FocusState.Idle); return Task.CompletedTask; });
         DoneCommand = new AsyncCommand(() => Act((s, id) => s.Done(id), "Done"), () => ShowCard);
         NotMineCommand = new AsyncCommand(() =>
@@ -259,6 +263,9 @@ public sealed class NowViewModel : Observable
         RaiseState();
     }
 
+    /// <summary>Wires Focus ("Open the task's view in Focus when I press Start"). Null when the setting is off or in tests.</summary>
+    public void UseWorkspaceOpener(IWorkspaceOpener? opener) => _workspaceOpener = opener;
+
     /// <summary>The owner asked for triage (the count was clicked).</summary>
     public event Action? TriageRequested;
 
@@ -358,6 +365,10 @@ public sealed class NowViewModel : Observable
     public string? OpenMessage { get => _openMessage; private set { if (Set(ref _openMessage, value)) Raise(nameof(HasOpenMessage)); } }
     public bool HasOpenMessage => !string.IsNullOrEmpty(_openMessage);
 
+    /// <summary>A quiet line on the running focus card when Focus didn't open; empty otherwise.</summary>
+    public string? FocusMessage { get => _focusMessage; private set { if (Set(ref _focusMessage, value)) Raise(nameof(HasFocusMessage)); } }
+    public bool HasFocusMessage => !string.IsNullOrEmpty(_focusMessage);
+
     public ObservableCollection<NextRow> Next { get; } = [];
 
     /// <summary>Wide Now's "Up next" beside the card: the tasks after it in Now's order, at most this many.</summary>
@@ -386,6 +397,29 @@ public sealed class NowViewModel : Observable
 
     /// <summary>The nudge pill shows on the plain card, not on the focus screen.</summary>
     public bool ShowNudge => HasNudge && ShowChrome && !ShowReply;
+
+    /// <summary>The Now task was chased since the owner last acted: shows the amber "Asked again" badge beside quiet detail
+    /// instead of a second amber nudge line.</summary>
+    public bool ShowAskedAgain => _top?.Item.AskedAgain == true && ShowChrome && !ShowReply;
+
+    /// <summary>A non-chaser nudge (untouched, flagged again, or waiting chase due): keeps the plain amber nudge pill.</summary>
+    public bool ShowPlainNudge => ShowNudge && !ShowAskedAgain;
+
+    /// <summary>What a screen reader hears for the "Asked again" badge ("Asked again by Sam, today").</summary>
+    public string AskedAgainSpoken => _top is { } t && t.Item.AskedAgain
+        ? TaskText.AskedAgainSpoken(t.Item, _chasedFrom.GetValueOrDefault(t.Item.Id) ?? t.Item.Requester, _clock)
+        : string.Empty;
+
+    /// <summary>Quiet detail beside the badge ("Sam · today", plus "· Flagged again" if also flagged).</summary>
+    public string AskedAgainDetail
+    {
+        get
+        {
+            if (_top is not { } t || !t.Item.AskedAgain) return string.Empty;
+            var detail = TaskText.AskedAgainDetail(t.Item, _chasedFrom.GetValueOrDefault(t.Item.Id) ?? t.Item.Requester, _clock);
+            return t.Item.FlaggedSinceTouched ? $"{detail} · Flagged again" : detail;
+        }
+    }
 
     /// <summary>Nothing active, as of a load that worked. A failed load shows its error, not "Nothing to do".</summary>
     public bool IsEmpty => _loaded && _loadError is null && _top is null;
@@ -644,7 +678,7 @@ public sealed class NowViewModel : Observable
         var seen = _windowVisible && _focus == FocusState.Idle;
         try
         {
-            var (ranked, rest, triage, wake, done, fellBack, ever, since, offers, copilot) = await _core.RunAsync(s =>
+            var (ranked, rest, triage, wake, done, fellBack, ever, since, offers, chasedFrom, copilot) = await _core.RunAsync(s =>
             {
                 var withWaiting = seen && s.Options.TrackWaiting;
                 IReadOnlyList<RankedTask> rest = [];
@@ -674,11 +708,13 @@ public sealed class NowViewModel : Observable
                 var offers = ranked.Where(r => r == ranked[0] || r.Item.Id == keep)
                     .Select(r => (r.Item.Id, Offer: ReplyOffer.For(s, r.Item, _clock)))
                     .Where(o => o.Offer is not null).ToDictionary(o => o.Id, o => o.Offer!);
-                return (ranked, rest, triage, wake, done, fellBack, ever, since, offers, s.PendingProposalCount());
+                var chasedFrom = ranked.Where(r => r.Item.AskedAgain && (r == ranked[0] || r.Item.Id == keep))
+                    .ToDictionary(r => r.Item.Id, r => TaskText.RequesterOf(s, r.Item));
+                return (ranked, rest, triage, wake, done, fellBack, ever, since, offers, chasedFrom, s.PendingProposalCount());
             });
             if (IsStale(seq)) return; // a newer request is queued; its result replaces this one
             _loaded = true;
-            (_doneToday, _nextWake, _quickWinsFellBack, _hasEverHadTask, _since, _offers) = (done, wake, fellBack, ever, since, offers);
+            (_doneToday, _nextWake, _quickWinsFellBack, _hasEverHadTask, _since, _offers, _chasedFrom) = (done, wake, fellBack, ever, since, offers, chasedFrom);
             TriageCount = triage;
             CopilotWaiting = copilot;
             SetLoadError(null);
@@ -735,6 +771,7 @@ public sealed class NowViewModel : Observable
             if ((_top is not null || _applied) && _ownChanges == 0) CardSwapped?.Invoke();
             _noteShown = false;
             OpenMessage = null;
+            FocusMessage = null;
             ReplyPanel?.Close(); // the owner's note and prompt belong to the card they were written on
             _replyMail = null;
         }
@@ -798,12 +835,34 @@ public sealed class NowViewModel : Observable
             c.RaiseCanExecuteChanged();
     }
 
-    private Task StartFocus()
+    private Task StartFocus(bool openWorkspace)
     {
+        if (!ShowCard || IsWaiting || _top is not { } top) return Task.CompletedTask;
         _focusEnds = _clock.GetUtcNow() + FocusLength;
         SetRemaining(FocusLength);
         SetFocus(FocusState.Running);
+        var attempt = ++_focusAttempt;
+        if (openWorkspace && _workspaceOpener is { } opener)
+            _ = OpenWorkspaceAsync(opener, top.Item, attempt);
         return Task.CompletedTask;
+    }
+
+    private async Task OpenWorkspaceAsync(IWorkspaceOpener opener, TaskItem item, int attempt)
+    {
+        var title = WorkspaceOpen.SanitizeTitle(item.Summary);
+        var mailId = TaskMail.IdOf(item);
+        WorkspaceOpenResult result;
+        try
+        {
+            result = await Task.Run(() => opener.OpenTaskAsync(item.Id, title, mailId, CancellationToken.None));
+        }
+        catch (Exception ex)
+        {
+            UiLog.Error("now focus bridge", ex);
+            result = WorkspaceOpenResult.NoAnswer;
+        }
+        if (!IsRunning || TopId != item.Id || _focusAttempt != attempt) return;
+        FocusMessage = WorkspaceOpen.Message(result);
     }
 
     private Task Snooze(SnoozeChoice? choice)
@@ -946,7 +1005,9 @@ public sealed class NowViewModel : Observable
     {
         if (_focus == state) return;
         _focus = state;
+        _focusAttempt++;
         _noteShown = false;
+        FocusMessage = null;
         Raise(nameof(Focus));
         RaiseState(); // the card, the load-error card, the pill and the chrome all depend on the focus
         TrayTooltipChanged?.Invoke(TrayTooltip);

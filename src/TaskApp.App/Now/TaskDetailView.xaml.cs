@@ -20,6 +20,7 @@ public partial class TaskDetailView : UserControl
         {
             if (e.OldValue is TaskDetailViewModel old) old.PropertyChanged -= OnVmChanged;
             if (e.NewValue is TaskDetailViewModel vm) vm.PropertyChanged += OnVmChanged;
+            UpdateBackButton();
         };
         // Which status chip has keyboard focus: a refresh rebuilds the chips, and focus must come back to the same one.
         GotKeyboardFocus += (_, e) =>
@@ -40,7 +41,9 @@ public partial class TaskDetailView : UserControl
         {
             if (_side == value) return;
             _side = value;
-            BackButton.Visibility = value ? Visibility.Collapsed : Visibility.Visible;
+            UpdateBackButton();
+            if (value) BackButton.Margin = new Thickness(24, 16, 0, 0);
+            else BackButton.ClearValue(MarginProperty);
             PageScroll.Margin = value ? default : new Thickness(0, 0, -12, 0);
             Page.Margin = value ? new Thickness(32, 28, 32, 20) : new Thickness(0, 0, 12, 0);
             DeletedLine.Margin = value ? new Thickness(32, 8, 32, 12) : new Thickness(0, 8, 0, 0);
@@ -99,11 +102,15 @@ public partial class TaskDetailView : UserControl
 
     private TaskApp.Core.TaskProgress? _chipFocus;
 
+    private void UpdateBackButton() =>
+        BackButton.Visibility = !Side || Vm is { CanGoBack: true } ? Visibility.Visible : Visibility.Collapsed;
+
     /// <summary>A refresh replaces the status chips (and can remove the page's task): keep keyboard focus on the page,
     /// or Esc and Ctrl+Enter stop working until the next click. Only inside the active window, never stealing focus.</summary>
     private void OnVmChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
     {
         if (e.PropertyName != string.Empty) return;
+        UpdateBackButton();
         Dispatcher.BeginInvoke(() =>
         {
             if (Vm is not { } vm || !IsVisible || !TakesFocus() || Window.GetWindow(this)?.IsActive != true) return;
@@ -164,6 +171,7 @@ public partial class TaskDetailView : UserControl
             // one key press never loses a draft. A proposal is put away with Discard, not by Esc.
             if (vm.HasComment) vm.CommentText = string.Empty;
             else if (vm.Ask is { IsOpen: true } ask) ask.IsOpen = false;
+            else if (vm.CanGoBack) vm.CloseCommand.Execute(null);
             else if (Side) ListRequested?.Invoke(); // not Close, which ends "Comment deleted · Undo"
             else vm.CloseCommand.Execute(null);
             e.Handled = true;

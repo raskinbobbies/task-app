@@ -1,6 +1,6 @@
 """Draws the Task mark and writes the app and tray .ico files (and the SVG masters).
 
-The mark: a dot and a short line, "this one, then the next". The app icon puts it in paper on a moss rounded
+The mark: a dot and a short line, "this one, then the next". The app icon puts it in white on a cobalt rounded
 square; the tray icons are the glyph alone, light (for a dark taskbar) and dark (for a light taskbar), plus a "reading" (accent
 dot) and a "paused" (two amber bars) variant of each.
 Each size is drawn on its own pixel grid at 8x and downsampled, so 16 and 20 px stay crisp.
@@ -13,10 +13,9 @@ import sys
 
 from PIL import Image, ImageDraw
 
-MOSS = (47, 93, 74, 255)        # Light.Accent #2F5D4A
-PAPER = (246, 244, 238, 255)    # Light.Bg #F6F4EE
-INK = (31, 36, 33, 255)         # Light.Ink #1F2421
-WHITE = (255, 255, 255, 255)
+COBALT = (37, 99, 235, 255)     # Light.Accent #2563EB
+INK = (27, 27, 27, 255)         # Light.Ink #1B1B1B
+WHITE = (255, 255, 255, 255)    # Light.AccentInk #FFFFFF
 SS = 8  # supersampling
 
 # Glyph on a 16-unit grid: dot (x, y, r) and bar (x0, y0, x1, y1, radius). Tuned so 16 px lands on whole pixels.
@@ -42,8 +41,8 @@ def draw_glyph(d, unit, dot, bar, colour):
 BADGE = (13, 13.2, 2.1)
 BADGE_RING = 2.6
 PAUSE_BARS = [(11.4, 10.8, 12.5, 15.4), (13.7, 10.8, 14.8, 15.4)]
-ACCENT = {"tray-light": (140, 196, 168, 255), "tray-dark": MOSS}       # Dark.Accent #8CC4A8 / Light.Accent
-NUDGE = {"tray-light": (227, 182, 110, 255), "tray-dark": (138, 90, 18, 255)}  # Dark.Nudge #E3B66E / Light.Nudge #8A5A12
+ACCENT = {"tray-light": (110, 160, 255, 255), "tray-dark": COBALT}      # Dark.Accent #6EA0FF / Light.Accent
+NUDGE = {"tray-light": (242, 193, 102, 255), "tray-dark": (138, 90, 18, 255)}  # Dark.Nudge #F2C166 / Light.Nudge #8A5A12
 
 
 def draw_badge(d, unit, base, state):
@@ -61,8 +60,8 @@ def render(size, kind):
     d = ImageDraw.Draw(img)
     unit = big / 16
     if kind == "app":
-        d.rounded_rectangle([0, 0, big - 1, big - 1], radius=TILE_RADIUS * unit, fill=MOSS)
-        draw_glyph(d, unit, TILE_DOT, TILE_BAR, PAPER)
+        d.rounded_rectangle([0, 0, big - 1, big - 1], radius=TILE_RADIUS * unit, fill=COBALT)
+        draw_glyph(d, unit, TILE_DOT, TILE_BAR, WHITE)
     else:
         base, _, state = kind.partition("+")
         draw_glyph(d, unit, GLYPH_DOT, GLYPH_BAR, WHITE if base == "tray-light" else INK)
@@ -104,8 +103,8 @@ def svg(kind):
                 f'<rect x="{x0}" y="{y0}" width="{x1 - x0}" height="{y1 - y0}" rx="{br}" fill="{colour}"/>')
     hexc = lambda c: "#%02X%02X%02X" % c[:3]
     if kind == "app":
-        body = (f'<rect width="16" height="16" rx="{TILE_RADIUS}" fill="{hexc(MOSS)}"/>'
-                + glyph(TILE_DOT, TILE_BAR, hexc(PAPER)))
+        body = (f'<rect width="16" height="16" rx="{TILE_RADIUS}" fill="{hexc(COBALT)}"/>'
+                + glyph(TILE_DOT, TILE_BAR, hexc(WHITE)))
     else:
         body = glyph(GLYPH_DOT, GLYPH_BAR, "currentColor")
     return f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16">{body}</svg>\n'
@@ -123,9 +122,9 @@ def main():
         write_ico(f"{out}/Tray-Light-{name}.ico", [render(s, f"tray-light+{state}") for s in tray_sizes])
         write_ico(f"{out}/Tray-Dark-{name}.ico", [render(s, f"tray-dark+{state}") for s in tray_sizes])
     render(256, "app").save(f"{out}/Task-256.png")
-    with open(f"{out}/mark.svg", "w") as f:
+    with open(f"{out}/mark.svg", "w", newline="\n") as f:
         f.write(svg("app"))
-    with open(f"{out}/mark-glyph.svg", "w") as f:
+    with open(f"{out}/mark-glyph.svg", "w", newline="\n") as f:
         f.write(svg("glyph"))
 
 
