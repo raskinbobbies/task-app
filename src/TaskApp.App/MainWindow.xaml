@@ -14,22 +14,220 @@
         <!-- As Window.Panel's, but every edge resizes. The top edge is the first 6 px of the 40 px title bar. -->
         <WindowChrome CaptionHeight="34" ResizeBorderThickness="6" GlassFrameThickness="0" CornerRadius="0" UseAeroCaptionButtons="False"/>
     </WindowChrome.WindowChrome>
-    <!-- One column, centred: the 440 px window's 392, wider for some screens past the breakpoint (Arrange). -->
-    <Grid x:Name="Root">
-    <!-- Wide All tasks: the raised sheet the task stands on. -->
-    <Border x:Name="Sheet" Visibility="Collapsed" Background="{DynamicResource Brush.Card}" BorderBrush="{DynamicResource Brush.Line}"
-            BorderThickness="1,1,0,0" CornerRadius="12,0,0,0"/>
-    <Grid x:Name="Column" Margin="{StaticResource Pad.Window}" MaxWidth="392">
-        <now:NowView x:Name="NowView"/>
-        <!-- Never seen: measures the Back row the other screens have, so Now starts as low as they do (Arrange). -->
-        <Button x:Name="BackRoom" Style="{StaticResource Button.Back}" Visibility="Hidden" VerticalAlignment="Top" IsTabStop="False"/>
-        <now:AllTasksView x:Name="AllTasksView" Visibility="Collapsed"/>
-        <now:TaskDetailView x:Name="DetailView" Visibility="Collapsed"/>
-        <rituals:TriageView x:Name="TriageView" Visibility="Collapsed"/>
-        <rituals:EndOfDayView x:Name="EndOfDayView" Visibility="Collapsed"/>
-        <plan:PlanView x:Name="PlanView" Visibility="Collapsed"/>
-        <week:WeekView x:Name="WeekView" Visibility="Collapsed"/>
-        <copilot:CopilotView x:Name="CopilotView" Visibility="Collapsed"/>
-    </Grid>
+    <Window.Resources>
+        <!-- Left navigation rail item matching Focus & Settings: 34 px min height, radius 6, subtle wash on hover,
+             3x16 cobalt active bar on the left when Tag="Active". -->
+        <Style x:Key="Nav.Item" TargetType="Button">
+            <Setter Property="Foreground" Value="{DynamicResource Brush.Muted}"/>
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="FontSize" Value="{DynamicResource Font.Small}"/>
+            <Setter Property="FontWeight" Value="Medium"/>
+            <Setter Property="MinHeight" Value="34"/>
+            <Setter Property="Margin" Value="0,0,0,2"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+            <Setter Property="VerticalContentAlignment" Value="Center"/>
+            <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRing.Small}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Grid MinHeight="{TemplateBinding MinHeight}" SnapsToDevicePixels="True" Background="Transparent">
+                            <Border x:Name="Segment" CornerRadius="{StaticResource Radius.Small}" Background="{TemplateBinding Background}"
+                                    BorderBrush="Transparent" BorderThickness="1"/>
+                            <Border x:Name="Wash" Background="{TemplateBinding Foreground}" CornerRadius="{StaticResource Radius.Small}" Opacity="0"/>
+                            <Border x:Name="Bar" Width="3" Height="16" CornerRadius="1.5" HorizontalAlignment="Left" VerticalAlignment="Center"
+                                    Background="{DynamicResource Brush.Accent}" Visibility="Collapsed"/>
+                            <ContentPresenter Margin="12,5,10,5" VerticalAlignment="Center" HorizontalAlignment="Stretch"/>
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Wash" Property="Opacity" Value="0.07"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Wash" Property="Opacity" Value="0.14"/>
+                            </Trigger>
+                            <Trigger Property="Tag" Value="Active">
+                                <Setter Property="FontWeight" Value="SemiBold"/>
+                                <Setter Property="Foreground" Value="{DynamicResource Brush.Accent}"/>
+                                <Setter TargetName="Segment" Property="Background" Value="{DynamicResource Brush.AccentSoft}"/>
+                                <Setter TargetName="Wash" Property="Opacity" Value="0"/>
+                                <Setter TargetName="Bar" Property="Visibility" Value="Visible"/>
+                            </Trigger>
+                            <MultiDataTrigger>
+                                <MultiDataTrigger.Conditions>
+                                    <Condition Binding="{Binding Path=(SystemParameters.HighContrast)}" Value="True"/>
+                                    <Condition Binding="{Binding IsMouseOver, RelativeSource={RelativeSource Self}}" Value="True"/>
+                                </MultiDataTrigger.Conditions>
+                                <Setter TargetName="Wash" Property="Opacity" Value="0"/>
+                                <Setter TargetName="Segment" Property="BorderBrush" Value="{DynamicResource Brush.Focus}"/>
+                                <Setter TargetName="Segment" Property="BorderThickness" Value="2"/>
+                            </MultiDataTrigger>
+                            <MultiDataTrigger>
+                                <MultiDataTrigger.Conditions>
+                                    <Condition Binding="{Binding Path=(SystemParameters.HighContrast)}" Value="True"/>
+                                    <Condition Binding="{Binding Tag, RelativeSource={RelativeSource Self}}" Value="Active"/>
+                                </MultiDataTrigger.Conditions>
+                                <Setter TargetName="Segment" Property="Background" Value="{DynamicResource Brush.Accent}"/>
+                                <Setter TargetName="Bar" Property="Background" Value="{DynamicResource Brush.AccentInk}"/>
+                                <Setter Property="Foreground" Value="{DynamicResource Brush.AccentInk}"/>
+                            </MultiDataTrigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="Nav.Badge" TargetType="Border">
+            <Setter Property="Background" Value="{DynamicResource Brush.ControlFill}"/>
+            <Setter Property="BorderBrush" Value="Transparent"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="CornerRadius" Value="9"/>
+            <Setter Property="Padding" Value="6,1"/>
+            <Setter Property="Margin" Value="8,0,0,0"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+            <Setter Property="Visibility" Value="Collapsed"/>
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding Path=(SystemParameters.HighContrast)}" Value="True">
+                    <Setter Property="BorderBrush" Value="{DynamicResource Brush.Stroke}"/>
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+        <Style x:Key="Nav.BadgeText" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="{DynamicResource Font.Caption}"/>
+            <Setter Property="LineHeight" Value="{DynamicResource Line.Caption}"/>
+            <Setter Property="FontWeight" Value="Medium"/>
+            <Setter Property="Foreground" Value="{DynamicResource Brush.Muted}"/>
+            <Setter Property="Typography.NumeralAlignment" Value="Tabular"/>
+        </Style>
+        <Style x:Key="Nav.Divider" TargetType="Border">
+            <Setter Property="Height" Value="1"/>
+            <Setter Property="Background" Value="{DynamicResource Brush.Line}"/>
+            <Setter Property="Margin" Value="8,8,8,8"/>
+        </Style>
+    </Window.Resources>
+    <Grid x:Name="FrameGrid" KeyboardNavigation.TabNavigation="Local">
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition x:Name="SidebarColumn" Width="0"/>
+            <ColumnDefinition Width="*"/>
+        </Grid.ColumnDefinitions>
+        <!-- Left navigation rail (wide mode >= 900 px only; Collapsed below the breakpoint). -->
+        <Border x:Name="Sidebar" Grid.Column="0" Visibility="Collapsed"
+                Background="{DynamicResource Brush.Bg}" BorderBrush="{DynamicResource Brush.Line}" BorderThickness="0,0,1,0"
+                Padding="10,12,10,12" SnapsToDevicePixels="True"
+                AutomationProperties.AutomationId="Nav.Sidebar" AutomationProperties.Name="Navigation"
+                KeyboardNavigation.TabIndex="2" KeyboardNavigation.TabNavigation="Once" KeyboardNavigation.DirectionalNavigation="Cycle">
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="*"/>
+                    <RowDefinition Height="Auto"/>
+                </Grid.RowDefinitions>
+                <ScrollViewer Grid.Row="0" VerticalScrollBarVisibility="Auto" Focusable="False">
+                    <StackPanel>
+                        <Button x:Name="NavNow" Style="{StaticResource Nav.Item}" Click="OnNavNow"
+                                AutomationProperties.AutomationId="Nav.Now" AutomationProperties.Name="Now">
+                            <DockPanel>
+                                <ui:Icon DockPanel.Dock="Left" Data="{StaticResource Icon.CircleDot}" Size="16" Margin="0,0,10,0" VerticalAlignment="Center"/>
+                                <TextBlock Text="Now" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                            </DockPanel>
+                        </Button>
+                        <Button x:Name="NavTriage" Style="{StaticResource Nav.Item}" Click="OnNavTriage"
+                                AutomationProperties.AutomationId="Nav.Triage" AutomationProperties.Name="Triage">
+                            <DockPanel>
+                                <ui:Icon DockPanel.Dock="Left" Data="{StaticResource Icon.Inbox}" Size="16" Margin="0,0,10,0" VerticalAlignment="Center"/>
+                                <Border x:Name="NavTriageBadge" DockPanel.Dock="Right" Style="{StaticResource Nav.Badge}" AutomationProperties.AutomationId="Nav.Triage.Badge">
+                                    <TextBlock x:Name="NavTriageCount" Style="{StaticResource Nav.BadgeText}"/>
+                                </Border>
+                                <TextBlock Text="Triage" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                            </DockPanel>
+                        </Button>
+                        <Button x:Name="NavAllTasks" Style="{StaticResource Nav.Item}" Click="OnNavAllTasks"
+                                AutomationProperties.AutomationId="Nav.AllTasks" AutomationProperties.Name="All tasks">
+                            <DockPanel>
+                                <ui:Icon DockPanel.Dock="Left" Data="{StaticResource Icon.List}" Size="16" Margin="0,0,10,0" VerticalAlignment="Center"/>
+                                <TextBlock Text="All tasks" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                            </DockPanel>
+                        </Button>
+                        <Button x:Name="NavWaiting" Style="{StaticResource Nav.Item}" Click="OnNavWaiting"
+                                AutomationProperties.AutomationId="Nav.Waiting" AutomationProperties.Name="Waiting on">
+                            <DockPanel>
+                                <ui:Icon DockPanel.Dock="Left" Data="{StaticResource Icon.Clock}" Size="16" Margin="0,0,10,0" VerticalAlignment="Center"/>
+                                <Border x:Name="NavWaitingBadge" DockPanel.Dock="Right" Style="{StaticResource Nav.Badge}" AutomationProperties.AutomationId="Nav.Waiting.Badge">
+                                    <TextBlock x:Name="NavWaitingCount" Style="{StaticResource Nav.BadgeText}"/>
+                                </Border>
+                                <TextBlock Text="Waiting on" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                            </DockPanel>
+                        </Button>
+                        <Button x:Name="NavAskedAgain" Style="{StaticResource Nav.Item}" Click="OnNavAskedAgain"
+                                AutomationProperties.AutomationId="Nav.AskedAgain" AutomationProperties.Name="Asked again">
+                            <DockPanel>
+                                <ui:Icon DockPanel.Dock="Left" Data="{StaticResource Icon.Alert}" Size="16" Margin="0,0,10,0" VerticalAlignment="Center"/>
+                                <Border x:Name="NavAskedAgainBadge" DockPanel.Dock="Right" Style="{StaticResource Pill.Badge}"
+                                        CornerRadius="9" Padding="6,1" Margin="8,0,0,0" VerticalAlignment="Center" Visibility="Collapsed"
+                                        AutomationProperties.AutomationId="Nav.AskedAgain.Badge">
+                                    <TextBlock x:Name="NavAskedAgainCount" FontSize="{DynamicResource Font.Caption}" LineHeight="{DynamicResource Line.Caption}"
+                                               FontWeight="SemiBold" Foreground="{DynamicResource Brush.Nudge}" Typography.NumeralAlignment="Tabular"/>
+                                </Border>
+                                <TextBlock Text="Asked again" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                            </DockPanel>
+                        </Button>
+                        <Border Style="{StaticResource Nav.Divider}"/>
+                        <Button x:Name="NavPlan" Style="{StaticResource Nav.Item}" Click="OnNavPlan"
+                                AutomationProperties.AutomationId="Nav.Plan" AutomationProperties.Name="Plan my day">
+                            <DockPanel>
+                                <ui:Icon DockPanel.Dock="Left" Data="{StaticResource Icon.Sun}" Size="16" Margin="0,0,10,0" VerticalAlignment="Center"/>
+                                <TextBlock Text="Plan my day" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                            </DockPanel>
+                        </Button>
+                        <Button x:Name="NavWeek" Style="{StaticResource Nav.Item}" Click="OnNavWeek"
+                                AutomationProperties.AutomationId="Nav.Week" AutomationProperties.Name="This week">
+                            <DockPanel>
+                                <ui:Icon DockPanel.Dock="Left" Data="{StaticResource Icon.Calendar}" Size="16" Margin="0,0,10,0" VerticalAlignment="Center"/>
+                                <TextBlock Text="This week" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                            </DockPanel>
+                        </Button>
+                        <Button x:Name="NavEndOfDay" Style="{StaticResource Nav.Item}" Click="OnNavEndOfDay"
+                                AutomationProperties.AutomationId="Nav.EndOfDay" AutomationProperties.Name="End of day">
+                            <DockPanel>
+                                <ui:Icon DockPanel.Dock="Left" Data="{StaticResource Icon.Moon}" Size="16" Margin="0,0,10,0" VerticalAlignment="Center"/>
+                                <TextBlock Text="End of day" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                            </DockPanel>
+                        </Button>
+                    </StackPanel>
+                </ScrollViewer>
+                <StackPanel Grid.Row="1">
+                    <Border Style="{StaticResource Nav.Divider}"/>
+                    <Button x:Name="NavAddTask" Style="{StaticResource Nav.Item}" Click="OnNavAddTask"
+                            ToolTip="Ctrl+Alt+Space" AutomationProperties.AutomationId="Nav.AddTask" AutomationProperties.Name="Add task">
+                        <DockPanel>
+                            <ui:Icon DockPanel.Dock="Left" Data="{StaticResource Icon.Plus}" Size="16" Margin="0,0,10,0" VerticalAlignment="Center"/>
+                            <TextBlock Text="Add task" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                        </DockPanel>
+                    </Button>
+                    <Button x:Name="NavSettings" Style="{StaticResource Nav.Item}" Click="OnNavSettings" Margin="0"
+                            AutomationProperties.AutomationId="Nav.Settings" AutomationProperties.Name="Settings">
+                        <DockPanel>
+                            <ui:Icon DockPanel.Dock="Left" Data="{StaticResource Icon.Settings}" Size="16" Margin="0,0,10,0" VerticalAlignment="Center"/>
+                            <TextBlock Text="Settings" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                        </DockPanel>
+                    </Button>
+                </StackPanel>
+            </Grid>
+        </Border>
+        <!-- One column, centred: the 440 px window's 392, wider for some screens past the breakpoint (Arrange). -->
+        <Grid x:Name="Root" Grid.Column="1" KeyboardNavigation.TabIndex="1">
+            <!-- Wide All tasks and wide Now: the raised Brush.Card workspace surface. -->
+            <Border x:Name="Sheet" Visibility="Collapsed" Background="{DynamicResource Brush.Card}" BorderBrush="{DynamicResource Brush.Line}"
+                    BorderThickness="1,1,0,0" CornerRadius="12,0,0,0"/>
+            <Grid x:Name="Column" Margin="{StaticResource Pad.Window}" MaxWidth="392">
+                <now:NowView x:Name="NowView"/>
+                <now:AllTasksView x:Name="AllTasksView" Visibility="Collapsed"/>
+                <now:TaskDetailView x:Name="DetailView" Visibility="Collapsed"/>
+                <rituals:TriageView x:Name="TriageView" Visibility="Collapsed"/>
+                <rituals:EndOfDayView x:Name="EndOfDayView" Visibility="Collapsed"/>
+                <plan:PlanView x:Name="PlanView" Visibility="Collapsed"/>
+                <week:WeekView x:Name="WeekView" Visibility="Collapsed"/>
+                <copilot:CopilotView x:Name="CopilotView" Visibility="Collapsed"/>
+            </Grid>
+        </Grid>
     </Grid>
 </Window>

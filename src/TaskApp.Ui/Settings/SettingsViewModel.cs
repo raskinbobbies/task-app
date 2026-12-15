@@ -482,8 +482,8 @@ public sealed class SettingsViewModel : Observable, IDisposable
         }
     }
 
-    public const string OpenFocusOnStartLabel = "Open the task's view in Focus when I press Start";
-    public const string OpenFocusOnStartHelp = "Sends the task's id, title and email id to Focus on this PC. Nothing leaves this PC.";
+    public const string OpenFocusOnStartLabel = "Connect with Focus";
+    public const string OpenFocusOnStartHelp = "Shares the active task and timer with Focus on this PC, and lets Focus mark it done or snooze it. Nothing leaves this PC.";
 
     public string OwnerName
     {

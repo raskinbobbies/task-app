@@ -36,7 +36,6 @@ public partial class MainWindow : Window
         (_now, _triage, _endOfDay) = (now, triage, endOfDay);
         NowView.DataContext = now;
         NowView.StatusLines.DataContext = status;
-        NowView.SetCaptureHint(captureHotkey);
         TriageView.DataContext = triage;
         EndOfDayView.DataContext = endOfDay;
         _allTasks = allTasks;
@@ -44,6 +43,10 @@ public partial class MainWindow : Window
         _week = week;
         WeekView.DataContext = week;
         NowView.AllTasksRequested += () => _ = SwitchTo(Screen.AllTasks);
+        NowView.AddTaskRequested += () => AddTaskRequested?.Invoke();
+        NowView.SettingsRequested += () => SettingsRequested?.Invoke();
+        SetCaptureHint(captureHotkey);
+        InitSidebar();
         // Waiting tasks (F7) join the Now card only for a window someone can see: a hidden or minimised refresh never calls Now().
         now.WindowVisible = IsSeen(IsVisible, WindowState);
         IsVisibleChanged += (_, _) => now.WindowVisible = IsSeen(IsVisible, WindowState);
@@ -59,12 +62,12 @@ public partial class MainWindow : Window
         DetailView.TakesFocus = () => !_side || _onTask;
         AddHandler(Keyboard.GotKeyboardFocusEvent, new KeyboardFocusChangedEventHandler(OnFocusMoved), handledEventsToo: true);
         SetResourceReference(TextScaleProperty, "TextScale");
-        BackRoom.SizeChanged += (_, _) => Arrange();
-        Root.SizeChanged += (_, _) =>
+        FrameGrid.SizeChanged += (_, _) =>
         {
             if (!_moving) Layout.WindowWidth = ActualWidth;
             Arrange();
         };
+        Root.SizeChanged += (_, _) => Arrange();
     }
 
     /// <summary>Whether the window is past the wide breakpoint.</summary>
@@ -151,9 +154,15 @@ public partial class MainWindow : Window
     private void Arrange()
     {
         var wide = Layout.IsWide;
+        Sidebar.Visibility = wide ? Visibility.Visible : Visibility.Collapsed;
+        SidebarColumn.Width = wide ? new GridLength(WideLayout.Sidebar) : new GridLength(0);
+        var workspace = wide ? Math.Max(0, FrameGrid.ActualWidth - WideLayout.Sidebar) : FrameGrid.ActualWidth;
+        if (workspace <= 0) workspace = Root.ActualWidth;
+
+        var wideNow = wide && Screen == Screen.Now;
         var column = !wide ? WideLayout.Narrow : Screen switch
         {
-            Screen.Now => WideLayout.NowPair,
+            Screen.Now => WideLayout.NowCanvas,
             Screen.EndOfDay or Screen.Copilot => WideLayout.Column,
             Screen.Detail when _detailFrom == Screen.Now => WideLayout.TaskPage,
             Screen.Triage => WideLayout.Triage,
@@ -161,15 +170,17 @@ public partial class MainWindow : Window
             Screen.Plan => WideLayout.Plan,
             _ => WideLayout.Narrow,
         };
-        if (_side) column = double.PositiveInfinity;
+        if (_side || wideNow) column = double.PositiveInfinity;
         Column.MaxWidth = column;
 
-        // All tasks' two sides: the list in the window's own padding, the task over the whole sheet.
-        var list = WideLayout.ListSide(Root.ActualWidth);
+        // Raised Brush.Card workspace surface: full pane for wide Now, right sheet for wide All tasks.
+        var list = WideLayout.ListSide(workspace);
         var pad = Column.Margin;
         (AllTasksView.Side, DetailView.Side) = (_side, _side);
-        Sheet.Visibility = _side ? Visibility.Visible : Visibility.Collapsed;
-        Sheet.Margin = new Thickness(list, 0, 0, 0);
+        Sheet.Visibility = _side || wideNow ? Visibility.Visible : Visibility.Collapsed;
+        Sheet.Margin = _side ? new Thickness(list, 0, 0, 0) : default;
+        Sheet.BorderThickness = _side ? new Thickness(1, 1, 0, 0) : default;
+        Sheet.CornerRadius = _side ? new CornerRadius(12, 0, 0, 0) : default;
         AllTasksView.HorizontalAlignment = _side ? HorizontalAlignment.Left : HorizontalAlignment.Stretch;
         AllTasksView.Width = _side ? list - pad.Left - pad.Right : double.NaN;
         DetailView.Margin = _side ? new Thickness(list - pad.Left + 1, 1 - pad.Top, -pad.Right, -pad.Bottom) : default;
@@ -179,19 +190,19 @@ public partial class MainWindow : Window
         WeekView.Wide = wide;
         PlanView.Wide = wide;
 
-        // Now, triage and From Copilot start 8 % down, and their footers follow the card. Back stays where it is.
+        // Wide Now fills the raised workspace canvas so its ScrollViewer and centered 680 px column own their padding.
+        NowView.VerticalAlignment = VerticalAlignment.Stretch;
+        NowView.Margin = wideNow ? new Thickness(-pad.Left, -pad.Top, -pad.Right, -pad.Bottom) : default;
+
+        // Triage and From Copilot start 8 % down; End of day and From Copilot end with their content. Back stays where it is.
         var top = Math.Round(ActualHeight * 0.08);
-        NowView.VerticalAlignment = wide ? VerticalAlignment.Top : VerticalAlignment.Stretch;
-        // BackRoom is a hidden Back button: its height grows with the text size.
-        NowView.Margin = new Thickness(0, wide ? BackRoom.DesiredSize.Height + top : 0, 0, 0);
-        // Top-aligned, End of day and From Copilot end with their content, so the bottom button follows it.
         CopilotView.VerticalAlignment = EndOfDayView.VerticalAlignment = wide ? VerticalAlignment.Top : VerticalAlignment.Stretch;
         foreach (var back in new[] { TriageView.BackButton, CopilotView.BackButton })
             if (wide) back.Margin = new Thickness(-8, 0, 0, 4 + top);
             else back.ClearValue(MarginProperty);
 
-        // Back stays at the window's top left while the column under it is centred.
-        var left = wide ? Math.Max(0, Math.Floor((Root.ActualWidth - Column.Margin.Left - Column.Margin.Right - column) / 2)) : 0;
+        // Back stays at the workspace's top left while the column under it is centred.
+        var left = wide ? Math.Max(0, Math.Floor((workspace - Column.Margin.Left - Column.Margin.Right - column) / 2)) : 0;
         foreach (var back in new[]
         {
             DetailView.BackButton, AllTasksView.BackButton, TriageView.BackButton, EndOfDayView.BackButton,
@@ -334,13 +345,13 @@ public partial class MainWindow : Window
         if (from == Screen.AllTasks) await _allTasks.RefreshAsync();
     }
 
-    /// <summary>From the Now screen: "Add a task", and the header menu's End of day and Settings.</summary>
-    public event Action? AddTaskRequested { add => NowView.AddTaskRequested += value; remove => NowView.AddTaskRequested -= value; }
+    /// <summary>From the Now screen or the wide sidebar: "Add a task", and the header menu's End of day and Settings.</summary>
+    public event Action? AddTaskRequested;
     public event Action? EndOfDayRequested { add => NowView.EndOfDayRequested += value; remove => NowView.EndOfDayRequested -= value; }
     public event Action? PlanRequested { add => NowView.PlanRequested += value; remove => NowView.PlanRequested -= value; }
     public event Action? WeekRequested { add => NowView.WeekRequested += value; remove => NowView.WeekRequested -= value; }
     public event Action? CopilotRequested { add => NowView.CopilotRequested += value; remove => NowView.CopilotRequested -= value; }
-    public event Action? SettingsRequested { add => NowView.SettingsRequested += value; remove => NowView.SettingsRequested -= value; }
+    public event Action? SettingsRequested;
 
     public Screen Screen { get; private set; }
 
@@ -424,6 +435,7 @@ public partial class MainWindow : Window
         WeekView.Visibility = Screen == Screen.Week ? Visibility.Visible : Visibility.Collapsed;
         CopilotView.Visibility = Screen == Screen.Copilot ? Visibility.Visible : Visibility.Collapsed;
         DetailView.Visibility = ShowsTask ? Visibility.Visible : Visibility.Collapsed;
+        UpdateSidebarActive();
         Arrange();
     }
 

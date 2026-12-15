@@ -21,9 +21,25 @@ public enum WorkspaceOpenResult
     VersionMismatch,
 }
 
+/// <summary>Active focus-timer state pushed from Task to Focus.</summary>
+public enum TaskStateKind
+{
+    Idle,
+    Running,
+    Ended,
+}
+
+/// <summary>Snapshot of the active focus timer sent over the local Focus pipe.</summary>
+public sealed record TaskStateUpdate(
+    TaskStateKind State,
+    Guid? TaskId,
+    string? Title = null,
+    DateTimeOffset? EndsAt = null,
+    string? NextStep = null);
+
 /// <summary>
-/// Asks Focus on this PC to open the workspace view for a task. Cross-platform contract; the Windows named-pipe
-/// implementation lives in <c>TaskApp.App.Shell.FocusPipeOpener</c>.
+/// Asks Focus on this PC to open the workspace view for a task and pushes active timer state. Cross-platform contract;
+/// the Windows named-pipe implementation lives in <c>TaskApp.App.Shell.FocusPipeOpener</c>.
 /// </summary>
 public interface IWorkspaceOpener
 {
@@ -32,6 +48,11 @@ public interface IWorkspaceOpener
     /// cancellation: every failure maps to a <see cref="WorkspaceOpenResult"/>.
     /// </summary>
     Task<WorkspaceOpenResult> OpenTaskAsync(Guid taskId, string title, string? mailId, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Best-effort push of the active focus timer state to Focus. Never throws on pipe errors, timeouts, or cancellation.
+    /// </summary>
+    Task SendTaskStateAsync(TaskStateUpdate update, CancellationToken cancellationToken);
 }
 
 /// <summary>Title sanitization and running-card message mapping for <see cref="IWorkspaceOpener"/>.</summary>
@@ -40,13 +61,25 @@ public static class WorkspaceOpen
     /// <summary>Maximum task title length sent to Focus (keeps requests well under Focus's 4 KiB frame limit).</summary>
     public const int MaxTitleLength = 100;
 
+    /// <summary>Maximum next-step note length sent to Focus.</summary>
+    public const int MaxNextStepLength = 200;
+
     /// <summary>Removes line breaks and control characters and trims/truncates to <see cref="MaxTitleLength"/>.</summary>
-    public static string SanitizeTitle(string? title)
+    public static string SanitizeTitle(string? title) => SanitizeLine(title, MaxTitleLength);
+
+    /// <summary>Removes line breaks and control characters and trims/truncates to <see cref="MaxNextStepLength"/>; null when empty.</summary>
+    public static string? SanitizeNextStep(string? text)
     {
-        if (string.IsNullOrEmpty(title)) return string.Empty;
-        var sb = new StringBuilder(Math.Min(title.Length, MaxTitleLength));
+        var clean = SanitizeLine(text, MaxNextStepLength);
+        return clean.Length == 0 ? null : clean;
+    }
+
+    private static string SanitizeLine(string? text, int maxLength)
+    {
+        if (string.IsNullOrEmpty(text)) return string.Empty;
+        var sb = new StringBuilder(Math.Min(text.Length, maxLength));
         var prevSpace = true;
-        foreach (var c in title)
+        foreach (var c in text)
         {
             if (c is '\r' or '\n' or '\t')
             {
@@ -62,8 +95,8 @@ public static class WorkspaceOpen
             prevSpace = c == ' ';
         }
         var clean = sb.ToString().Trim();
-        if (clean.Length <= MaxTitleLength) return clean;
-        var cut = char.IsHighSurrogate(clean[MaxTitleLength - 1]) ? MaxTitleLength - 1 : MaxTitleLength;
+        if (clean.Length <= maxLength) return clean;
+        var cut = char.IsHighSurrogate(clean[maxLength - 1]) ? maxLength - 1 : maxLength;
         return clean[..cut].TrimEnd();
     }
 

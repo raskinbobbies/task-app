@@ -31,13 +31,14 @@ public class WidePlanTests
 
         var day = t.Find<FrameworkElement>(null, "DaySide");
         var prompt = t.Find<FrameworkElement>(null, "CopilotSide");
-        var column = Math.Min(1032, width - 48);
-        Assert.Equal((width - column) / 2.0, t.At(day).X, 1.5); // centred
+        var workspace = width - WideLayout.Sidebar;
+        var column = Math.Min(1032, workspace - 48);
+        Assert.Equal(WideLayout.Sidebar + (workspace - column) / 2.0, t.At(day).X, 1.5); // centred in the workspace
         Assert.Equal(column, t.At(prompt).X + prompt.ActualWidth - t.At(day).X, 1.5);
         Assert.Equal(56, t.At(prompt).X - t.At(day).X - day.ActualWidth, 1.5);
         Assert.Equal(1.15, day.ActualWidth / prompt.ActualWidth, 0.01);
         Assert.Equal(t.At(t.Find<FrameworkElement>("Plan.Line.1")).Y, t.At(t.Find<FrameworkElement>("Plan.Copilot.Heading")).Y, 1.5);
-        Assert.InRange(t.At(t.Find<Button>("Plan.Back")).X, 0, 24); // still at the window's top left
+        Assert.InRange(t.At(t.Find<Button>("Plan.Back")).X, WideLayout.Sidebar, WideLayout.Sidebar + 24); // at the workspace's top left
 
         Assert.Equal(0, t.Find<ScrollViewer>("Plan.Scroll").ScrollableHeight); // the sides scroll, not the page
         Assert.True(t.Find<ScrollViewer>(null, "DayScroll").ScrollableHeight > 0);
@@ -73,8 +74,8 @@ public class WidePlanTests
     public void Tab_takes_the_day_then_the_prompt_and_Copy_and_both_sides_have_a_name() => Run(1, async t =>
     {
         await t.Show(1000, 600);
-        Assert.Equal(["", "Plan.Line.2.Prep", "Plan.Line.4.Prep", "Plan.Line.6.Prep", "Plan.Copilot.Prompt", "Plan.Copilot.Copy", "Plan.Back"],
-            t.Tabs(from: "Plan.Back", stop: "Plan.Back")); // "": the day, a stop while there is something to scroll
+        Assert.Equal(["", "Plan.Line.2.Prep", "Plan.Line.4.Prep", "Plan.Line.6.Prep", "Plan.Copilot.Prompt", "Plan.Copilot.Copy", "Nav.Now", "Plan.Back"],
+            t.Tabs(from: "Plan.Back", stop: "Plan.Back")); // "": the day, a stop while there is something to scroll; Nav.Now: the sidebar rail (one stop)
         Assert.Same(t.Find<ScrollViewer>(null, "DayScroll"), t.First(from: "Plan.Back"));
 
         foreach (var (name, said) in new[] { ("DaySide", "Your day"), ("CopilotSide", "For Copilot") })

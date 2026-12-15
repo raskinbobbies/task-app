@@ -29,6 +29,7 @@ public static class ThemeManager
             ["Heading"] = (22, 28),
             ["Title"] = (22, 28),
             ["Display"] = (22, 28),
+            ["Hero"] = (25, 32),
             ["Timer"] = (44, 48),
         };
 

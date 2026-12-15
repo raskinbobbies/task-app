@@ -51,7 +51,7 @@ public partial class NowView : UserControl
             if (e.OldValue is NowViewModel old) { old.PropertyChanged -= OnVmChanged; old.CardSwapped -= OnCardSwapped; }
             if (e.NewValue is NowViewModel vm) { vm.PropertyChanged += OnVmChanged; vm.CardSwapped += OnCardSwapped; }
         };
-        DataContextChanged += (_, _) => UpdateDefault();
+        DataContextChanged += (_, _) => { UpdateDefault(); ShowUpNext(); UpdateContextPreview(); };
         // The timer can fire a few ms before the tick count says the time is up: it then keeps running.
         _settle.Tick += (_, _) => { if (Settled()) _settle.Stop(); UpdateDefault(); };
         IsVisibleChanged += (_, e) =>
@@ -79,7 +79,8 @@ public partial class NowView : UserControl
 
     private bool _wide;
 
-    /// <summary>The wide layout (docs/ui/WIDE-MODE.md): "Up next" beside the card instead of "Then" under it. The same
+    /// <summary>The wide layout (docs/ui/WIDE-MODE.md): one raised workspace canvas with a centered 680 px column, top bar
+    /// ("Now", Quick wins, Refresh, menu), borderless hero task block, and compact "Up next" tucked underneath. The same
     /// elements either way, so focus on the card's buttons stays; a row's focus, lost as the list hides, goes to the card's
     /// main action (MainWindow repairs it after crossing).</summary>
     public bool Wide
@@ -89,23 +90,81 @@ public partial class NowView : UserControl
         {
             if (_wide == value) return;
             _wide = value;
-            // The card's column grows to 560 and the list takes the rest, 440 at most (WideLayout.NowPair).
-            CardColumn.Width = value ? new GridLength(WideLayout.Column, GridUnitType.Star) : new GridLength(1, GridUnitType.Star);
-            CardColumn.MaxWidth = value ? WideLayout.Column : double.PositiveInfinity;
-            GapColumn.Width = new GridLength(value ? WideLayout.NowGap : 0);
-            UpNextColumn.Width = value ? new GridLength(WideLayout.NowPair - WideLayout.Column - WideLayout.NowGap, GridUnitType.Star) : new GridLength(0);
+            var focused = Keyboard.FocusedElement as IInputElement;
+            var keepFocus = focused is DependencyObject d && (HeaderBar.IsAncestorOf(d) || ReferenceEquals(QuickWinsToggle, d));
+
+            // Header bar: docked top in narrow mode; inside the centered 680 px column in wide mode.
+            Move(HeaderBar, value ? WideHeaderHost : NarrowHeaderHost);
+            NarrowHeaderHost.Visibility = value ? Visibility.Collapsed : Visibility.Visible;
+            WideHeaderHost.Visibility = value ? Visibility.Visible : Visibility.Collapsed;
+            HeaderBar.Margin = value ? new Thickness(0, 0, 0, 24) : new Thickness(0, 0, 0, 12);
+            NowHeading.Style = (Style)FindResource(value ? "Text.Title" : "Text.Label");
+            TriageLinkHost.Visibility = value ? Visibility.Collapsed : Visibility.Visible;
+
+            // Quick wins switch: docked footer in narrow mode; top-right of the header bar in wide mode.
+            Move(QuickWinsToggle, value ? HeaderRight : FooterBar, index: 0);
+            if (value)
+            {
+                QuickWinsToggle.Margin = new Thickness(0, 0, 12, 0);
+                QuickWinsToggle.VerticalAlignment = VerticalAlignment.Center;
+            }
+            else
+            {
+                QuickWinsToggle.ClearValue(MarginProperty);
+                QuickWinsToggle.ClearValue(VerticalAlignmentProperty);
+            }
+            FooterBar.Visibility = value ? Visibility.Collapsed : Visibility.Visible;
+
+            StoreBanner.MaxWidth = value ? WideLayout.NowCanvas : double.PositiveInfinity;
+            StoreBanner.Margin = value ? new Thickness(32, 16, 32, 0) : new Thickness(0, 0, 0, 12);
+            PageScroll.Margin = value ? default : new Thickness(-24, 0, -24, 0);
+            ContentColumn.MaxWidth = value ? WideLayout.NowCanvas : double.PositiveInfinity;
+            ContentColumn.Margin = value ? new Thickness(32, 28, 32, 28) : new Thickness(24, 0, 24, 12);
+
+            // In wide mode the workspace pane is already Brush.Card, so hero/empty/error blocks drop their outer card chrome.
+            var shadow = value ? Visibility.Collapsed : Visibility.Visible;
+            CardShadow.Visibility = LoadErrorShadow.Visibility = EmptyShadow.Visibility = shadow;
+            foreach (var surface in new[] { Card, LoadErrorCard, EmptyCard })
+            {
+                if (value)
+                {
+                    surface.Background = System.Windows.Media.Brushes.Transparent;
+                    surface.BorderThickness = default;
+                    surface.Padding = default;
+                }
+                else
+                {
+                    surface.ClearValue(Border.BackgroundProperty);
+                    surface.ClearValue(Border.BorderThicknessProperty);
+                    surface.ClearValue(Border.PaddingProperty);
+                }
+            }
+            Summary.Style = (Style)FindResource(value ? "Text.Hero" : "Text.Title");
             ThenHost.Visibility = value ? Visibility.Collapsed : Visibility.Visible;
+            UpdateContextPreview();
             ShowUpNext();
+            if (keepFocus && focused is not null) Keyboard.Focus(focused);
         }
+    }
+
+    private static void Move(UIElement element, Panel target, int? index = null)
+    {
+        if (System.Windows.Media.VisualTreeHelper.GetParent(element) is Panel old)
+        {
+            if (ReferenceEquals(old, target)) return;
+            old.Children.Remove(element);
+        }
+        if (index is { } at) target.Children.Insert(at, element);
+        else target.Children.Add(element);
     }
 
     /// <summary>Up next shows while wide, except under a running focus or an error (as "Then").</summary>
     private void ShowUpNext() =>
-        UpNextSheet.Visibility = _wide && Vm?.ShowUpNext == true ? Visibility.Visible : Visibility.Collapsed;
+        UpNextSection.Visibility = _wide && Vm?.ShowUpNext == true ? Visibility.Visible : Visibility.Collapsed;
 
-    /// <summary>Up next starts where the card does: under the status lines.</summary>
-    private void OnStatusLinesSized(object sender, SizeChangedEventArgs e) =>
-        UpNextSheet.Margin = new Thickness(0, StatusLines.ActualHeight + StatusLines.Margin.Top + StatusLines.Margin.Bottom, 0, 0);
+    /// <summary>Quiet 1–2 line context preview under the hero metadata (wide mode only).</summary>
+    private void UpdateContextPreview() =>
+        ContextPreviewText.Visibility = _wide && Vm?.HasContextPreview == true ? Visibility.Visible : Visibility.Collapsed;
 
     /// <summary>Whether a row of Up next has keyboard focus: the card's keys don't act then.</summary>
     internal bool UpNextHasFocus => UpNextList.IsKeyboardFocusWithin;
@@ -225,6 +284,7 @@ public partial class NowView : UserControl
         var vm = Vm!;
         if (e.PropertyName is nameof(NowViewModel.StartIsDefault) or "") UpdateDefault();
         if (e.PropertyName is nameof(NowViewModel.ShowUpNext) or "") ShowUpNext();
+        if (e.PropertyName is nameof(NowViewModel.HasContextPreview) or nameof(NowViewModel.ContextPreview) or "") UpdateContextPreview();
         if (e.PropertyName is nameof(NowViewModel.Focus) or nameof(NowViewModel.HasUndo) or "")
         {
             if (vm.IsRunning || vm.HasUndo) _tick.Start(); else _tick.Stop();

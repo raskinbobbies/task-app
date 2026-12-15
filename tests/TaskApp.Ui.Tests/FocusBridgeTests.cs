@@ -15,6 +15,7 @@ public sealed class FocusBridgeTests : IDisposable
     private sealed class FakeOpener : IWorkspaceOpener
     {
         public ConcurrentQueue<(Guid Id, string Title, string? MailId)> Calls { get; } = new();
+        public ConcurrentQueue<TaskStateUpdate> States { get; } = new();
         private readonly Func<int, Task<WorkspaceOpenResult>> _reply;
         private int _count;
 
@@ -27,6 +28,12 @@ public sealed class FocusBridgeTests : IDisposable
             var n = Interlocked.Increment(ref _count);
             Calls.Enqueue((taskId, title, mailId));
             return _reply(n);
+        }
+
+        public Task SendTaskStateAsync(TaskStateUpdate update, CancellationToken cancellationToken)
+        {
+            States.Enqueue(update);
+            return Task.CompletedTask;
         }
     }
 
@@ -225,11 +232,115 @@ public sealed class FocusBridgeTests : IDisposable
             // External hand edit turns it back off.
             vm.Reload(reloaded with { OpenFocusOnStart = false });
             Assert.False(vm.OpenFocusOnStart);
+            Assert.Equal("Connect with Focus", SettingsViewModel.OpenFocusOnStartLabel);
         }
         finally
         {
             Directory.Delete(dir, recursive: true);
         }
+    }
+
+    [Fact]
+    public async Task Task_state_pushes_running_ended_keep_going_and_stop_with_latest_comment()
+    {
+        var task = _h.Add("Send the Q3 numbers");
+        _h.Service.AddComment(task.Id, "First note");
+        _h.Service.AddComment(task.Id, "Line 1\r\nLine 2 " + new string('z', 220));
+        var opener = new FakeOpener(WorkspaceOpenResult.Opened);
+        var vm = Vm();
+        vm.UseWorkspaceOpener(opener);
+        await vm.RefreshAsync();
+
+        var expectedEndsAt = _h.Clock.GetUtcNow() + NowViewModel.FocusLength;
+        await vm.StartFocusCommand.ExecuteAsync();
+        await WaitUntilAsync(() => opener.States.Count == 1);
+
+        var running = Assert.Single(opener.States);
+        Assert.Equal(TaskStateKind.Running, running.State);
+        Assert.Equal(task.Id, running.TaskId);
+        Assert.Equal("Send the Q3 numbers", running.Title);
+        Assert.Equal(expectedEndsAt, running.EndsAt);
+        Assert.NotNull(running.NextStep);
+        Assert.True(running.NextStep!.Length <= WorkspaceOpen.MaxNextStepLength);
+        Assert.StartsWith("Line 1 Line 2 ", running.NextStep);
+
+        _h.Clock.Advance(NowViewModel.FocusLength);
+        vm.Tick();
+        await WaitUntilAsync(() => opener.States.Count == 2);
+
+        var ended = opener.States.ElementAt(1);
+        Assert.Equal(TaskStateKind.Ended, ended.State);
+        Assert.Equal(task.Id, ended.TaskId);
+        Assert.Null(ended.EndsAt);
+        Assert.Equal(running.NextStep, ended.NextStep);
+
+        var nextEndsAt = _h.Clock.GetUtcNow() + NowViewModel.FocusLength;
+        await vm.KeepGoingCommand.ExecuteAsync();
+        await WaitUntilAsync(() => opener.States.Count == 3);
+
+        var kept = opener.States.ElementAt(2);
+        Assert.Equal(TaskStateKind.Running, kept.State);
+        Assert.Equal(nextEndsAt, kept.EndsAt);
+        Assert.Single(opener.Calls); // KeepGoing never calls open-task again
+
+        await vm.StopFocusCommand.ExecuteAsync();
+        await WaitUntilAsync(() => opener.States.Count == 4);
+
+        var idle = opener.States.ElementAt(3);
+        Assert.Equal(TaskStateKind.Idle, idle.State);
+        Assert.Equal(task.Id, idle.TaskId);
+    }
+
+    [Fact]
+    public async Task Task_state_pushes_idle_on_Done_and_Snooze()
+    {
+        var first = _h.Add("First task");
+        var second = _h.Add("Second task");
+        var opener = new FakeOpener(WorkspaceOpenResult.Opened);
+        var vm = Vm();
+        vm.UseWorkspaceOpener(opener);
+        await vm.RefreshAsync();
+
+        var activeId = vm.TopId!.Value;
+        await vm.StartFocusCommand.ExecuteAsync();
+        await WaitUntilAsync(() => opener.States.Count == 1);
+        Assert.Null(opener.States.ElementAt(0).NextStep);
+
+        await vm.DoneCommand.ExecuteAsync();
+        await WaitUntilAsync(() => opener.States.Count == 2);
+        Assert.Equal(TaskStateKind.Idle, opener.States.ElementAt(1).State);
+        Assert.Equal(activeId, opener.States.ElementAt(1).TaskId);
+
+        var secondId = vm.TopId!.Value;
+        Assert.True(secondId == first.Id || secondId == second.Id);
+        await vm.StartFocusCommand.ExecuteAsync();
+        await WaitUntilAsync(() => opener.States.Count == 3);
+
+        await vm.SnoozeCommand.ExecuteAsync(vm.SnoozeChoices()[0]);
+        await WaitUntilAsync(() => opener.States.Count == 4);
+        Assert.Equal(TaskStateKind.Idle, opener.States.ElementAt(3).State);
+        Assert.Equal(secondId, opener.States.ElementAt(3).TaskId);
+    }
+
+    [Fact]
+    public async Task Task_state_pushes_idle_when_focused_task_is_completed_externally()
+    {
+        var task = _h.Add("Finish report");
+        var opener = new FakeOpener(WorkspaceOpenResult.Opened);
+        var vm = Vm();
+        vm.UseWorkspaceOpener(opener);
+        await vm.RefreshAsync();
+
+        await vm.StartFocusCommand.ExecuteAsync();
+        await WaitUntilAsync(() => opener.States.Count == 1);
+
+        _h.Service.Done(task.Id);
+        await vm.RefreshAsync();
+        await WaitUntilAsync(() => opener.States.Count == 2);
+
+        Assert.True(vm.IsIdle || vm.IsEmpty);
+        Assert.Equal(TaskStateKind.Idle, opener.States.ElementAt(1).State);
+        Assert.Equal(task.Id, opener.States.ElementAt(1).TaskId);
     }
 
     private sealed class DummyRegistrar : IHotkeyRegistrar

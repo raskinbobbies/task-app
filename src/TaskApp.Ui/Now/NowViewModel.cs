@@ -77,6 +77,7 @@ public sealed class NowViewModel : Observable
     private IWorkspaceOpener? _workspaceOpener;
     private string? _focusMessage;
     private int _focusAttempt;
+    private Task _statePush = Task.CompletedTask;
     private bool _acting; // an owner action is with Core
     private int _ownChanges; // owner actions whose new card isn't shown yet
     private bool _windowVisible;
@@ -84,7 +85,7 @@ public sealed class NowViewModel : Observable
     private bool _applied; // a card (or the empty state) has been shown once: a task after that arrives unseen
     private Guid? _lastSurfaced;
     private bool _energyLow;
-    private int _triageCount, _copilotWaiting;
+    private int _triageCount, _waitingCount, _askedAgainCount, _copilotWaiting;
     private string? _loadError;
     private string? _actionError;
     private DateTimeOffset _nextRefreshAt;
@@ -92,6 +93,7 @@ public sealed class NowViewModel : Observable
     private bool _hasEverHadTask;
     private DateTimeOffset? _nextWake;
     private IReadOnlyDictionary<Guid, DateTimeOffset?> _since = new Dictionary<Guid, DateTimeOffset?>();
+    private IReadOnlyDictionary<Guid, string?> _latestComments = new Dictionary<Guid, string?>();
     private IReadOnlyDictionary<Guid, ReplyOffer> _offers = new Dictionary<Guid, ReplyOffer>();
     private IReadOnlyDictionary<Guid, string?> _chasedFrom = new Dictionary<Guid, string?>();
     private bool _quickWinsFellBack;
@@ -434,6 +436,21 @@ public sealed class NowViewModel : Observable
     /// <summary>The Now task's note: the whole text of a capture (the summary is one line of it). Null: none.</summary>
     public string? Note => _top?.Item.Notes is { } n ? CaptureText.Cut(n, CaptureText.NotesLength, CaptureText.CutMarker) : null;
 
+    /// <summary>Wide Now's quiet 1–2 line context preview under the metadata: the latest timeline comment, or else the task's note. Null when neither exists or while focusing.</summary>
+    public string? ContextPreview
+    {
+        get
+        {
+            if (_top is not { } top || !IsIdle) return null;
+            var raw = _latestComments.GetValueOrDefault(top.Item.Id);
+            if (string.IsNullOrWhiteSpace(raw)) raw = top.Item.Notes;
+            if (string.IsNullOrWhiteSpace(raw)) return null;
+            return Regex.Replace(raw.Trim(), @"\s+", " ");
+        }
+    }
+
+    public bool HasContextPreview => !string.IsNullOrEmpty(ContextPreview);
+
     /// <summary>The card offers "Show note". Hidden while focusing, like the rest of the chrome.</summary>
     public bool HasNote => !string.IsNullOrWhiteSpace(Note) && IsIdle;
 
@@ -528,6 +545,20 @@ public sealed class NowViewModel : Observable
     }
 
     public bool HasTriage => TriageCount > 0;
+
+    /// <summary>Open tasks waiting on someone (both asks you sent and your own tasks marked Waiting on someone).</summary>
+    public int WaitingCount
+    {
+        get => _waitingCount;
+        private set => Set(ref _waitingCount, value);
+    }
+
+    /// <summary>Open tasks chased since your last action (<see cref="TaskItem.AskedAgain"/>).</summary>
+    public int AskedAgainCount
+    {
+        get => _askedAgainCount;
+        private set => Set(ref _askedAgainCount, value);
+    }
 
     /// <summary>Copilot proposals waiting for a decision (docs/COPILOT.md): the header menu row reads "From Copilot (3 to look at)".
     /// Nothing else on Now changes.</summary>
@@ -678,7 +709,7 @@ public sealed class NowViewModel : Observable
         var seen = _windowVisible && _focus == FocusState.Idle;
         try
         {
-            var (ranked, rest, triage, wake, done, fellBack, ever, since, offers, chasedFrom, copilot) = await _core.RunAsync(s =>
+            var (ranked, rest, triage, waitingCount, askedAgainCount, wake, done, fellBack, ever, since, latestComments, offers, chasedFrom, copilot) = await _core.RunAsync(s =>
             {
                 var withWaiting = seen && s.Options.TrackWaiting;
                 IReadOnlyList<RankedTask> rest = [];
@@ -696,26 +727,36 @@ public sealed class NowViewModel : Observable
                 // Without waiting tasks the owed ranking just made is the card's own: no second RankActive.
                 var ranked = !withWaiting && owed is not null && !fellBack ? owed : Rank(energyLow && !fellBack);
                 var (triage, wake, done) = (s.TriageQueue().Count, s.NextSnoozeWake(), s.DoneToday().Count);
+                var activeAll = withWaiting ? rest : ranked;
+                var waitingCount = s.RankWaiting().Count + activeAll.Count(r => r.Item.Progress == TaskProgress.Waiting);
+                var askedAgainCount = s.SearchOpen(null, null, false).Count(h => h.Item.AskedAgain);
                 // First run means the store has never held a task, not "nothing today" (only asked when Now is empty).
                 var ever = ranked.Count > 0 || triage > 0 || wake is not null || done > 0 || s.HasAnyTask();
-                // When the status was set, for "Waiting on someone · since Tue": the newest line that isn't an undo and
-                // names the current status (an Undo writes a fresh line, which would read "since today"). Only for
-                // the tasks the card can show: the first, and the one a running focus keeps.
-                var since = ranked.Where(r => r.Item.Progress != TaskProgress.None && (r == ranked[0] || r.Item.Id == keep))
-                    .ToDictionary(r => r.Item.Id, r => s.History(r.Item.Id).FirstOrDefault(e =>
+                // When the status was set, for "Waiting on someone · since Tue", and the latest timeline comment for wide Now's
+                // context preview: only for the tasks the card can show (the first, and the one a running focus keeps).
+                var topHistories = ranked.Where(r => r == ranked[0] || r.Item.Id == keep)
+                    .DistinctBy(r => r.Item.Id)
+                    .ToDictionary(r => r.Item.Id, r => s.History(r.Item.Id));
+                var since = ranked.Where(r => r.Item.Progress != TaskProgress.None && topHistories.ContainsKey(r.Item.Id))
+                    .ToDictionary(r => r.Item.Id, r => topHistories[r.Item.Id].FirstOrDefault(e =>
                         e.Kind == TaskEventKind.Progress && e.Cause != TaskEventCause.Undo && e.New == TaskEvent.ProgressName(r.Item.Progress))?.At);
+                var latestComments = topHistories
+                    .ToDictionary(kv => kv.Key, kv => kv.Value.FirstOrDefault(e =>
+                        e.Kind == TaskEventKind.Comment && !string.IsNullOrWhiteSpace(e.Text))?.Text);
                 // The offer to close on a reply, for the same two tasks the card can show.
                 var offers = ranked.Where(r => r == ranked[0] || r.Item.Id == keep)
                     .Select(r => (r.Item.Id, Offer: ReplyOffer.For(s, r.Item, _clock)))
                     .Where(o => o.Offer is not null).ToDictionary(o => o.Id, o => o.Offer!);
                 var chasedFrom = ranked.Where(r => r.Item.AskedAgain && (r == ranked[0] || r.Item.Id == keep))
                     .ToDictionary(r => r.Item.Id, r => TaskText.RequesterOf(s, r.Item));
-                return (ranked, rest, triage, wake, done, fellBack, ever, since, offers, chasedFrom, s.PendingProposalCount());
+                return (ranked, rest, triage, waitingCount, askedAgainCount, wake, done, fellBack, ever, since, latestComments, offers, chasedFrom, s.PendingProposalCount());
             });
             if (IsStale(seq)) return; // a newer request is queued; its result replaces this one
             _loaded = true;
-            (_doneToday, _nextWake, _quickWinsFellBack, _hasEverHadTask, _since, _offers, _chasedFrom) = (done, wake, fellBack, ever, since, offers, chasedFrom);
+            (_doneToday, _nextWake, _quickWinsFellBack, _hasEverHadTask, _since, _latestComments, _offers, _chasedFrom) = (done, wake, fellBack, ever, since, latestComments, offers, chasedFrom);
             TriageCount = triage;
+            WaitingCount = waitingCount;
+            AskedAgainCount = askedAgainCount;
             CopilotWaiting = copilot;
             SetLoadError(null);
             Apply(ranked, rest);
@@ -863,16 +904,32 @@ public sealed class NowViewModel : Observable
             c.RaiseCanExecuteChanged();
     }
 
+    /// <summary>Restarts the 10-minute focus timer if the current card is <paramref name="taskId"/> (used by the Focus pipe).</summary>
+    public bool TryKeepGoing(Guid taskId)
+    {
+        if (!ShowCard || IsWaiting || TopId != taskId) return false;
+        _ = StartFocus(openWorkspace: false);
+        return true;
+    }
+
     private Task StartFocus(bool openWorkspace)
     {
         if (!ShowCard || IsWaiting || _top is not { } top) return Task.CompletedTask;
         _focusEnds = _clock.GetUtcNow() + FocusLength;
         SetRemaining(FocusLength);
-        SetFocus(FocusState.Running);
+        SetFocus(FocusState.Running, pushState: false);
         var attempt = ++_focusAttempt;
-        if (openWorkspace && _workspaceOpener is { } opener)
-            _ = OpenWorkspaceAsync(opener, top.Item, attempt);
+        if (_workspaceOpener is { } opener)
+            _ = PushStartedAsync(opener, top.Item, _focusEnds, openWorkspace, attempt);
         return Task.CompletedTask;
+    }
+
+    private async Task PushStartedAsync(IWorkspaceOpener opener, TaskItem item, DateTimeOffset endsAt, bool openWorkspace, int attempt)
+    {
+        if (openWorkspace)
+            await OpenWorkspaceAsync(opener, item, attempt);
+        if (!IsRunning || TopId != item.Id || _focusAttempt != attempt) return;
+        await PushTaskStateAsync(opener, TaskStateKind.Running, item, endsAt, attempt);
     }
 
     private async Task OpenWorkspaceAsync(IWorkspaceOpener opener, TaskItem item, int attempt)
@@ -891,6 +948,47 @@ public sealed class NowViewModel : Observable
         }
         if (!IsRunning || TopId != item.Id || _focusAttempt != attempt) return;
         FocusMessage = WorkspaceOpen.Message(result);
+    }
+
+    private async Task PushTaskStateAsync(IWorkspaceOpener opener, TaskStateKind state, TaskItem? item, DateTimeOffset? endsAt, int attempt)
+    {
+        try
+        {
+            string? nextStep = null;
+            if (state != TaskStateKind.Idle && item is not null)
+                nextStep = await _core.RunAsync(s => LatestNextStep(s, item.Id));
+            if (state != TaskStateKind.Idle && (_focusAttempt != attempt || TopId != item?.Id)) return;
+            var update = state switch
+            {
+                TaskStateKind.Running when item is not null =>
+                    new TaskStateUpdate(TaskStateKind.Running, item.Id, WorkspaceOpen.SanitizeTitle(item.Summary), endsAt, nextStep),
+                TaskStateKind.Ended when item is not null =>
+                    new TaskStateUpdate(TaskStateKind.Ended, item.Id, WorkspaceOpen.SanitizeTitle(item.Summary), NextStep: nextStep),
+                _ => new TaskStateUpdate(TaskStateKind.Idle, item?.Id),
+            };
+            var previous = _statePush;
+            var next = SendStateOrderedAsync(previous, opener, update);
+            _statePush = next;
+            await next;
+        }
+        catch (Exception ex)
+        {
+            UiLog.Error("now focus state", ex);
+        }
+    }
+
+    private static async Task SendStateOrderedAsync(Task previous, IWorkspaceOpener opener, TaskStateUpdate update)
+    {
+        try { await previous.ConfigureAwait(false); }
+        catch (Exception) { }
+        try { await opener.SendTaskStateAsync(update, CancellationToken.None).ConfigureAwait(false); }
+        catch (Exception ex) { UiLog.Error("now focus state", ex); }
+    }
+
+    private static string? LatestNextStep(TaskService s, Guid id)
+    {
+        var comment = s.History(id).FirstOrDefault(e => e.Kind == TaskEventKind.Comment && !string.IsNullOrWhiteSpace(e.Text))?.Text;
+        return WorkspaceOpen.SanitizeNextStep(comment);
     }
 
     private Task Snooze(SnoozeChoice? choice)
@@ -1029,16 +1127,22 @@ public sealed class NowViewModel : Observable
         Raise(nameof(HasUndo));
     }
 
-    private void SetFocus(FocusState state)
+    private void SetFocus(FocusState state, bool pushState = true)
     {
         if (_focus == state) return;
+        var item = _top?.Item;
         _focus = state;
-        _focusAttempt++;
+        var attempt = ++_focusAttempt;
         _noteShown = false;
         FocusMessage = null;
         Raise(nameof(Focus));
         RaiseState(); // the card, the load-error card, the pill and the chrome all depend on the focus
         TrayTooltipChanged?.Invoke(TrayTooltip);
+        if (pushState && _workspaceOpener is { } opener)
+        {
+            var kind = state == FocusState.Ended ? TaskStateKind.Ended : TaskStateKind.Idle;
+            _ = PushTaskStateAsync(opener, kind, item, endsAt: null, attempt);
+        }
     }
 
     private void SetRemaining(TimeSpan left)

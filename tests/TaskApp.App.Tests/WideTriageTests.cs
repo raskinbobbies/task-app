@@ -32,19 +32,20 @@ public class WideTriageTests
         await t.Vm.KeepCommand.ExecuteAsync();
         await t.Until(() => t.Vm.HasPreview);
 
-        var column = Math.Min(1000, width - 48);
+        var workspace = width - WideLayout.Sidebar;
+        var column = Math.Min(1000, workspace - 48);
         var side = t.Find<FrameworkElement>(null, "CardSide");
         var mail = t.Find<FrameworkElement>(null, "MailSide");
-        Assert.True(side.ActualWidth >= 439.5, $"card column {side.ActualWidth}");
-        Assert.Equal((width - column) / 2.0, t.At(side).X, 1.5); // centred, within a pixel of the window's edge
+        Assert.True(side.ActualWidth >= (width >= 1280 ? 439.5 : 360), $"card column {side.ActualWidth}");
+        Assert.Equal(WideLayout.Sidebar + (workspace - column) / 2.0, t.At(side).X, 1.5); // centred in the workspace, within a pixel of its edge
         Assert.Equal(column, t.At(mail).X + mail.ActualWidth - 12 - t.At(side).X, 1.5);
         Assert.Equal(40 - 12, t.At(mail).X - t.At(side).X - side.ActualWidth, 1.5);
         var back = t.Find<Button>("Triage.Back");
-        Assert.InRange(t.At(back).X, 0, 24); // still at the window's top left
+        Assert.InRange(t.At(back).X, WideLayout.Sidebar, WideLayout.Sidebar + 24); // at the workspace's top left
         var eight = Math.Round(t.Window.ActualHeight * 0.08);
         Assert.Equal(t.At(back).Y + back.ActualHeight + 4 + eight, t.At(side).Y, 1.5);
-        var keep = t.Find<Button>("Triage.Keep");
-        Assert.InRange(t.At(t.Find<Button>("Triage.Undo")).Y - (t.At(keep).Y + keep.ActualHeight), 12, 50); // under the card
+        var done = t.Find<Button>("Triage.Done");
+        Assert.InRange(t.At(t.Find<Button>("Triage.Undo")).Y - (t.At(done).Y + done.ActualHeight), 12, 50); // under the card
         var link = t.Find<Button>("Triage.OpenInOutlook");
         var text = t.Find<TextBox>("Triage.PreviewText");
         Assert.True(t.At(link).X >= t.At(mail).X && t.At(text).X > t.At(side).X + side.ActualWidth - 1);
@@ -143,7 +144,7 @@ public class WideTriageTests
 
     [Theory]
     [InlineData(1280, 672, 1)]
-    [InlineData(900, 600, 1)]
+    [InlineData(1140, 600, 1)]
     [InlineData(1360, 672, 1.5)]
     public void Each_buttons_words_stand_in_one_line_and_the_four_in_one_row(int width, int height, double textScale) => Run(textScale, async t =>
     {
@@ -215,7 +216,7 @@ public class WideTriageTests
 
         await t.Resize(1000);
         Assert.Equal(["Triage.Snooze", "Triage.NotForMe", "Triage.Done", "Triage.Undo", "Triage.PreviewText", "Triage.OpenInOutlook",
-            "Triage.Back", "Triage.Keep"], t.Tabs());
+            "Triage.Back", "Nav.Now", "Triage.Keep"], t.Tabs());
 
         await t.Resize(440);
         Assert.Equal(narrow, t.Tabs());

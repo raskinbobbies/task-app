@@ -6,6 +6,7 @@ using System.Windows.Input;
 using System.Windows.Media;
 using TaskApp.App.Controls;
 using TaskApp.Core;
+using TaskApp.Ui;
 using TaskApp.Ui.Now;
 using Stage = TaskApp.App.Tests.FocusAfterActionsTests.Stage;
 
@@ -16,19 +17,20 @@ namespace TaskApp.App.Tests;
 public class WideAllTasksTests
 {
     [SkippableTheory]
-    [InlineData(900, 340)]
-    [InlineData(1280, 410)]
+    [InlineData(900, 280)]
+    [InlineData(1280, 339)]
     [InlineData(1920, 440)]
     public void Past_the_breakpoint_the_list_is_beside_the_task_and_below_it_nothing_changed(double width, double list) => Wide(async (t, _) =>
     {
         var (view, page) = (View(t), Page(t));
         var contexts = (view.DataContext, page.DataContext);
         var sheet = (Border)t.Window.FindName("Sheet");
-        Assert.Equal(list, Left(t, sheet), 1.0);
-        Assert.Equal(list, Left(t, view) + view.ActualWidth + 24, 1.0);
+        var sheetLeft = WideLayout.Sidebar + list;
+        Assert.Equal(sheetLeft, Left(t, sheet), 1.0);
+        Assert.Equal(sheetLeft, Left(t, view) + view.ActualWidth + 24, 1.0);
         var box = t.Find<TextBox>("Detail.Comment");
-        Assert.InRange(box.ActualWidth, 400, 680);
-        Assert.Equal(list + (width - list) / 2, Left(t, box) + box.ActualWidth / 2, 1.5); // centred on the sheet
+        Assert.InRange(box.ActualWidth, 320, 680);
+        Assert.Equal(sheetLeft + (width - sheetLeft) / 2, Left(t, box) + box.ActualWidth / 2, 1.5); // centred on the sheet
         Assert.DoesNotContain("Detail.Back", Ids(t));
         Assert.DoesNotContain(Descendants(Row(t, 0)).OfType<Button>(), b => b.IsVisible); // a row holds only its text
 

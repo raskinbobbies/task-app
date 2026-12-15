@@ -73,7 +73,7 @@ public class ReadmeScreenshotsTests
     private static void CaptureWideAllTasksLight(string path) => Run(dark: false, async s =>
     {
         var topId = s.SeedAllTasksWithTimeline();
-        await s.Show(1120, 700, Screen.AllTasks);
+        await s.Show(1400, 720, Screen.AllTasks);
         await s.Until(() => s.Detail.TaskId == topId);
         s.SavePng(path);
     });
@@ -213,6 +213,11 @@ public class ReadmeScreenshotsTests
                 askedDaysAgo: 3, dueInDays: 4, Effort.Medium, "mail-launch");
             AddActive("Order the new badge printer", "Jonas Berg", "jonas.berg@example.com",
                 askedDaysAgo: 5, dueInDays: null, Effort.Quick, "mail-printer");
+
+            // Waiting on (3) tasks so the wide sidebar shows live counts for Triage, Waiting on, and Asked again.
+            AddWaiting("Send me the vendor quote for the March offsite", "Sam Patel", "sam.patel@example.com", askedDaysAgo: 7, "sent-1");
+            AddWaiting("Confirm the catering numbers", "Priya Nair", "priya.nair@example.com", askedDaysAgo: 2, "sent-2");
+            AddWaiting("Share the revised lab schedule", "Alex Chen", "alex.chen@example.com", askedDaysAgo: 3, "sent-3");
         }
 
         public void SeedTriageTasks()
@@ -389,10 +394,17 @@ public class ReadmeScreenshotsTests
             var widthPx = Math.Max(1, (int)Math.Ceiling(Window.ActualWidth * scale));
             var heightPx = Math.Max(1, (int)Math.Ceiling(Window.ActualHeight * scale));
             var rtb = new RenderTargetBitmap(widthPx, heightPx, CaptureDpi, CaptureDpi, PixelFormats.Pbgra32);
+            // Pre-fill with the opaque window background and encode as opaque RGB24 so premultiplied-alpha
+            // rounding (alpha=254 on transparent-backed controls) never produces fringing in PNG viewers.
+            var bg = new DrawingVisual();
+            using (var dc = bg.RenderOpen())
+                dc.DrawRectangle(Window.Background ?? Brushes.White, null, new Rect(0, 0, Window.ActualWidth, Window.ActualHeight));
+            rtb.Render(bg);
             rtb.Render(root);
 
+            var opaque = new FormatConvertedBitmap(rtb, PixelFormats.Rgb24, null, 0);
             var encoder = new PngBitmapEncoder();
-            encoder.Frames.Add(BitmapFrame.Create(rtb));
+            encoder.Frames.Add(BitmapFrame.Create(opaque));
             using var file = File.Create(path);
             encoder.Save(file);
         }

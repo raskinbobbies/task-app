@@ -228,8 +228,8 @@ public class AllTasksSelectionTests : IDisposable
     }
 
     [Theory]
-    [InlineData(900, 340)]
-    [InlineData(1280, 410)]
-    [InlineData(1920, 440)]
-    public void The_list_side_is_32_percent_from_340_to_440(double window, double list) => Assert.Equal(list, WideLayout.ListSide(window));
+    [InlineData(680, 280)]
+    [InlineData(1060, 339)]
+    [InlineData(1700, 440)]
+    public void The_list_side_is_32_percent_from_280_to_440(double workspace, double list) => Assert.Equal(list, WideLayout.ListSide(workspace));
 }

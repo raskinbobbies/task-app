@@ -5,7 +5,7 @@
 Task reads your Outlook mail, Teams digests, and calendar meetings on your own computer, pulls out the things people asked you to do, and shows you **one task at a time**. No cloud AI, no accounts, and nothing ever leaves your PC.
 
 <p>
-  <img src="docs/screenshots/wide-now-light.png" alt="Task's Now screen showing one current task and the Up next list beside it" width="640">
+  <img src="docs/screenshots/wide-now-light.png" alt="Task's Now screen with the sidebar on the left, one current task, and the Up next list below it" width="640">
   <img src="docs/screenshots/now-dark.png" alt="Task in a narrow window with dark theme" width="220">
 </p>
 
@@ -31,7 +31,7 @@ New asks from email and Teams show up one at a time. You see the suggested task 
 </p>
 
 ### 2. Focus on one thing
-The **Now** screen keeps your attention on a single task, with **Start 10 min**, **Done**, **More** (snooze, effort, status, or reply helper), and **Open in Outlook** on email tasks. If someone follows up before you get to a task, an amber **Asked again** badge highlights it right on the card; you can also press the **Refresh** button (`F5`) in the header anytime to check for new mail and update your list. In a wide window, an **Up next** list sits quietly beside the card; when you finish or snooze the current task, the next item steps up.
+The **Now** screen keeps your attention on a single task, with **Start 10 min**, **Done**, **More** (snooze, effort, status, or reply helper), and **Open in Outlook** on email tasks. If someone follows up before you get to a task, an amber **Asked again** badge highlights it right on the card; you can also press the **Refresh** button (`F5`) in the header anytime to check for new mail and update your list. In a wide window, a sidebar keeps your other views one click away and an **Up next** list sits quietly below the current task; when you finish or snooze it, the next item steps up.
 
 ### 3. Everything in one place — including what you're waiting on
 Open **All tasks** whenever you want the full picture: search, filter by person, add progress notes to a task's timeline, switch to the **Waiting on** tab to track things you asked *other people* for (with a nudge when it is time to follow up), or open the **Asked again** tab to see every task where someone has chased you.

@@ -7,13 +7,13 @@ namespace TaskApp.Ui;
 public sealed class WideLayout : Observable
 {
     public const double Breakpoint = 900;
+    /// <summary>The left navigation rail shown at and above <see cref="Breakpoint"/>.</summary>
+    public const double Sidebar = 220;
     /// <summary>The column below the breakpoint: the 440 px window less its padding.</summary>
     public const double Narrow = 392;
     public const double Column = 560;
-    /// <summary>Now's card column and "Up next" beside it, together.</summary>
-    public const double NowPair = 1040;
-    /// <summary>Between Now's card and "Up next".</summary>
-    public const double NowGap = 40;
+    /// <summary>Centered content column inside wide Now's raised workspace canvas.</summary>
+    public const double NowCanvas = 680;
     public const double TaskPage = 680;
     /// <summary>Triage's card and mail together.</summary>
     public const double Triage = 1000;
@@ -22,8 +22,8 @@ public sealed class WideLayout : Observable
     /// <summary>Week's day columns, and Slipped beside Who you owe most.</summary>
     public const double Week = 1240;
 
-    /// <summary>How wide All tasks' list side is in a window this wide: 32 %, 340 to 440.</summary>
-    public static double ListSide(double window) => Math.Clamp(Math.Round(window * 0.32), 340, 440);
+    /// <summary>How wide All tasks' list side is in a workspace this wide (window width less the sidebar): 32 %, 280 to 440.</summary>
+    public static double ListSide(double workspace) => Math.Clamp(Math.Round(workspace * 0.32), 280, 440);
 
     private double _width, _textScale = 1;
     private bool _isWide;

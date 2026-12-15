@@ -13,8 +13,10 @@
       me), N = not for me, Q = quick wins first, T = triage, L = all tasks, U = undo, R = try again, A = add a task (empty card).
       On a waiting card (F7): C = chase (opens the sent mail), W = still waiting, D = done, N = drop; F, S and M do nothing. Esc closes an
       open menu, else hides the window. Tab starts on the card's actions, then the status lines (StatusView), the header,
-      then the footer. Wide, "Up next" beside the card comes after its actions (one stop, arrows inside); the card's keys don't act
-      while a row has focus. F5 checks for new mail now (the header's Refresh).
+      then the footer. Wide, the page fills a single raised workspace canvas with a centered 680 px column: a top bar
+      ("Now", Quick wins, Refresh, menu), the hero task block, and a borderless "Up next" list tucked underneath (one
+      Tab stop after the card's actions, arrows inside); the card's keys don't act while a row has focus. F5 checks for
+      new mail now (the header's Refresh).
     -->
     <UserControl.Resources>
         <BooleanToVisibilityConverter x:Key="Show"/>
@@ -51,53 +53,59 @@
     </UserControl.Resources>
     <DockPanel KeyboardNavigation.TabNavigation="Local">
         <!-- The store couldn't open: says so for the whole session, not only in a balloon. -->
-        <Border DockPanel.Dock="Top" Margin="0,0,0,12" Padding="12,8" BorderThickness="1" CornerRadius="{StaticResource Radius.Small}"
+        <Border x:Name="StoreBanner" DockPanel.Dock="Top" Margin="0,0,0,12" Padding="12,8" BorderThickness="1" CornerRadius="{StaticResource Radius.Small}"
                 BorderBrush="{DynamicResource Brush.Error}" Visibility="{Binding StoreTemporary, Converter={StaticResource Show}}">
             <TextBlock Style="{StaticResource Text.Error}" Text="Nothing will be saved this session."
                        AutomationProperties.LiveSetting="Assertive"/>
         </Border>
 
-        <!-- For 6 s after an action, "Done · Undo" sits beside "Now", so nothing below moves. -->
-        <Grid DockPanel.Dock="Top" Margin="0,0,0,12" MinHeight="28" KeyboardNavigation.TabIndex="2">
-            <StackPanel Orientation="Horizontal">
-                <TextBlock Style="{StaticResource Text.Label}" Text="Now" VerticalAlignment="Center"/>
-                <StackPanel Orientation="Horizontal" Margin="12,0,0,0" Visibility="{Binding HasUndo, Converter={StaticResource Show}}">
-                    <TextBlock x:Name="UndoText" Text="{Binding UndoLabel, StringFormat='{}{0} ·'}" VerticalAlignment="Center"
-                               Foreground="{DynamicResource Brush.Muted}" FontSize="{DynamicResource Font.Small}" LineHeight="{DynamicResource Line.Small}"
-                               AutomationProperties.LiveSetting="Polite"/>
-                    <Button Style="{StaticResource Button.Link}" Content="Undo" ToolTip="Undo (U)" AutomationProperties.AutomationId="Now.Undo" Command="{Binding UndoCommand}" Margin="-4,0,0,0"
-                            AutomationProperties.Name="{Binding UndoLabel, StringFormat='Undo {0}'}"/>
+        <!-- Narrow: header docked Top. Wide: moved into WideHeaderHost inside the centered 680 px column. -->
+        <Grid x:Name="NarrowHeaderHost" DockPanel.Dock="Top" KeyboardNavigation.TabIndex="2">
+            <!-- For 6 s after an action, "Done · Undo" sits beside "Now", so nothing below moves. -->
+            <Grid x:Name="HeaderBar" Margin="0,0,0,12" MinHeight="28">
+                <StackPanel Orientation="Horizontal">
+                    <TextBlock x:Name="NowHeading" Style="{StaticResource Text.Label}" Text="Now" VerticalAlignment="Center"/>
+                    <StackPanel Orientation="Horizontal" Margin="12,0,0,0" Visibility="{Binding HasUndo, Converter={StaticResource Show}}">
+                        <TextBlock x:Name="UndoText" Text="{Binding UndoLabel, StringFormat='{}{0} ·'}" VerticalAlignment="Center"
+                                   Foreground="{DynamicResource Brush.Muted}" FontSize="{DynamicResource Font.Small}" LineHeight="{DynamicResource Line.Small}"
+                                   AutomationProperties.LiveSetting="Polite"/>
+                        <Button Style="{StaticResource Button.Link}" Content="Undo" ToolTip="Undo (U)" AutomationProperties.AutomationId="Now.Undo" Command="{Binding UndoCommand}" Margin="-4,0,0,0"
+                                AutomationProperties.Name="{Binding UndoLabel, StringFormat='Undo {0}'}"/>
+                    </StackPanel>
                 </StackPanel>
-            </StackPanel>
-            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,0,-6,0">
-                <Button Style="{StaticResource Button.Link}" ui:ButtonIcon.Data="{StaticResource Icon.Inbox}"
-                        Command="{Binding OpenTriageCommand}" Content="{Binding TriageText}" ToolTip="Triage (T)"
-                        Visibility="{Binding ShowTriageLink, Converter={StaticResource Show}}"
-                        AutomationProperties.Name="{Binding TriageText, StringFormat='Open triage, {0}'}"/>
-                <!-- Refresh: reads Outlook now instead of at the next 5-minute check. Off while one runs or reading is paused; the
-                     reading line above the card says what it does. Never takes focus. -->
-                <Button x:Name="RefreshButton" AutomationProperties.AutomationId="Header.Refresh" ui:ButtonIcon.Data="{StaticResource Icon.Refresh}"
-                        DataContext="{Binding DataContext, ElementName=StatusLines}" Command="{Binding CheckNowCommand}"
-                        ToolTip="{Binding CheckNowTip}" ToolTipService.ShowOnDisabled="True" AutomationProperties.Name="{x:Static sync:StatusViewModel.CheckNowText}"
-                        AutomationProperties.HelpText="{Binding CheckNowTip}">
-                    <Button.Style>
-                        <Style TargetType="Button" BasedOn="{StaticResource Button.Icon}">
-                            <Style.Triggers>
-                                <Trigger Property="DataContext" Value="{x:Null}">
-                                    <Setter Property="Visibility" Value="Collapsed"/>
-                                </Trigger>
-                            </Style.Triggers>
-                        </Style>
-                    </Button.Style>
-                </Button>
-                <!-- The way to Settings and the other screens without the tray icon. -->
-                <Button x:Name="MenuButton" AutomationProperties.AutomationId="Header.Menu" Style="{StaticResource Button.Icon}" ui:ButtonIcon.Data="{StaticResource Icon.More}"
-                        Margin="2,0,0,0" Click="OnMenuClick" ToolTip="Menu" AutomationProperties.Name="Menu"/>
-            </StackPanel>
+                <StackPanel x:Name="HeaderRight" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,0,-6,0">
+                    <!-- Hidden in wide mode: the left sidebar already shows Triage with its count badge. -->
+                    <Border x:Name="TriageLinkHost">
+                        <Button Style="{StaticResource Button.Link}" ui:ButtonIcon.Data="{StaticResource Icon.Inbox}"
+                                Command="{Binding OpenTriageCommand}" Content="{Binding TriageText}" ToolTip="Triage (T)"
+                                Visibility="{Binding ShowTriageLink, Converter={StaticResource Show}}"
+                                AutomationProperties.Name="{Binding TriageText, StringFormat='Open triage, {0}'}"/>
+                    </Border>
+                    <!-- Refresh: reads Outlook now instead of at the next 5-minute check. Off while one runs or reading is paused; the
+                         reading line above the card says what it does. Never takes focus. -->
+                    <Button x:Name="RefreshButton" AutomationProperties.AutomationId="Header.Refresh" ui:ButtonIcon.Data="{StaticResource Icon.Refresh}"
+                            DataContext="{Binding DataContext, ElementName=StatusLines}" Command="{Binding CheckNowCommand}"
+                            ToolTip="{Binding CheckNowTip}" ToolTipService.ShowOnDisabled="True" AutomationProperties.Name="{x:Static sync:StatusViewModel.CheckNowText}"
+                            AutomationProperties.HelpText="{Binding CheckNowTip}">
+                        <Button.Style>
+                            <Style TargetType="Button" BasedOn="{StaticResource Button.Icon}">
+                                <Style.Triggers>
+                                    <Trigger Property="DataContext" Value="{x:Null}">
+                                        <Setter Property="Visibility" Value="Collapsed"/>
+                                    </Trigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Button.Style>
+                    </Button>
+                    <!-- The way to Settings and the other screens without the tray icon. -->
+                    <Button x:Name="MenuButton" AutomationProperties.AutomationId="Header.Menu" Style="{StaticResource Button.Icon}" ui:ButtonIcon.Data="{StaticResource Icon.More}"
+                            Margin="2,0,0,0" Click="OnMenuClick" ToolTip="Menu" AutomationProperties.Name="Menu"/>
+                </StackPanel>
+            </Grid>
         </Grid>
 
-        <!-- The switch and the capture hint each get a column, so a long hint trims instead of running under the switch. -->
-        <Grid DockPanel.Dock="Bottom" KeyboardNavigation.TabIndex="3">
+        <!-- Narrow: switch and capture hint docked Bottom. Wide: hidden (Quick wins moves to HeaderRight; sidebar has Add task). -->
+        <Grid x:Name="FooterBar" DockPanel.Dock="Bottom" KeyboardNavigation.TabIndex="3">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="Auto"/>
                 <ColumnDefinition Width="*"/>
@@ -110,20 +118,14 @@
                        TextAlignment="Right" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
         </Grid>
 
-        <!-- The page scrolls when it is taller than the window (large text, several status lines); the header and
-             footer stay put. It reaches into the window padding so card shadows aren't cut off at its edge. -->
+        <!-- The page scrolls when it is taller than the window (large text, several status lines). Narrow: reaches into the
+             window padding so card shadows aren't cut off. Wide: fills the raised workspace canvas with a centered 680 px column. -->
         <ScrollViewer x:Name="PageScroll" Focusable="False" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
                       Margin="-24,0,-24,0" KeyboardNavigation.TabIndex="1" KeyboardNavigation.TabNavigation="Local">
-        <!-- Narrow, one column. Wide, the card's column (560) and "Up next" beside it, level with the card (the view sets the widths). -->
-        <Grid x:Name="Pair" Margin="24,0,24,12">
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition x:Name="CardColumn" Width="*"/>
-                <ColumnDefinition x:Name="GapColumn" Width="0"/>
-                <ColumnDefinition x:Name="UpNextColumn" Width="0"/>
-            </Grid.ColumnDefinitions>
-        <StackPanel KeyboardNavigation.TabIndex="1" KeyboardNavigation.TabNavigation="Local">
+        <StackPanel x:Name="ContentColumn" Margin="24,0,24,12" KeyboardNavigation.TabNavigation="Local">
+        <Grid x:Name="WideHeaderHost" Visibility="Collapsed" KeyboardNavigation.TabIndex="3"/>
         <!-- Status lines (sync, the model): above the card, but Tab reaches them after its actions. -->
-        <status:StatusView x:Name="StatusLines" KeyboardNavigation.TabIndex="2" SizeChanged="OnStatusLinesSized"/>
+        <status:StatusView x:Name="StatusLines" KeyboardNavigation.TabIndex="2"/>
         <StackPanel KeyboardNavigation.TabIndex="1" KeyboardNavigation.TabNavigation="Local">
             <!-- An action's error (or a failed refresh while focusing). It stays until the next action. -->
             <TextBlock x:Name="StatusText" Style="{StaticResource Text.Error}" Text="{Binding Status}" Margin="0,0,0,8"
@@ -132,8 +134,8 @@
 
             <!-- Load failed: the card is replaced, never "Nothing to do" with an error. -->
             <Grid KeyboardNavigation.TabIndex="1" Visibility="{Binding ShowLoadError, Converter={StaticResource Show}}">
-                <Border Style="{StaticResource Card.Shadow}"/>
-                <Border Style="{StaticResource Card}">
+                <Border x:Name="LoadErrorShadow" Style="{StaticResource Card.Shadow}"/>
+                <Border x:Name="LoadErrorCard" Style="{StaticResource Card}">
                     <StackPanel>
                         <TextBlock Style="{StaticResource Text.Heading}" Text="{x:Static now:NowViewModel.LoadErrorText}"
                                    AutomationProperties.LiveSetting="Assertive"/>
@@ -146,8 +148,8 @@
 
             <!-- Empty: first run, all done, everything snoozed, or triage waiting -->
             <Grid KeyboardNavigation.TabIndex="1" Visibility="{Binding IsEmpty, Converter={StaticResource Show}}">
-                <Border Style="{StaticResource Card.Shadow}"/>
-                <Border Style="{StaticResource Card}">
+                <Border x:Name="EmptyShadow" Style="{StaticResource Card.Shadow}"/>
+                <Border x:Name="EmptyCard" Style="{StaticResource Card}">
                     <StackPanel>
                         <TextBlock Style="{StaticResource Text.Heading}" Text="{Binding EmptyTitle}" AutomationProperties.LiveSetting="Polite"
                                    ui:LiveRegion.Said="{Binding EmptyTitle}" ui:LiveRegion.When="{Binding IsEmpty}"/>
@@ -165,9 +167,9 @@
                 </Border>
             </Grid>
 
-            <!-- The Now card -->
-            <Grid KeyboardNavigation.TabIndex="0" Visibility="{Binding ShowCard, Converter={StaticResource Show}}">
-            <Border Style="{StaticResource Card.Shadow}"/>
+            <!-- The Now card (narrow: elevated card; wide: borderless hero block inside the raised workspace canvas). -->
+            <Grid KeyboardNavigation.TabIndex="0" KeyboardNavigation.TabNavigation="Local" Visibility="{Binding ShowCard, Converter={StaticResource Show}}">
+            <Border x:Name="CardShadow" Style="{StaticResource Card.Shadow}"/>
             <Border x:Name="Card" Style="{StaticResource Card}">
                 <StackPanel>
                     <Border Style="{StaticResource Pill}" Margin="0,0,0,12" Visibility="{Binding ShowPlainNudge, Converter={StaticResource Show}}">
@@ -207,6 +209,11 @@
                         <TextBlock Style="{StaticResource Text.Muted}" Text="{Binding Explanation}" Margin="0,8,0,0"/>
                         <TextBlock Style="{StaticResource Text.Hint}" Text="{Binding QuickWinsNote}" Margin="0,4,0,0" TextWrapping="Wrap"
                                    Visibility="{Binding HasQuickWinsNote, Converter={StaticResource Show}}"/>
+                        <!-- Wide only: 1–2 quiet lines of latest comment or task note so you see where you left off without clicking Details. -->
+                        <TextBlock x:Name="ContextPreviewText" Text="{Binding ContextPreview}" Margin="0,10,0,0" Visibility="Collapsed"
+                                   Foreground="{DynamicResource Brush.Muted}" FontSize="{DynamicResource Font.Small}" LineHeight="{DynamicResource Line.Small}"
+                                   TextWrapping="Wrap" TextTrimming="CharacterEllipsis" ui:TextLines.Max="2" ui:TextLines.ToolTipIfTrimmed="True"
+                                   AutomationProperties.AutomationId="Now.ContextPreview"/>
                         <!-- The whole captured text, behind a click: closed by default, about 6 lines, then it scrolls. -->
                         <!-- An ExpandButton, so screen readers hear collapsed / expanded with "Show note" / "Hide note". -->
                         <ui:ExpandButton x:Name="NoteToggle" Style="{StaticResource Button.Link}" Content="{Binding NoteToggleText}" ToolTip="Note (O)"
@@ -354,15 +361,10 @@
                 </ItemsControl>
             </StackPanel>
             </Border>
-        </StackPanel>
-        </StackPanel>
-        <!-- Wide: Up next, the tasks after the card in Now's order, on the quiet sheet triage's mail uses (no shadow, so the card
-             reads first), its top level with the card's (the view moves it below the status lines). A row opens the task's page; the
-             card stays as it is. -->
-        <Border x:Name="UpNextSheet" Grid.Column="2" VerticalAlignment="Top" Visibility="Collapsed" KeyboardNavigation.TabIndex="1"
-                KeyboardNavigation.TabNavigation="Local" Background="{DynamicResource Brush.Card}" BorderBrush="{DynamicResource Brush.Line}"
-                BorderThickness="1" CornerRadius="{StaticResource Radius.Card}" Padding="{StaticResource Pad.Card}">
-            <StackPanel>
+            <!-- Wide: compact, borderless "Up next" list tucked directly underneath the Hero Task (hidden while focusing). -->
+            <StackPanel x:Name="UpNextSection" Visibility="Collapsed" KeyboardNavigation.TabIndex="1"
+                        KeyboardNavigation.TabNavigation="Local">
+                <Border Height="1" Background="{DynamicResource Brush.Line}" Margin="0,28,0,16" SnapsToDevicePixels="True"/>
                 <DockPanel Margin="0,0,0,8">
                     <Button DockPanel.Dock="Right" AutomationProperties.AutomationId="Now.UpNext.AllTasks" Style="{StaticResource Button.Link}"
                             Content="All tasks" ToolTip="All tasks (L)" Click="OnAllTasksClick" Margin="0,-4,-6,-4"/>
@@ -373,7 +375,7 @@
                 <!-- One Tab stop; Up and Down move between the rows, Enter or a click opens one. Nothing stays selected. -->
                 <ListBox x:Name="UpNextList" ItemsSource="{Binding UpNext}" AutomationProperties.Name="Up next" AutomationProperties.AutomationId="Now.UpNext"
                          KeyboardNavigation.TabNavigation="Once" KeyboardNavigation.DirectionalNavigation="Contained" IsTabStop="False" IsTextSearchEnabled="False"
-                         Margin="-12,0" Background="Transparent" BorderThickness="0" PreviewKeyDown="OnUpNextKey">
+                         Margin="-10,0" Background="Transparent" BorderThickness="0" PreviewKeyDown="OnUpNextKey">
                     <ListBox.Template>
                         <ControlTemplate TargetType="ListBox">
                             <ItemsPresenter/>
@@ -385,23 +387,36 @@
                             <Setter Property="AutomationProperties.AutomationId" Value="Now.UpNext.Row"/>
                             <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
                             <Setter Property="Foreground" Value="{DynamicResource Brush.Ink}"/>
+                            <Setter Property="Cursor" Value="Hand"/>
                             <EventSetter Event="MouseLeftButtonUp" Handler="OnUpNextClick"/>
                             <Setter Property="Template">
                                 <Setter.Value>
                                     <ControlTemplate TargetType="ListBoxItem">
-                                        <Grid Background="Transparent">
-                                            <Border x:Name="Wash" Background="{DynamicResource Brush.Ink}" Opacity="0" CornerRadius="{StaticResource Radius.Control}"/>
-                                            <StackPanel Margin="12,8">
-                                                <TextBlock Text="{Binding Summary}" TextTrimming="CharacterEllipsis" ui:TextLines.ToolTipIfTrimmed="True"/>
-                                                <TextBlock Style="{StaticResource Text.Hint}" Text="{Binding Hint}" TextTrimming="CharacterEllipsis"/>
-                                            </StackPanel>
-                                            <Border x:Name="Ring" BorderBrush="{DynamicResource Brush.Focus}" BorderThickness="2" CornerRadius="{StaticResource Radius.Control}"
+                                        <Grid MinHeight="36" Background="Transparent" SnapsToDevicePixels="True">
+                                            <Border x:Name="Segment" CornerRadius="{StaticResource Radius.Small}" BorderBrush="Transparent" BorderThickness="1"/>
+                                            <Border x:Name="Wash" Background="{DynamicResource Brush.Ink}" Opacity="0" CornerRadius="{StaticResource Radius.Small}"/>
+                                            <DockPanel Margin="10,8">
+                                                <TextBlock DockPanel.Dock="Right" Style="{StaticResource Text.Hint}" Text="{Binding Hint}"
+                                                           VerticalAlignment="Center" Margin="16,0,0,0"/>
+                                                <TextBlock Text="{Binding Summary}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
+                                                           ui:TextLines.ToolTipIfTrimmed="True"/>
+                                            </DockPanel>
+                                            <Border x:Name="Ring" BorderBrush="{DynamicResource Brush.Focus}" BorderThickness="2" CornerRadius="{StaticResource Radius.Small}"
                                                     Visibility="Collapsed" IsHitTestVisible="False"/>
                                         </Grid>
                                         <ControlTemplate.Triggers>
                                             <Trigger Property="IsMouseOver" Value="True">
-                                                <Setter TargetName="Wash" Property="Opacity" Value="0.07"/>
+                                                <Setter TargetName="Wash" Property="Opacity" Value="0.06"/>
                                             </Trigger>
+                                            <MultiDataTrigger>
+                                                <MultiDataTrigger.Conditions>
+                                                    <Condition Binding="{Binding Path=(SystemParameters.HighContrast)}" Value="True"/>
+                                                    <Condition Binding="{Binding IsMouseOver, RelativeSource={RelativeSource Self}}" Value="True"/>
+                                                </MultiDataTrigger.Conditions>
+                                                <Setter TargetName="Wash" Property="Opacity" Value="0"/>
+                                                <Setter TargetName="Segment" Property="BorderBrush" Value="{DynamicResource Brush.Focus}"/>
+                                                <Setter TargetName="Segment" Property="BorderThickness" Value="2"/>
+                                            </MultiDataTrigger>
                                             <Trigger Property="IsKeyboardFocused" Value="True">
                                                 <Setter TargetName="Ring" Property="Visibility" Value="Visible"/>
                                             </Trigger>
@@ -413,8 +428,8 @@
                     </ListBox.ItemContainerStyle>
                 </ListBox>
             </StackPanel>
-        </Border>
-        </Grid>
+        </StackPanel>
+        </StackPanel>
         </ScrollViewer>
     </DockPanel>
 </UserControl>

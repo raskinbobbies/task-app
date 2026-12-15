@@ -29,8 +29,9 @@ public class WideWeekTests
         Assert.Equal(6, days.Count); // Monday to Friday, and the Sunday with something done; not the empty Saturday
         Assert.All(days, d => Assert.Equal(t.At(days[0]).Y, t.At(d).Y, 0.5));
         Assert.Equal(days.Select(d => t.At(d).X).Order(), days.Select(d => t.At(d).X));
-        var column = Math.Min(1240, width - 48);
-        Assert.Equal((width - column) / 2.0, t.At(days[0]).X, 1.5);
+        var workspace = width - WideLayout.Sidebar;
+        var column = Math.Min(1240, workspace - 48);
+        Assert.Equal(WideLayout.Sidebar + (workspace - column) / 2.0, t.At(days[0]).X, 1.5);
         Assert.Equal(column, t.At(days[^1]).X + days[^1].ActualWidth - t.At(days[0]).X, 1.5);
 
         var slipped = t.Find<FrameworkElement>("Week.Slipped.Heading");
@@ -82,7 +83,7 @@ public class WideWeekTests
         var days = t.Days();
         Assert.Equal(columns, days.Count);
         Assert.All(days, d => Assert.Equal(days[0].ActualWidth, d.ActualWidth, 1.0));
-        Assert.True(days[0].ActualWidth >= 90, $"column {days[0].ActualWidth}");
+        Assert.True(days[0].ActualWidth >= 68, $"column {days[0].ActualWidth}");
         Assert.True(days.All(d => t.At(d).X + d.ActualWidth <= 900 - 23));
     });
 
@@ -114,7 +115,7 @@ public class WideWeekTests
             var id = AutomationProperties.GetAutomationId((UIElement)Keyboard.FocusedElement);
             order.Add(id.StartsWith("Week.Owed.") ? "owed" : id);
         }
-        Assert.Equal(["Week.Earlier", "Week.Day.20251209.More", "owed", "owed", "owed", "Week.Back"], order);
+        Assert.Equal(["Week.Earlier", "Week.Day.20251209.More", "owed", "owed", "owed", "Nav.Now", "Week.Back"], order);
 
         var more = t.Find<Button>("Week.Day.20251209.More");
         Assert.Equal("and 2 more, Tuesday 9 December", AutomationProperties.GetName(more));

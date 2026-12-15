@@ -24,6 +24,10 @@
         <Setter Property="FontSize" Value="{DynamicResource Font.Display}"/>
         <Setter Property="LineHeight" Value="{DynamicResource Line.Display}"/>
     </Style>
+    <Style x:Key="Text.Hero" TargetType="TextBlock" BasedOn="{StaticResource Text.Title}">
+        <Setter Property="FontSize" Value="{DynamicResource Font.Hero}"/>
+        <Setter Property="LineHeight" Value="{DynamicResource Line.Hero}"/>
+    </Style>
     <Style x:Key="Text.Subtitle" TargetType="TextBlock" BasedOn="{StaticResource Text.Title}">
         <Setter Property="FontSize" Value="{DynamicResource Font.Subtitle}"/>
         <Setter Property="LineHeight" Value="{DynamicResource Line.Subtitle}"/>

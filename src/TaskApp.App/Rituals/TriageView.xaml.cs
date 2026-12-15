@@ -67,7 +67,8 @@ public partial class TriageView : UserControl
         // edges by a fraction of a pixel, either way.
         var chrome = Choices.ActualWidth > 0 && CardSide.ActualWidth > 0 ? CardSide.ActualWidth - Choices.ActualWidth : CardChrome;
         var need = Choices.Natural + 4 * ButtonAir + chrome;
-        var card = need <= Pair.ActualWidth * 0.62 ? Math.Max(WideCard, need) : WideCard;
+        var baseCard = Pair.ActualWidth > 0 ? Math.Min(WideCard, Math.Round(Pair.ActualWidth * 0.58)) : WideCard;
+        var card = need <= Pair.ActualWidth * 0.62 ? Math.Max(baseCard, need) : baseCard;
         if (Math.Abs(CardColumn.Width.Value - card) > RoundingSlack) CardColumn.Width = new GridLength(card);
         Choices.Columns = Choices.Natural + 4 * ButtonAir <= Choices.ActualWidth + RoundingSlack ? 4 : 2;
     }

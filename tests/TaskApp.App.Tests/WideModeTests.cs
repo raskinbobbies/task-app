@@ -24,9 +24,8 @@ public class WideModeTests
 {
     public static TheoryData<Screen, double> Columns => new()
     {
-        // Now: the card and Up next beside it (2026-12-15), as wide as the window allows up to the pair's width.
-        { Screen.Now, WideLayout.NowPair }, { Screen.EndOfDay, 560 }, { Screen.Copilot, 560 },
-        // Week and Plan: WideWeekTests, WidePlanTests
+        // Now fills the raised workspace canvas (WideNowTests); Week and Plan: WideWeekTests, WidePlanTests.
+        { Screen.EndOfDay, 560 }, { Screen.Copilot, 560 },
     };
 
     [Theory]
@@ -37,7 +36,7 @@ public class WideModeTests
         await stage.Resize(899);
         Assert.Equal(392, stage.Column.ActualWidth);
         await stage.Resize(900);
-        Assert.Equal(Math.Min(wide, stage.Window.ActualWidth - 48), stage.Column.ActualWidth, 1); // less the window's padding
+        Assert.Equal(Math.Min(wide, stage.Window.ActualWidth - WideLayout.Sidebar - 48), stage.Column.ActualWidth, 1); // less sidebar and window padding
         await stage.Resize(899);
         Assert.Equal(392, stage.Column.ActualWidth);
 
@@ -46,7 +45,7 @@ public class WideModeTests
         await stage.Resize(1001); // arranged for the other screen
         await stage.Window.SwitchTo(screen);
         await stage.Settle();
-        Assert.Equal(Math.Min(wide, stage.Window.ActualWidth - 48), stage.Column.ActualWidth, 1);
+        Assert.Equal(Math.Min(wide, stage.Window.ActualWidth - WideLayout.Sidebar - 48), stage.Column.ActualWidth, 1);
     });
 
     [Fact]
@@ -56,6 +55,8 @@ public class WideModeTests
         await stage.Resize(899);
         Assert.Equal(392, stage.Column.ActualWidth);
         await stage.Resize(900);
+        Assert.Equal(632, stage.Column.ActualWidth); // 900 - 220 sidebar - 48 padding
+        await stage.Resize(1000);
         Assert.Equal(680, stage.Column.ActualWidth);
     });
 
@@ -80,7 +81,7 @@ public class WideModeTests
             stage.Window.Height = height;
             await stage.Resize(1000);
             var at = stage.Origin(stage.Back);
-            Assert.Equal(home, at, Near);
+            Assert.Equal(new Point(home.X + WideLayout.Sidebar, home.Y), at, Near);
             var hit = stage.Window.InputHitTest(new Point(at.X + 4, at.Y + stage.Back.ActualHeight / 2)) as DependencyObject;
             while (hit is not null && hit != stage.Back) hit = VisualTreeHelper.GetParent(hit);
             Assert.Same(stage.Back, hit); // nothing cuts it off outside the column
@@ -88,22 +89,20 @@ public class WideModeTests
     });
 
     [Fact]
-    public void Past_the_breakpoint_Now_and_From_Copilot_start_8_percent_down_and_Nows_footer_follows_the_card() => Run(async stage =>
+    public void Past_the_breakpoint_From_Copilot_starts_8_percent_down_and_Now_moves_Quick_wins_to_the_top_bar() => Run(async stage =>
     {
         stage.Window.Height = 900; // room to spare under the card
         await stage.Resize(899);
         var (now, footer) = (stage.Origin(stage.Label("Now")), stage.Origin(stage.Find("Now.Footer")));
         await stage.Resize(900);
-        var down = stage.Origin(stage.Label("Now")).Y - now.Y;
-        var eight = Math.Round(stage.Window.ActualHeight * 0.08);
-        Assert.True(stage.Origin(stage.Find("Now.Footer")).Y < footer.Y - 40, "the footer stayed at the bottom");
-        var underNow = stage.Origin(stage.Label("Now")).Y;
+        Assert.True(stage.Origin(stage.Find("Now.Footer")).Y < 100, "Quick wins moved into the wide top bar");
 
         await stage.Window.SwitchTo(Screen.Copilot);
-        await stage.Settle();
-        Assert.InRange(stage.Origin(stage.Label("From Copilot")).Y, underNow - 1, underNow + 1);
-        var row = stage.Back.ActualHeight + 4; // its bottom margin (the style's; wide From Copilot adds the 8 % to it)
-        Assert.InRange(down, row + eight - 1, row + eight + 1); // Back's row and 8 % of the height
+        await stage.Resize(899);
+        var copilotNarrow = stage.Origin(stage.Label("From Copilot")).Y;
+        await stage.Resize(900);
+        var eight = Math.Round(stage.Window.ActualHeight * 0.08);
+        Assert.InRange(stage.Origin(stage.Label("From Copilot")).Y - copilotNarrow, eight - 1, eight + 1);
 
         await stage.Window.SwitchTo(Screen.Now);
         await stage.Resize(899);
@@ -111,17 +110,16 @@ public class WideModeTests
     });
 
     [Fact]
-    public void Now_and_From_Copilot_start_level_at_a_larger_text_size() => Run(async stage =>
+    public void Wide_Now_keeps_its_centered_canvas_at_a_larger_text_size() => Run(async stage =>
     {
         var resources = Application.Current.Resources;
         stage.Window.Height = 900;
         await stage.Resize(1800); // still wide at twice the text size
         using var size = new TextSize(resources, 2);
         await stage.Settle();
-        var now = stage.Origin(stage.Label("Now")).Y;
-        await stage.Window.SwitchTo(Screen.Copilot);
-        await stage.Settle();
-        Assert.InRange(stage.Origin(stage.Label("From Copilot")).Y, now - 1, now + 1);
+        Assert.True(stage.Window.Layout.IsWide);
+        var content = (FrameworkElement)((FrameworkElement)stage.Window.FindName("NowView")).FindName("ContentColumn");
+        Assert.Equal(WideLayout.NowCanvas, content.ActualWidth, 0.5);
     });
 
     [Fact]
@@ -163,7 +161,7 @@ public class WideModeTests
             Assert.Equal(392, stage.Column.ActualWidth);
             resources["TextScale"] = 1.0;
             await stage.Settle();
-            Assert.Equal(stage.Window.ActualWidth - 48, stage.Column.ActualWidth, 1); // Now's card and Up next, less the window's padding
+            Assert.Equal(stage.Window.ActualWidth - WideLayout.Sidebar - 48, stage.Column.ActualWidth, 1); // Now's card and Up next, less sidebar and window padding
         }
         finally { resources["TextScale"] = was ?? 1.0; }
     });
@@ -250,7 +248,7 @@ public class WideModeTests
 
         private IEnumerable<FrameworkElement> Shown() => Descendants(Window).OfType<FrameworkElement>().Where(e => e.IsVisible);
         public Button Back => Shown().OfType<Button>().Single(b => b.Name == "BackButton");
-        public FrameworkElement Label(string text) => Shown().OfType<TextBlock>().First(t => t.Text == text);
+        public FrameworkElement Label(string text) => Descendants(Column).OfType<TextBlock>().First(t => t.IsVisible && t.Text == text);
 
         public FrameworkElement Find(string id) => id == "Now.Footer"
             ? (FrameworkElement)((FrameworkElement)Window.FindName("NowView")).FindName("QuickWinsToggle")

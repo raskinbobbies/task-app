@@ -16,35 +16,96 @@ using TaskApp.Ui.Week;
 
 namespace TaskApp.App.Tests;
 
-/// <summary>Wide Now (docs/ui/WIDE-MODE.md, 2026-12-15): "Up next" beside the card, and the header's Refresh. The real main
-/// window, off screen.</summary>
+/// <summary>Wide Now (docs/ui/WIDE-MODE.md, 2026-12-15): one raised workspace canvas, centered 680 px column, hero task
+/// above borderless compact "Up next", and the header's Refresh. The real main window, off screen.</summary>
 public class WideNowTests
 {
     [Fact]
-    public void Wide_lists_Up_next_in_Nows_order_level_with_the_card() => Run(async t =>
+    public void Wide_stacks_hero_task_above_compact_Up_next_in_a_single_centered_680_px_canvas() => Run(async t =>
     {
         t.Add(8);
-        await t.Show(1280, 800);
+        await t.Show(1320, 800);
         Assert.True(t.Window.Layout.IsWide);
+        var sheet = (Border)t.Window.FindName("Sheet");
+        Assert.Equal(Visibility.Visible, sheet.Visibility);
+        Assert.Equal(1320 - WideLayout.Sidebar, sheet.ActualWidth, 1);
+
+        var column = t.Find<FrameworkElement>(null, "ContentColumn");
+        Assert.Equal(WideLayout.NowCanvas, column.ActualWidth, 0.5);
+
+        // Clean top bar: Quick wins in header before Refresh and Menu; duplicate triage link and footer hint hidden.
+        var quickWins = t.Find<FrameworkElement>(null, "QuickWinsToggle");
+        var refresh = t.Find<Button>("Header.Refresh");
+        var menu = t.Find<Button>("Header.Menu");
+        Assert.True(t.At(quickWins).X < t.At(refresh).X);
+        Assert.True(Math.Abs(t.At(quickWins).Y - t.At(refresh).Y) < 12);
+        Assert.DoesNotContain(t.Visible<FrameworkElement>(), e => e.Name == "CaptureHint");
+        Assert.DoesNotContain(t.Visible<FrameworkElement>(), e => e.Name == "TriageLinkHost");
+
+        // Hero title uses larger hero scale; card drops its outer shadow; Up next sits directly underneath.
+        var summary = t.Find<TextBlock>("Now.Summary");
+        Assert.True(summary.FontSize >= 24);
+        Assert.False(t.Window.NowView.FindName("CardShadow") is UIElement { IsVisible: true });
+
         var list = t.Find<ListBox>("Now.UpNext");
-        Assert.Equal(t.Vm.UpNext.Select(r => r.Summary), Rows(list).Select(r => ((NextRow)r.DataContext).Summary));
-        Assert.Equal(NowViewModel.UpNextMax, Rows(list).Count);
+        var rows = Rows(list);
+        Assert.Equal(t.Vm.UpNext.Select(r => r.Summary), rows.Select(r => ((NextRow)r.DataContext).Summary));
+        Assert.Equal(NowViewModel.UpNextMax, rows.Count);
         Assert.Equal(t.Vm.Next, t.Vm.UpNext.Take(2));
         Assert.DoesNotContain(t.Visible<FrameworkElement>(), e => AutomationProperties.GetAutomationId(e) == "Now.AllTasks"); // "Then" is gone
+        foreach (var row in rows)
+        {
+            Assert.True(row.ActualHeight >= 36 && row.ActualHeight <= 44, $"Expected compact single-line row, got {row.ActualHeight:0.0} px");
+        }
+
         var card = t.Find<FrameworkElement>(null, "Card");
-        var sheet = t.Find<FrameworkElement>(null, "UpNextSheet");
-        Assert.Equal(t.At(card).Y, t.At(sheet).Y, 0.5);
-        Assert.True(t.At(sheet).X >= t.At(card).X + card.ActualWidth + 24);
-        Assert.Equal(WideLayout.Column, card.ActualWidth, 0.5);
+        var upNext = t.Find<FrameworkElement>(null, "UpNextSection");
+        Assert.True(t.At(upNext).Y >= t.At(card).Y + card.ActualHeight - 0.5);
+        Assert.Equal(t.At(card).X, t.At(upNext).X, 0.5);
         var peer = UIElementAutomationPeer.CreatePeerForElement(list);
         Assert.Equal(("Up next", AutomationControlType.List), (peer.GetName(), peer.GetAutomationControlType()));
         Assert.Equal(NowViewModel.UpNextMax, peer.GetChildren().Count);
-        Assert.Equal(t.Vm.UpNext[0].Spoken, UIElementAutomationPeer.CreatePeerForElement(Rows(list)[0]).GetName());
+        Assert.Equal(t.Vm.UpNext[0].Spoken, UIElementAutomationPeer.CreatePeerForElement(rows[0]).GetName());
 
-        t.Reading.Pause(PauseLength.OneHour); // a status line pushes the card down, and Up next with it
+        t.Reading.Pause(PauseLength.OneHour); // a status line pushes the hero and Up next down together
         await t.Settle();
         Assert.True(t.Window.NowView.StatusLines.ActualHeight > 0);
-        Assert.Equal(t.At(card).Y, t.At(sheet).Y, 0.5);
+        Assert.True(t.At(upNext).Y >= t.At(card).Y + card.ActualHeight - 0.5);
+    });
+
+    [Fact]
+    public void Wide_shows_latest_note_or_comment_context_preview_and_hides_it_in_narrow_and_focus() => Run(async t =>
+    {
+        var at = DateTimeOffset.UtcNow.AddDays(-5);
+        var id = Guid.NewGuid();
+        t.Store.Save(new TaskItem
+        {
+            Id = id, Summary = "Draft Q4 budget", Requester = "Sam Rivers", Notes = "First line of note\nSecond line of note",
+            SourceKind = SourceKind.ManualCapture, SourceIds = [Guid.NewGuid().ToString("N")],
+            CreatedAt = at, AskedAt = at, LastTouchedAt = at, State = TaskState.Active,
+        }, TaskEventCause.Owner, at);
+        await t.Show(1280, 800);
+
+        var preview = t.Find<TextBlock>("Now.ContextPreview");
+        Assert.Equal("First line of note Second line of note", preview.Text);
+
+        // Latest timeline comment takes precedence over the older task note.
+        t.Service.AddComment(id, "Waiting on legal sign-off");
+        await t.Vm.RefreshAsync();
+        await t.Settle();
+        Assert.Equal("Waiting on legal sign-off", t.Find<TextBlock>("Now.ContextPreview").Text);
+
+        // Hidden in narrow mode so narrow Now stays unchanged.
+        await t.Resize(440);
+        Assert.DoesNotContain(t.Visible<FrameworkElement>(), e => AutomationProperties.GetAutomationId(e) == "Now.ContextPreview");
+
+        // Hidden while focus timer runs, along with Up next.
+        await t.Resize(1280);
+        Assert.Equal("Waiting on legal sign-off", t.Find<TextBlock>("Now.ContextPreview").Text);
+        await t.Vm.StartFocusCommand.ExecuteAsync(null);
+        await t.Settle();
+        Assert.DoesNotContain(t.Visible<FrameworkElement>(), e => AutomationProperties.GetAutomationId(e) == "Now.ContextPreview");
+        Assert.False(t.Window.NowView.FindName("UpNextSection") is UIElement { IsVisible: true });
     });
 
     [Fact]
@@ -106,6 +167,8 @@ public class WideNowTests
     [InlineData(Key.D)]
     [InlineData(Key.F)]
     [InlineData(Key.N)]
+    [InlineData(Key.S)]
+    [InlineData(Key.M)]
     public void A_focused_row_keeps_the_cards_keys_from_acting(Key key) => Run(async t =>
     {
         t.Add(4);
@@ -181,7 +244,7 @@ public class WideNowTests
         Assert.True(Rows(t.Find<ListBox>("Now.UpNext"))[0].Focus());
         await t.Resize(440);
         Assert.Same(start, Keyboard.FocusedElement);
-        Assert.False(t.Window.NowView.FindName("UpNextSheet") is UIElement { IsVisible: true });
+        Assert.False(t.Window.NowView.FindName("UpNextSection") is UIElement { IsVisible: true });
     });
 
     [Theory]
@@ -322,6 +385,7 @@ public class WideNowTests
         }
 
         public TaskStore Store { get; } = TaskStore.InMemory();
+        public TaskService Service => _service;
         public CoreGateway Core { get; }
         public NowViewModel Vm { get; }
         public TaskDetailViewModel Detail { get; }

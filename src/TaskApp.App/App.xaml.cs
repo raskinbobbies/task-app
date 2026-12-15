@@ -39,6 +39,7 @@ public partial class App : Application
     private bool _storeTemporary;
     private NowViewModel? _now;
     private IWorkspaceOpener? _focusOpener;
+    private FocusPipeServer? _focusServer;
     private CoreGateway? _core;
     private RitualSchedule? _rituals;
     private AppSync? _sync;
@@ -147,6 +148,7 @@ public partial class App : Application
         // Never contact Focus during TASK_DATA_DIR test runs.
         _focusOpener = AppPaths.Current.IsOverridden ? null : new FocusPipeOpener();
         _now.UseWorkspaceOpener(settings.OpenFocusOnStart ? _focusOpener : null);
+        SyncFocusPipeServer(settings.OpenFocusOnStart);
         if (_storeTemporary) _now.MarkStoreTemporary();
         // A test switch in use shows in the tray, so a stray TASK_NOW or --fake-* can't go unnoticed.
         _now.TrayTooltipChanged += text => { _nowTip = text; ApplyTrayTooltip(); };
@@ -775,7 +777,7 @@ public partial class App : Application
     private void UpdateCaptureHint()
     {
         var held = _hotkeyIds.TryGetValue(HotkeySlot.QuickCapture, out var qc) && qc.Id >= 0 ? qc.Text : "";
-        _main?.NowView.SetCaptureHint(held);
+        _main?.SetCaptureHint(held);
         _tray?.SetCaptureHint(held);
     }
 
@@ -831,8 +833,31 @@ public partial class App : Application
         if (_sync is not null) _sync.Status.NeedsOwnAddress = settings.OwnerAddresses.Count == 0;
         _reading?.Apply(settings.ReadingPausedUntil);
         _now?.UseWorkspaceOpener(settings.OpenFocusOnStart ? _focusOpener : null);
+        SyncFocusPipeServer(settings.OpenFocusOnStart);
         _ = _core?.RunAsync(s => s.Options = CoreSettings.OptionsFor(settings, s.Options));
         UpdateCaptureHint(); // off or refused: no hint
+    }
+
+    private void SyncFocusPipeServer(bool enabled)
+    {
+        if (AppPaths.Current.IsOverridden || !enabled || _quitting || _core is null || _now is null)
+        {
+            if (_focusServer is { } old)
+            {
+                _focusServer = null;
+                old.Dispose();
+            }
+            return;
+        }
+        if (_focusServer is not null) return;
+        var server = new FocusPipeServer(
+            _core,
+            Clock,
+            work => Dispatcher.InvokeAsync(work).Task,
+            id => _now.TryKeepGoing(id),
+            () => IsQuitting);
+        _focusServer = server;
+        server.Start();
     }
 
     private void HandleCommand(string command)
@@ -1122,6 +1147,8 @@ public partial class App : Application
         _quitting = true;
         try { _instance?.StopListening(); }
         catch (Exception ex) { AppLog.Error("quit: stop listening", ex); }
+        try { _focusServer?.Stop(); }
+        catch (Exception ex) { AppLog.Error("quit: stop focus pipe", ex); }
         // Whatever fails on the way, the app still quits: a half-closed app would keep running with closed windows.
         try
         {
@@ -1144,6 +1171,7 @@ public partial class App : Application
         AppLog.Error($"unhandled ({source})", ex);
         try { _tray?.Dispose(); } catch (Exception) { }
         try { _hotkeys?.Dispose(); } catch (Exception) { }
+        try { _focusServer?.Dispose(); } catch (Exception) { }
         try { _instance?.Dispose(); } catch (Exception) { }
         // No window or tray to say it yet: without this a failed start looks like nothing happened. Once, as a
         // startup error reaches this twice (dispatcher, then appdomain).
@@ -1226,6 +1254,18 @@ public partial class App : Application
         // says so) instead of handing "open" to a copy that will never show its window.
         try { _instance?.StopListening(); }
         catch (Exception ex) { AppLog.Error("exit: stop listening", ex); }
+        try { _focusServer?.Dispose(); _focusServer = null; }
+        catch (Exception ex) { AppLog.Error("exit: stop focus pipe", ex); }
+        if (!_sessionEnding && _appSettings.OpenFocusOnStart && _focusOpener is { } focusOpener && _now is { Focus: not FocusState.Idle, TopId: { } focusedId })
+        {
+            try
+            {
+                using var cts = new CancellationTokenSource(TimeSpan.FromMilliseconds(250));
+                Task.Run(() => focusOpener.SendTaskStateAsync(new TaskStateUpdate(TaskStateKind.Idle, focusedId), cts.Token))
+                    .Wait(TimeSpan.FromMilliseconds(250));
+            }
+            catch (Exception ex) { AppLog.Error("exit: focus idle state", ex); }
+        }
         try
         {
             FlushSettings();
