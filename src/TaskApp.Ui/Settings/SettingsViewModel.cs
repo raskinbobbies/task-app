@@ -80,6 +80,7 @@ public sealed class SettingsViewModel : Observable, IDisposable
     private readonly StatusViewModel? _install;
     private bool? _fileFound;
     private string? _foundPath;
+    private readonly IWorkspaceOpener? _workspaceOpener;
 
     public SettingsViewModel(AppSettings settings, string settingsPath, IHotkeyRegistrar hotkeys,
         Action<AppSettings> save, Action<string> openFolder, TimeProvider clock, Action<Action>? post = null,
@@ -88,8 +89,9 @@ public sealed class SettingsViewModel : Observable, IDisposable
         IAutostartRegistry? autostart = null, string? exePath = null, Action<string>? openFile = null,
         string? logPath = null, Func<CancellationToken, Task<string?>>? findOutlookAddress = null,
         Action? resumeReading = null, StatusViewModel? modelInstall = null, Func<SubfolderView?>? subfolders = null,
-        OlderMailReader? olderMail = null, bool? showTrackWaiting = null)
+        OlderMailReader? olderMail = null, bool? showTrackWaiting = null, IWorkspaceOpener? workspaceOpener = null)
     {
+        _workspaceOpener = workspaceOpener;
         ShowTrackWaiting = showTrackWaiting ?? WaitingSwitch.Shown;
         // The app's reader outlives this window; without one (tests) the window has a reader of its own.
         ReadOlder = olderMail is not null ? new ReadOlderMailViewModel(olderMail) : new ReadOlderMailViewModel(readOlderMail, post);
@@ -238,8 +240,15 @@ public sealed class SettingsViewModel : Observable, IDisposable
             if (value == _current.Theme || !Enum.IsDefined(value)) return;
             Change(_current with { Theme = value });
             RaiseTheme();
+            if (_current.OpenFocusOnStart && _workspaceOpener is { } opener)
+                PushTheme(opener, value);
         }
     }
+
+    private static void PushTheme(IWorkspaceOpener opener, ThemeMode theme) =>
+        _ = Task.Run(() => opener.SendThemeAsync(theme, CancellationToken.None)).ContinueWith(
+            t => UiLog.Error("focus: set-theme", t.Exception!.GetBaseException()),
+            TaskContinuationOptions.OnlyOnFaulted);
 
     public bool IsThemeSystem { get => Theme == ThemeMode.System; set { if (value) Theme = ThemeMode.System; } }
     public bool IsThemeLight { get => Theme == ThemeMode.Light; set { if (value) Theme = ThemeMode.Light; } }

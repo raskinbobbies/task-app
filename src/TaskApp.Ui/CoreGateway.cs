@@ -6,24 +6,72 @@ namespace TaskApp.Ui;
 /// The UI's way into Core. Every call runs on a background thread so the UI never waits on SQLite;
 /// <see cref="TaskService"/> is already safe to call from several threads.
 /// </summary>
-public sealed class CoreGateway(TaskService service)
+public sealed class CoreGateway
 {
+    private readonly TaskService _service;
     private readonly HashSet<Task> _pending = [];
+    private readonly object _focusGate = new();
+    private IWorkspaceOpener? _workspaceOpener;
+    private Task _focusPush = Task.CompletedTask;
+
+    public CoreGateway(TaskService service)
+    {
+        _service = service;
+        _service.TaskStateChanged += OnTaskStateChanged;
+    }
 
     /// <summary>Raised after an owner action or a capture changed tasks, on the caller's context.</summary>
     public event Action? Changed;
 
-    public TaskService Service => service;
+    public TaskService Service => _service;
+
+    /// <summary>Wires Focus for <c>task-done</c> and <c>task-reopened</c> pushes. Null when the setting is off or in tests.</summary>
+    public void UseWorkspaceOpener(IWorkspaceOpener? opener) => Volatile.Write(ref _workspaceOpener, opener);
 
     /// <summary>Runs a query (or a write nobody needs to hear about, such as marking a task surfaced).</summary>
-    public Task<T> RunAsync<T>(Func<TaskService, T> work) => Track(Task.Run(() => work(service)));
+    public Task<T> RunAsync<T>(Func<TaskService, T> work) => Track(Task.Run(() => work(_service)));
 
     /// <summary>Runs an owner action, then raises <see cref="Changed"/>.</summary>
     public async Task<T> ActAsync<T>(Func<TaskService, T> work)
     {
-        var result = await Track(Task.Run(() => work(service)));
+        var result = await Track(Task.Run(() => work(_service)));
         Changed?.Invoke();
         return result;
+    }
+
+    private void OnTaskStateChanged(Guid taskId, TaskState oldState, TaskState newState)
+    {
+        var opener = Volatile.Read(ref _workspaceOpener);
+        if (opener is null) return;
+        bool? done = (oldState, newState) switch
+        {
+            (not TaskState.Done, TaskState.Done) => true,
+            (TaskState.Done, TaskState.Active or TaskState.Snoozed or TaskState.New) => false,
+            _ => null,
+        };
+        if (done is not { } isDone) return;
+
+        lock (_focusGate)
+        {
+            var previous = _focusPush;
+            _focusPush = PushFocusLifecycleAsync(previous, opener, taskId, isDone);
+        }
+    }
+
+    private static async Task PushFocusLifecycleAsync(Task previous, IWorkspaceOpener opener, Guid taskId, bool done)
+    {
+        try { await previous.ConfigureAwait(false); }
+        catch (Exception) { }
+        try
+        {
+            await Task.Run(() => done
+                ? opener.SendTaskDoneAsync(taskId, CancellationToken.None)
+                : opener.SendTaskReopenedAsync(taskId, CancellationToken.None)).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            UiLog.Error(done ? "focus task-done" : "focus task-reopened", ex);
+        }
     }
 
     /// <summary>Raises <see cref="Changed"/> for tasks written outside the gateway (the background pipeline), on the

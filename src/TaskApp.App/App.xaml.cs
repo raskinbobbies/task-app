@@ -14,6 +14,7 @@ using TaskApp.App.Contacts;
 using TaskApp.App.Export;
 using TaskApp.Ui.Export;
 using TaskApp.Core;
+using TaskApp.Extraction;
 using TaskApp.Ui.Contacts;
 using TaskApp.Pipeline;
 using TaskApp.Ui.Meetings;
@@ -24,6 +25,7 @@ using TaskApp.Ui.Rituals;
 using TaskApp.Ui.Sync;
 using TaskApp.Ui.Week;
 using TaskApp.Ui.Testing;
+using ThemeMode = TaskApp.Ui.Settings.ThemeMode;
 
 namespace TaskApp.App;
 
@@ -147,7 +149,9 @@ public partial class App : Application
         _now = new NowViewModel(core, Clock);
         // Never contact Focus during TASK_DATA_DIR test runs.
         _focusOpener = AppPaths.Current.IsOverridden ? null : new FocusPipeOpener();
-        _now.UseWorkspaceOpener(settings.OpenFocusOnStart ? _focusOpener : null);
+        var focusOpener = settings.OpenFocusOnStart ? _focusOpener : null;
+        core.UseWorkspaceOpener(focusOpener);
+        _now.UseWorkspaceOpener(focusOpener);
         SyncFocusPipeServer(settings.OpenFocusOnStart);
         if (_storeTemporary) _now.MarkStoreTemporary();
         // A test switch in use shows in the tray, so a stray TASK_NOW or --fake-* can't go unnoticed.
@@ -832,7 +836,9 @@ public partial class App : Application
         _sync?.UpdateMailFolders(settings);
         if (_sync is not null) _sync.Status.NeedsOwnAddress = settings.OwnerAddresses.Count == 0;
         _reading?.Apply(settings.ReadingPausedUntil);
-        _now?.UseWorkspaceOpener(settings.OpenFocusOnStart ? _focusOpener : null);
+        var focusOpener = settings.OpenFocusOnStart ? _focusOpener : null;
+        _core?.UseWorkspaceOpener(focusOpener);
+        _now?.UseWorkspaceOpener(focusOpener);
         SyncFocusPipeServer(settings.OpenFocusOnStart);
         _ = _core?.RunAsync(s => s.Options = CoreSettings.OptionsFor(settings, s.Options));
         UpdateCaptureHint(); // off or refused: no hint
@@ -855,9 +861,30 @@ public partial class App : Application
             Clock,
             work => Dispatcher.InvokeAsync(work).Task,
             id => _now.TryKeepGoing(id),
-            () => IsQuitting);
+            () => IsQuitting,
+            onNoteAdded: (id, text) => _now.NotifyNoteAdded(id, text),
+            onSetTheme: ApplyThemeFromFocus,
+            viewNameSuggester: new ViewNameSuggester(() => _sync?.Session.Host?.Generator, new BusyProcessGuard()));
         _focusServer = server;
         server.Start();
+    }
+
+    /// <summary>Applies a theme change sent by Focus over the local pipe without echoing it back or stealing focus.</summary>
+    private void ApplyThemeFromFocus(ThemeMode mode)
+    {
+        if (_quitting) return;
+        try
+        {
+            ApplyHandEdits(disk => disk with { Theme = mode });
+            var next = _appSettings with { Theme = mode };
+            _appSettings = next;
+            ThemeManager.SetMode(mode);
+            try { SaveSettings(next); }
+            catch (SettingsFileBrokenException) { } // already logged and shown
+            catch (Exception ex) { AppLog.Error("settings: save theme from focus", ex); }
+            finally { _settingsVm?.Reload(next); }
+        }
+        catch (Exception ex) { AppLog.Error("focus: apply theme", ex); }
     }
 
     private void HandleCommand(string command)
@@ -1020,7 +1047,8 @@ public partial class App : Application
                     : new TaskApp.App.Shell.RunKeyAutostart(),
                 exePath: Environment.ProcessPath, openFile: OpenFile, resumeReading: () => _reading?.Resume(), modelInstall: _sync?.Status,
                 subfolders: _sync is { } folders ? folders.SubfolderInfo : null,
-                findOutlookAddress: _sync is { CanFindOutlookAddress: true } outlook ? outlook.FindOutlookAddressAsync : null);
+                findOutlookAddress: _sync is { CanFindOutlookAddress: true } outlook ? outlook.FindOutlookAddressAsync : null,
+                workspaceOpener: _focusOpener);
             vm.Applied += ApplySettings;
             // While a field records, Task's own shortcuts are released: Windows would otherwise swallow them (and
             // run them), so one Task already holds could never be picked for another action.

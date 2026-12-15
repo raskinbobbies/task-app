@@ -16,6 +16,8 @@ public sealed class FocusBridgeTests : IDisposable
     {
         public ConcurrentQueue<(Guid Id, string Title, string? MailId)> Calls { get; } = new();
         public ConcurrentQueue<TaskStateUpdate> States { get; } = new();
+        public ConcurrentQueue<(string Op, Guid Id)> Lifecycle { get; } = new();
+        public ConcurrentQueue<ThemeMode> Themes { get; } = new();
         private readonly Func<int, Task<WorkspaceOpenResult>> _reply;
         private int _count;
 
@@ -33,6 +35,24 @@ public sealed class FocusBridgeTests : IDisposable
         public Task SendTaskStateAsync(TaskStateUpdate update, CancellationToken cancellationToken)
         {
             States.Enqueue(update);
+            return Task.CompletedTask;
+        }
+
+        public Task SendTaskDoneAsync(Guid taskId, CancellationToken cancellationToken)
+        {
+            Lifecycle.Enqueue(("task-done", taskId));
+            return Task.CompletedTask;
+        }
+
+        public Task SendTaskReopenedAsync(Guid taskId, CancellationToken cancellationToken)
+        {
+            Lifecycle.Enqueue(("task-reopened", taskId));
+            return Task.CompletedTask;
+        }
+
+        public Task SendThemeAsync(ThemeMode theme, CancellationToken cancellationToken)
+        {
+            Themes.Enqueue(theme);
             return Task.CompletedTask;
         }
     }
@@ -341,6 +361,200 @@ public sealed class FocusBridgeTests : IDisposable
         Assert.True(vm.IsIdle || vm.IsEmpty);
         Assert.Equal(TaskStateKind.Idle, opener.States.ElementAt(1).State);
         Assert.Equal(task.Id, opener.States.ElementAt(1).TaskId);
+    }
+
+    [Fact]
+    public async Task CoreGateway_sends_task_done_on_Done_and_task_reopened_on_Undo_and_Reopen()
+    {
+        var task = _h.Add("Send Q3 numbers", kind: SourceKind.Email, sourceId: "mail-reopen-1");
+        var dropped = _h.Add("Not mine task");
+        var opener = new FakeOpener(WorkspaceOpenResult.Opened);
+        _h.Core.UseWorkspaceOpener(opener);
+        var vm = Vm();
+        vm.UseWorkspaceOpener(opener);
+        await vm.RefreshAsync();
+
+        // Done from Now sends task-done.
+        var topId = vm.TopId!.Value;
+        await vm.DoneCommand.ExecuteAsync();
+        await WaitUntilAsync(() => opener.Lifecycle.Count == 1);
+        Assert.Equal(("task-done", topId), opener.Lifecycle.ElementAt(0));
+
+        // Undo from Now sends task-reopened in order.
+        await vm.UndoCommand.ExecuteAsync();
+        await WaitUntilAsync(() => opener.Lifecycle.Count == 2);
+        Assert.Equal(("task-reopened", topId), opener.Lifecycle.ElementAt(1));
+
+        // Drop does not send task-done.
+        await _h.Core.ActAsync(s => s.Drop(dropped.Id));
+        await Task.Delay(50);
+        Assert.Equal(2, opener.Lifecycle.Count);
+
+        // Done then flagged-mail Reopen sends task-done then task-reopened.
+        await _h.Core.ActAsync(s => s.Done(task.Id));
+        await WaitUntilAsync(() => opener.Lifecycle.Count == 3);
+        Assert.Equal(("task-done", task.Id), opener.Lifecycle.ElementAt(2));
+
+        var msg = new SourceMessage(
+            "mail-reopen-1", SourceKind.Email, "Alex", null, [], [], "Send Q3 numbers", "Please send",
+            _h.Clock.GetUtcNow(), null);
+        var ask = new ExtractedAsk("mail-reopen-1", true, "Send Q3 numbers", "Alex", null, Effort.Quick, 1.0);
+        await _h.Core.ActAsync(s => s.Ingest(msg, new ExtractionResult("mail-reopen-1", ExtractionStatus.Completed, [ask]), ownerFlagged: true));
+        await WaitUntilAsync(() => opener.Lifecycle.Count == 4);
+        Assert.Equal(("task-reopened", task.Id), opener.Lifecycle.ElementAt(3));
+
+        // Setting off (null opener) sends nothing.
+        _h.Core.UseWorkspaceOpener(null);
+        await _h.Core.ActAsync(s => s.Done(task.Id));
+        await Task.Delay(50);
+        Assert.Equal(4, opener.Lifecycle.Count);
+    }
+
+    [Fact]
+    public async Task NotifyNoteAdded_pushes_updated_nextStep_only_when_task_is_running()
+    {
+        var task = _h.Add("Send Q3 numbers");
+        var opener = new FakeOpener(WorkspaceOpenResult.Opened);
+        var vm = Vm();
+        vm.UseWorkspaceOpener(opener);
+        await vm.RefreshAsync();
+
+        // Idle: no push.
+        vm.NotifyNoteAdded(task.Id, "Waiting on Samira");
+        await Task.Delay(50);
+        Assert.Empty(opener.States);
+
+        // Running: pushes updated nextStep with current endsAt.
+        var expectedEndsAt = _h.Clock.GetUtcNow() + NowViewModel.FocusLength;
+        await vm.StartFocusCommand.ExecuteAsync();
+        await WaitUntilAsync(() => opener.States.Count == 1);
+
+        vm.NotifyNoteAdded(task.Id, "Waiting on\r\nSamira's Q3 numbers");
+        await WaitUntilAsync(() => opener.States.Count == 2);
+        var updated = opener.States.ElementAt(1);
+        Assert.Equal(TaskStateKind.Running, updated.State);
+        Assert.Equal(task.Id, updated.TaskId);
+        Assert.Equal(expectedEndsAt, updated.EndsAt);
+        Assert.Equal("Waiting on Samira's Q3 numbers", updated.NextStep);
+
+        // Different task id: no push.
+        vm.NotifyNoteAdded(Guid.NewGuid(), "Other task note");
+        await Task.Delay(50);
+        Assert.Equal(2, opener.States.Count);
+    }
+
+    [Fact]
+    public async Task CreateFromFocus_direct_creates_deduplicates_and_reopens_by_mail()
+    {
+        var opener = new FakeOpener(WorkspaceOpenResult.Opened);
+        _h.Core.UseWorkspaceOpener(opener);
+
+        // Non-mail task: created directly into Active as ManualCapture.
+        var web = _h.Service.CreateFromFocus("Review vendor portal");
+        Assert.Equal(FocusCreateOutcome.Created, web.Outcome);
+        Assert.Equal(TaskState.Active, web.Task.State);
+        Assert.Equal(TaskDirection.Owed, web.Task.Direction);
+        Assert.Equal(SourceKind.ManualCapture, web.Task.SourceKind);
+        Assert.Equal("Review vendor portal", web.Task.Summary);
+        Assert.Null(TaskMail.IdOf(web.Task));
+
+        // Email task: created directly into Active as Email with mail EntryId for Open in Outlook.
+        const string entryId = "00000000112233445566778899AABBCC";
+        var email = _h.Service.CreateFromFocus("Re: Q3 vendor quotes approved", entryId);
+        Assert.Equal(FocusCreateOutcome.Created, email.Outcome);
+        Assert.Equal(TaskState.Active, email.Task.State);
+        Assert.Equal(SourceKind.Email, email.Task.SourceKind);
+        Assert.Equal(entryId, TaskMail.IdOf(email.Task));
+        Assert.Contains(entryId, email.Task.SourceIds);
+
+        // Same mail while open -> Existing, same task id, no duplicate.
+        var dup = _h.Service.CreateFromFocus("Re: Q3 vendor quotes approved", entryId);
+        Assert.Equal(FocusCreateOutcome.Existing, dup.Outcome);
+        Assert.Equal(email.Task.Id, dup.Task.Id);
+        Assert.Equal(2, _h.Service.AllTasks().Count);
+
+        // Mark Done, then CreateFromFocus with same mail -> Reopened to Active, Reopened event, task-reopened push.
+        _h.Clock.Advance(TimeSpan.FromMinutes(1));
+        _h.Service.Done(email.Task.Id);
+        await WaitUntilAsync(() => opener.Lifecycle.Count == 1);
+        Assert.Equal(("task-done", email.Task.Id), opener.Lifecycle.ElementAt(0));
+
+        _h.Clock.Advance(TimeSpan.FromMinutes(1));
+        var reopened = _h.Service.CreateFromFocus("Re: Q3 vendor quotes approved", entryId);
+        Assert.Equal(FocusCreateOutcome.Reopened, reopened.Outcome);
+        Assert.Equal(email.Task.Id, reopened.Task.Id);
+        Assert.Equal(TaskState.Active, reopened.Task.State);
+        Assert.Null(reopened.Task.ClosedAt);
+        Assert.Null(reopened.Task.SnoozedUntil);
+        Assert.Contains(_h.Service.History(email.Task.Id), e => e.Kind == TaskEventKind.Reopened);
+        await WaitUntilAsync(() => opener.Lifecycle.Count == 2);
+        Assert.Equal(("task-reopened", email.Task.Id), opener.Lifecycle.ElementAt(1));
+
+        // Dropped task with mail also reopens to Active.
+        _h.Clock.Advance(TimeSpan.FromMinutes(1));
+        _h.Service.Drop(email.Task.Id);
+        _h.Clock.Advance(TimeSpan.FromMinutes(1));
+        var reopenedDropped = _h.Service.CreateFromFocus("Re: Q3 vendor quotes approved", entryId);
+        Assert.Equal(FocusCreateOutcome.Reopened, reopenedDropped.Outcome);
+        Assert.Equal(email.Task.Id, reopenedDropped.Task.Id);
+        Assert.Equal(TaskState.Active, reopenedDropped.Task.State);
+    }
+
+    [Fact]
+    public async Task Settings_theme_change_pushes_set_theme_only_on_explicit_user_edit_when_bridge_is_on()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "task-focus-theme-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            var path = Path.Combine(dir, "settings.json");
+            var store = new SettingsStore(path);
+            var opener = new FakeOpener(WorkspaceOpenResult.Opened);
+            var timers = new ManualTimers();
+
+            // Bridge off by default: opening Settings or changing Theme sends nothing.
+            var initial = store.Load().Settings;
+            using var vm = new SettingsViewModel(initial, path, new DummyRegistrar(), store.Save, _ => { }, timers,
+                findModel: _ => Task.FromResult<string?>(null), workspaceOpener: opener);
+
+            await Task.Delay(50);
+            Assert.Empty(opener.Themes);
+
+            vm.Theme = ThemeMode.Dark;
+            await Task.Delay(50);
+            Assert.Empty(opener.Themes);
+
+            // Turn bridge on: explicit user Theme change pushes set-theme.
+            vm.OpenFocusOnStart = true;
+            vm.Theme = ThemeMode.Light;
+            await WaitUntilAsync(() => opener.Themes.Count == 1);
+            Assert.Equal(ThemeMode.Light, Assert.Single(opener.Themes));
+
+            vm.Theme = ThemeMode.Dark;
+            await WaitUntilAsync(() => opener.Themes.Count == 2);
+            Assert.Equal(ThemeMode.Dark, opener.Themes.ElementAt(1));
+
+            vm.Theme = ThemeMode.System;
+            await WaitUntilAsync(() => opener.Themes.Count == 3);
+            Assert.Equal(ThemeMode.System, opener.Themes.ElementAt(2));
+
+            // Flush, then Reload (simulating hand edit or inbound set-theme from Focus): never echoes.
+            vm.Flush();
+            vm.Reload(vm.Current with { Theme = ThemeMode.Dark });
+            Assert.Equal(ThemeMode.Dark, vm.Theme);
+            await Task.Delay(50);
+            Assert.Equal(3, opener.Themes.Count);
+
+            // Turning bridge back off suppresses subsequent Theme pushes.
+            vm.OpenFocusOnStart = false;
+            vm.Theme = ThemeMode.Light;
+            await Task.Delay(50);
+            Assert.Equal(3, opener.Themes.Count);
+        }
+        finally
+        {
+            Directory.Delete(dir, recursive: true);
+        }
     }
 
     private sealed class DummyRegistrar : IHotkeyRegistrar

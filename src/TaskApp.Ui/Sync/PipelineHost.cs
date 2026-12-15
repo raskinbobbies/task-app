@@ -115,6 +115,9 @@ public sealed class PipelineHost : IAsyncDisposable
 
     public bool HasModel => _model.Current is not null;
 
+    /// <summary>The loaded model's text generator, if any (used for local view-name suggestions).</summary>
+    public ITextGenerator? Generator => (_model.Current as IGeneratorSource)?.Generator;
+
     /// <summary>Whether the model's weights are in memory now: false while none is loaded and after an idle unload
     /// (<see cref="ExtractorOptions.UnloadAfterIdle"/>), when <see cref="HasModel"/> stays true.</summary>
     public bool ModelInMemory => _model.Current switch

@@ -23,6 +23,15 @@ public enum IngestOutcome
 
 public sealed record IngestResult(IngestOutcome Outcome, TaskItem? Task);
 
+public enum FocusCreateOutcome
+{
+    Created,
+    Existing,
+    Reopened,
+}
+
+public sealed record FocusCreateResult(FocusCreateOutcome Outcome, TaskItem Task);
+
 /// <summary>A contact with active tasks: <paramref name="Active"/> the owner owes them, <paramref name="Waiting"/> waiting
 /// on them (docs/SENT-ITEMS.md, F7).</summary>
 /// <param name="OwnWaiting">How many of <paramref name="Active"/> the owner marked "Waiting on someone" (<see cref="TaskProgress.Waiting"/>).</param>
@@ -55,6 +64,13 @@ public sealed partial class TaskService(TaskStore store, CoreOptions options, Ti
     private CoreOptions _options = options.Validate();
 
     private readonly ContactResolver _contacts = new(store, clock, log);
+
+    /// <summary>Raised after a committed save changes a task's <see cref="TaskState"/> (outside the store lock).</summary>
+    public event Action<Guid, TaskState, TaskState>? TaskStateChanged
+    {
+        add => store.TaskStateChanged += value;
+        remove => store.TaskStateChanged -= value;
+    }
 
     /// <summary>Setting it updates the owner contact when the owner's name, aliases or addresses changed.</summary>
     public CoreOptions Options
@@ -658,6 +674,65 @@ public sealed partial class TaskService(TaskStore store, CoreOptions options, Ti
 
     /// <summary>Triage "Keep": the task becomes active.</summary>
     public TaskItem Keep(Guid id) => Act(id, t => t with { State = TaskState.Active, SnoozedUntil = null, CarriedOverTo = null });
+
+    /// <summary>
+    /// Direct-creates a task from Focus ("Make this a task") straight into <see cref="TaskState.Active"/>.
+    /// When <paramref name="mailId"/> (an Outlook EntryId) is given and a task already holds that source, an open task
+    /// is returned untouched (<see cref="FocusCreateOutcome.Existing"/>) and a closed task is reopened to Active
+    /// (<see cref="FocusCreateOutcome.Reopened"/>).
+    /// </summary>
+    public FocusCreateResult CreateFromFocus(string title, string? mailId = null)
+    {
+        if (string.IsNullOrWhiteSpace(title))
+            throw new ArgumentException("A task needs a title.", nameof(title));
+        var cleanTitle = title.Trim();
+        var cleanMail = string.IsNullOrWhiteSpace(mailId) ? null : mailId.Trim();
+
+        return store.Atomic(() =>
+        {
+            if (cleanMail is not null)
+            {
+                var existing = store.FindBySourceId(cleanMail) ?? store.FindBySourceIdPrefix(cleanMail + "#");
+                if (existing is not null)
+                {
+                    if (existing.IsOpen) return new FocusCreateResult(FocusCreateOutcome.Existing, existing);
+                    var reopened = Act(existing.Id, t =>
+                    {
+                        var r = t with
+                        {
+                            State = TaskState.Active,
+                            ClosedAt = null,
+                            NotMine = false,
+                            SnoozedUntil = null,
+                            CarriedOverTo = null,
+                            FlaggedAt = UtcNow,
+                        };
+                        if (t.Direction == TaskDirection.Waiting)
+                            r = r with
+                            {
+                                AnsweredAt = null,
+                                Chases = 0,
+                                ChaseAt = AddWorkingDays(UtcNow, ChaseAfterWorkingDays, clock.LocalTimeZone),
+                            };
+                        return r;
+                    });
+                    return new FocusCreateResult(FocusCreateOutcome.Reopened, reopened);
+                }
+            }
+
+            var now = UtcNow;
+            var sourceId = cleanMail ?? $"focus-{Guid.NewGuid():N}";
+            var kind = cleanMail is not null ? SourceKind.Email : SourceKind.ManualCapture;
+            var message = new SourceMessage(sourceId, kind, ContactResolver.Self, null, [], [], cleanTitle, cleanTitle, now, null);
+            var ask = new ExtractedAsk(sourceId, IsAsk: true, Summary: cleanTitle, Requester: ContactResolver.Self,
+                DueAt: null, Effort: Effort.Unknown, Confidence: 1.0);
+            var ingested = IngestCore(message, ask, sourceId, mergeByConversation: false, cause: TaskEventCause.Owner);
+            var task = ingested.Task ?? throw new InvalidOperationException($"Focus task not created ({ingested.Outcome}).");
+            if (ingested.Outcome == IngestOutcome.Created)
+                task = Act(task.Id, t => t with { State = TaskState.Active });
+            return new FocusCreateResult(FocusCreateOutcome.Created, task);
+        });
+    }
 
     public TaskItem Snooze(Guid id, DateTimeOffset until)
     {

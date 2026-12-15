@@ -6,8 +6,11 @@ using System.Windows;
 using System.Windows.Controls;
 using TaskApp.App.Shell;
 using TaskApp.Core;
+using TaskApp.Extraction;
 using TaskApp.Ui;
 using TaskApp.Ui.Now;
+using TaskApp.Ui.Settings;
+using ThemeMode = TaskApp.Ui.Settings.ThemeMode;
 using static TaskApp.App.Tests.FocusAfterActionsTests;
 
 namespace TaskApp.App.Tests;
@@ -176,6 +179,9 @@ public sealed class FocusBridgeTests
     {
         public Task<WorkspaceOpenResult> OpenTaskAsync(Guid taskId, string title, string? mailId, CancellationToken cancellationToken) => task;
         public Task SendTaskStateAsync(TaskStateUpdate update, CancellationToken cancellationToken) => Task.CompletedTask;
+        public Task SendTaskDoneAsync(Guid taskId, CancellationToken cancellationToken) => Task.CompletedTask;
+        public Task SendTaskReopenedAsync(Guid taskId, CancellationToken cancellationToken) => Task.CompletedTask;
+        public Task SendThemeAsync(ThemeMode theme, CancellationToken cancellationToken) => Task.CompletedTask;
     }
 
     private sealed class FixedClock(DateTimeOffset utcNow, TimeZoneInfo? zone = null) : TimeProvider
@@ -444,5 +450,539 @@ public sealed class FocusBridgeTests
 
         await Task.Delay(100);
         Assert.Empty(logs);
+    }
+
+    [Fact]
+    public async Task Opener_sends_task_done_and_task_reopened_serialized_on_pipe()
+    {
+        var pipe = UniquePipe();
+        var received = new List<string>();
+        var serverTask = Task.Run(async () =>
+        {
+            for (var i = 0; i < 2; i++)
+            {
+                await using var server = CreateServer(pipe);
+                await server.WaitForConnectionAsync();
+                using var reader = new StreamReader(server, Encoding.UTF8, detectEncodingFromByteOrderMarks: false, leaveOpen: true);
+                received.Add((await reader.ReadLineAsync())!);
+                await server.WriteAsync(Encoding.UTF8.GetBytes("""{"v":1,"ok":true,"result":"ok"}""" + "\n"));
+                server.WaitForPipeDrain();
+            }
+        });
+
+        var opener = new FocusPipeOpener(pipe);
+        var id = Guid.NewGuid();
+        var t1 = opener.SendTaskDoneAsync(id, CancellationToken.None);
+        var t2 = opener.SendTaskReopenedAsync(id, CancellationToken.None);
+        await Task.WhenAll(t1, t2);
+        await serverTask.WaitAsync(TimeSpan.FromSeconds(5));
+
+        Assert.Equal(2, received.Count);
+        Assert.Equal($$$"""{"v":1,"op":"task-done","task":"{{{id:N}}}"}""", received[0]);
+        Assert.Equal($$$"""{"v":1,"op":"task-reopened","task":"{{{id:N}}}"}""", received[1]);
+    }
+
+    [Fact]
+    public async Task Pipe_server_handles_add_note_live_nextStep_push_and_guards()
+    {
+        var clock = new FixedClock(new DateTimeOffset(2026, 12, 15, 10, 0, 0, TimeSpan.Zero));
+        var (store, core, task) = CreateStoreWithTask(clock, "Send Q3 numbers");
+        using var _ = store;
+        var dropped = AddTask(store, clock, "Dropped task", TaskState.Dropped);
+
+        var focusPipe = UniquePipe();
+        var pushedStates = new List<string>();
+        var focusServerTask = Task.Run(async () =>
+        {
+            // Expects: 1) open-task, 2) task-state (running, no nextStep), 3) task-state (running, updated nextStep).
+            for (var i = 0; i < 3; i++)
+            {
+                await using var fs = CreateServer(focusPipe);
+                await fs.WaitForConnectionAsync();
+                using var reader = new StreamReader(fs, Encoding.UTF8, detectEncodingFromByteOrderMarks: false, leaveOpen: true);
+                pushedStates.Add((await reader.ReadLineAsync())!);
+                var reply = i == 0 ? """{"v":1,"ok":true,"result":"opened"}""" : """{"v":1,"ok":true,"result":"ok"}""";
+                await fs.WriteAsync(Encoding.UTF8.GetBytes(reply + "\n"));
+                fs.WaitForPipeDrain();
+            }
+        });
+
+        var opener = new FocusPipeOpener(focusPipe);
+        var now = new NowViewModel(core, clock);
+        now.UseWorkspaceOpener(opener);
+        await now.RefreshAsync();
+        await now.StartFocusCommand.ExecuteAsync();
+
+        var pipe = UniquePipe();
+        using var server = new FocusPipeServer(
+            pipe, core, clock, f => Task.FromResult(f()), now.TryKeepGoing, () => false, _ => { },
+            onNoteAdded: now.NotifyNoteAdded);
+        server.Start();
+
+        // Valid add-note appends TaskEventKind.Comment and pushes live task-state.
+        var longNote = "Waiting on\r\nSamira's Q3 marketing numbers " + new string('x', 220);
+        var rOk = await SendJsonAsync(pipe, $$$"""{"v":1,"op":"add-note","task":"{{{task.Id:N}}}","text":"{{{longNote.Replace("\r", "\\r").Replace("\n", "\\n")}}}"}""");
+        Assert.Equal("""{"v":1,"ok":true,"result":"ok"}""", rOk);
+
+        var comment = Assert.Single(core.Service.History(task.Id), e => e.Kind == TaskEventKind.Comment);
+        Assert.NotNull(comment.Text);
+        Assert.True(comment.Text!.Length <= WorkspaceOpen.MaxNextStepLength);
+        Assert.StartsWith("Waiting on Samira's Q3 marketing numbers ", comment.Text);
+
+        await focusServerTask.WaitAsync(TimeSpan.FromSeconds(5));
+        using var liveDoc = JsonDocument.Parse(pushedStates[2]);
+        Assert.Equal("task-state", liveDoc.RootElement.GetProperty("op").GetString());
+        Assert.Equal("running", liveDoc.RootElement.GetProperty("state").GetString());
+        Assert.Equal(comment.Text, liveDoc.RootElement.GetProperty("nextStep").GetString());
+
+        // Blank / whitespace / missing text -> bad-request.
+        Assert.Equal("""{"v":1,"ok":false,"error":"bad-request"}""",
+            await SendJsonAsync(pipe, $$$"""{"v":1,"op":"add-note","task":"{{{task.Id:N}}}","text":"   \r\n\t  "}"""));
+        Assert.Equal("""{"v":1,"ok":false,"error":"bad-request"}""",
+            await SendJsonAsync(pipe, $$$"""{"v":1,"op":"add-note","task":"{{{task.Id:N}}}"}"""));
+
+        // Unknown field -> dropped (null).
+        Assert.Null(await SendJsonAsync(pipe, $$$"""{"v":1,"op":"add-note","task":"{{{task.Id:N}}}","text":"hi","extra":1}"""));
+
+        // Unknown task -> not-found.
+        Assert.Equal("""{"v":1,"ok":false,"error":"not-found"}""",
+            await SendJsonAsync(pipe, $$$"""{"v":1,"op":"add-note","task":"{{{Guid.NewGuid():N}}}","text":"Note"}"""));
+
+        // Dropped task -> already-done.
+        Assert.Equal("""{"v":1,"ok":false,"error":"already-done"}""",
+            await SendJsonAsync(pipe, $$$"""{"v":1,"op":"add-note","task":"{{{dropped.Id:N}}}","text":"Note"}"""));
+
+        // Done task -> already-done.
+        core.Service.Done(task.Id);
+        Assert.Equal("""{"v":1,"ok":false,"error":"already-done"}""",
+            await SendJsonAsync(pipe, $$$"""{"v":1,"op":"add-note","task":"{{{task.Id:N}}}","text":"Note"}"""));
+    }
+
+    [Fact]
+    public async Task Complete_task_over_pipe_triggers_outbound_task_done()
+    {
+        var clock = new FixedClock(new DateTimeOffset(2026, 12, 15, 10, 0, 0, TimeSpan.Zero));
+        var (store, core, task) = CreateStoreWithTask(clock, "Send Q3 numbers");
+        using var _ = store;
+
+        var focusPipe = UniquePipe();
+        var doneReceived = ServeOneAsync(focusPipe, """{"v":1,"ok":true,"result":"ok"}""");
+        core.UseWorkspaceOpener(new FocusPipeOpener(focusPipe));
+
+        var pipe = UniquePipe();
+        using var server = new FocusPipeServer(pipe, core, clock, f => Task.FromResult(f()), _ => false, () => false, _ => { });
+        server.Start();
+
+        var reply = await SendJsonAsync(pipe, $$$"""{"v":1,"op":"complete-task","task":"{{{task.Id:N}}}"}""");
+        Assert.Equal("""{"v":1,"ok":true,"result":"ok"}""", reply);
+
+        var pushed = await doneReceived.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal($$$"""{"v":1,"op":"task-done","task":"{{{task.Id:N}}}"}""", pushed);
+    }
+
+    [Fact]
+    public async Task Pipe_server_handles_create_task_for_web_app_and_email_with_dedup_and_reopen()
+    {
+        var clock = new FixedClock(new DateTimeOffset(2026, 12, 15, 10, 0, 0, TimeSpan.Zero));
+        using var store = TaskStore.InMemory();
+        var service = new TaskService(store, new CoreOptions(), clock);
+        var core = new CoreGateway(service);
+        var changedCount = 0;
+        core.Changed += () => Interlocked.Increment(ref changedCount);
+
+        var pipe = UniquePipe();
+        using var server = new FocusPipeServer(pipe, core, clock, f => Task.FromResult(f()), _ => false, () => false, _ => { });
+        server.Start();
+
+        // source:"web" creates a new Active task, sanitizes/clamps title, triggers CoreGateway.Changed.
+        var longTitle = "Line 1\r\nLine 2\t" + new string('a', 120);
+        var webReply = await SendJsonAsync(pipe, $$$"""{"v":1,"op":"create-task","title":"{{{longTitle.Replace("\r", "\\r").Replace("\n", "\\n").Replace("\t", "\\t")}}}","source":"web"}""");
+        Assert.NotNull(webReply);
+        using (var doc = JsonDocument.Parse(webReply!))
+        {
+            Assert.Equal(1, doc.RootElement.GetProperty("v").GetInt32());
+            Assert.True(doc.RootElement.GetProperty("ok").GetBoolean());
+            Assert.Equal("created", doc.RootElement.GetProperty("result").GetString());
+            var idText = doc.RootElement.GetProperty("task").GetString()!;
+            Assert.Equal(32, idText.Length);
+            Assert.True(Guid.TryParseExact(idText, "N", out var webId));
+            var webTask = service.Get(webId)!;
+            Assert.Equal(TaskState.Active, webTask.State);
+            Assert.Equal(SourceKind.ManualCapture, webTask.SourceKind);
+            Assert.True(webTask.Summary.Length <= WorkspaceOpen.MaxTitleLength);
+            Assert.StartsWith("Line 1 Line 2 ", webTask.Summary);
+        }
+        Assert.Equal(1, Volatile.Read(ref changedCount));
+
+        // source:"app" with null/empty mail creates a new Active task.
+        var appReply = await SendJsonAsync(pipe, """{"v":1,"op":"create-task","title":"Check budget sheet","mail":null,"source":"app"}""");
+        using (var doc = JsonDocument.Parse(appReply!))
+        {
+            Assert.True(doc.RootElement.GetProperty("ok").GetBoolean());
+            Assert.Equal("created", doc.RootElement.GetProperty("result").GetString());
+            Assert.True(Guid.TryParseExact(doc.RootElement.GetProperty("task").GetString(), "N", out var appId));
+            Assert.Equal(TaskState.Active, service.Get(appId)!.State);
+        }
+        Assert.Equal(2, Volatile.Read(ref changedCount));
+
+        // source:"email" + mail creates an Active Email task with mail EntryId attached.
+        const string entryId = "00000000AABBCCDDEEFF001122334455";
+        var emailReply = await SendJsonAsync(pipe, $$$"""{"v":1,"op":"create-task","title":"Re: Q3 vendor quotes approved","mail":"{{{entryId}}}","source":"email"}""");
+        Guid emailId;
+        using (var doc = JsonDocument.Parse(emailReply!))
+        {
+            Assert.True(doc.RootElement.GetProperty("ok").GetBoolean());
+            Assert.Equal("created", doc.RootElement.GetProperty("result").GetString());
+            emailId = Guid.ParseExact(doc.RootElement.GetProperty("task").GetString()!, "N");
+            var emailTask = service.Get(emailId)!;
+            Assert.Equal(TaskState.Active, emailTask.State);
+            Assert.Equal(SourceKind.Email, emailTask.SourceKind);
+            Assert.Equal(entryId, TaskMail.IdOf(emailTask));
+        }
+        Assert.Equal(3, Volatile.Read(ref changedCount));
+
+        // Calling create-task again with the same mail while open -> "existing", same task ID, no duplicate.
+        var existingReply = await SendJsonAsync(pipe, $$$"""{"v":1,"op":"create-task","title":"Re: Q3 vendor quotes approved","mail":"{{{entryId}}}","source":"email"}""");
+        Assert.Equal($$$"""{"v":1,"ok":true,"result":"existing","task":"{{{emailId:N}}}"}""", existingReply);
+        Assert.Equal(3, service.AllTasks().Count);
+        Assert.Equal(3, Volatile.Read(ref changedCount));
+
+        // Mark Done, then create-task with same mail -> "reopened" to Active, same task ID, triggers Changed.
+        clock.Now += TimeSpan.FromMinutes(1);
+        service.Done(emailId);
+        clock.Now += TimeSpan.FromMinutes(1);
+        var reopenedReply = await SendJsonAsync(pipe, $$$"""{"v":1,"op":"create-task","title":"Re: Q3 vendor quotes approved","mail":"{{{entryId}}}","source":"email"}""");
+        Assert.Equal($$$"""{"v":1,"ok":true,"result":"reopened","task":"{{{emailId:N}}}"}""", reopenedReply);
+        Assert.Equal(TaskState.Active, service.Get(emailId)!.State);
+        Assert.Contains(service.History(emailId), e => e.Kind == TaskEventKind.Reopened);
+        Assert.Equal(4, Volatile.Read(ref changedCount));
+    }
+
+    [Fact]
+    public async Task Pipe_server_create_task_rejects_invalid_requests()
+    {
+        var clock = new FixedClock(new DateTimeOffset(2026, 12, 15, 10, 0, 0, TimeSpan.Zero));
+        using var store = TaskStore.InMemory();
+        var service = new TaskService(store, new CoreOptions(), clock);
+        var core = new CoreGateway(service);
+
+        var pipe = UniquePipe();
+        using var server = new FocusPipeServer(pipe, core, clock, f => Task.FromResult(f()), _ => false, () => false, _ => { });
+        server.Start();
+
+        const string badRequest = """{"v":1,"ok":false,"error":"bad-request"}""";
+
+        // Blank / whitespace / missing title.
+        Assert.Equal(badRequest, await SendJsonAsync(pipe, """{"v":1,"op":"create-task","title":"   \r\n\t  ","source":"web"}"""));
+        Assert.Equal(badRequest, await SendJsonAsync(pipe, """{"v":1,"op":"create-task","source":"web"}"""));
+
+        // Invalid / missing source.
+        Assert.Equal(badRequest, await SendJsonAsync(pipe, """{"v":1,"op":"create-task","title":"Task","source":"slack"}"""));
+        Assert.Equal(badRequest, await SendJsonAsync(pipe, """{"v":1,"op":"create-task","title":"Task"}"""));
+
+        // Invalid mail (whitespace-only, control chars, embedded space, too long, non-string).
+        Assert.Equal(badRequest, await SendJsonAsync(pipe, """{"v":1,"op":"create-task","title":"Task","mail":"   ","source":"email"}"""));
+        Assert.Equal(badRequest, await SendJsonAsync(pipe, """{"v":1,"op":"create-task","title":"Task","mail":"abc\ndef","source":"email"}"""));
+        Assert.Equal(badRequest, await SendJsonAsync(pipe, """{"v":1,"op":"create-task","title":"Task","mail":"abc def","source":"email"}"""));
+        Assert.Equal(badRequest, await SendJsonAsync(pipe, $$$"""{"v":1,"op":"create-task","title":"Task","mail":"{{{new string('A', FocusPipeServer.MaxMailIdLength + 1)}}}","source":"email"}"""));
+        Assert.Equal(badRequest, await SendJsonAsync(pipe, """{"v":1,"op":"create-task","title":"Task","mail":123,"source":"email"}"""));
+
+        // Unknown JSON property -> bad-request.
+        Assert.Equal(badRequest, await SendJsonAsync(pipe, """{"v":1,"op":"create-task","title":"Task","source":"web","extra":1}"""));
+
+        Assert.Empty(service.AllTasks());
+    }
+
+    [Fact]
+    public async Task Opener_sends_set_theme_for_system_light_and_dark_serialized_on_pipe()
+    {
+        var pipe = UniquePipe();
+        var received = new List<string>();
+        var serverTask = Task.Run(async () =>
+        {
+            for (var i = 0; i < 3; i++)
+            {
+                await using var server = CreateServer(pipe);
+                await server.WaitForConnectionAsync();
+                using var reader = new StreamReader(server, Encoding.UTF8, detectEncodingFromByteOrderMarks: false, leaveOpen: true);
+                received.Add((await reader.ReadLineAsync())!);
+                await server.WriteAsync(Encoding.UTF8.GetBytes("""{"v":1,"ok":true,"result":"ok"}""" + "\n"));
+                server.WaitForPipeDrain();
+            }
+        });
+
+        var opener = new FocusPipeOpener(pipe);
+        await Task.WhenAll(
+            opener.SendThemeAsync(ThemeMode.Dark, CancellationToken.None),
+            opener.SendThemeAsync(ThemeMode.Light, CancellationToken.None),
+            opener.SendThemeAsync(ThemeMode.System, CancellationToken.None));
+        await serverTask.WaitAsync(TimeSpan.FromSeconds(5));
+
+        Assert.Equal(3, received.Count);
+        Assert.Equal("""{"v":1,"op":"set-theme","theme":"dark"}""", received[0]);
+        Assert.Equal("""{"v":1,"op":"set-theme","theme":"light"}""", received[1]);
+        Assert.Equal("""{"v":1,"op":"set-theme","theme":"system"}""", received[2]);
+    }
+
+    [Fact]
+    public async Task Pipe_server_handles_set_theme_saves_reloads_settings_without_echo_and_guards_invalid_requests()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "task-focus-pipe-theme-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            var clock = new FixedClock(new DateTimeOffset(2026, 12, 15, 10, 0, 0, TimeSpan.Zero));
+            using var store = TaskStore.InMemory();
+            var service = new TaskService(store, new CoreOptions(), clock);
+            var core = new CoreGateway(service);
+
+            var settingsPath = Path.Combine(dir, "settings.json");
+            var settingsStore = new SettingsStore(settingsPath);
+            var appSettings = new AppSettings { OpenFocusOnStart = true, Theme = ThemeMode.System };
+            settingsStore.Save(appSettings);
+
+            var echoCount = 0;
+            var spyOpener = new SpyThemeOpener(() => Interlocked.Increment(ref echoCount));
+            using var settingsVm = new SettingsViewModel(
+                appSettings, settingsPath, new DummyHotkeyRegistrar(), settingsStore.Save, _ => { }, clock,
+                findModel: _ => Task.FromResult<string?>(null), workspaceOpener: spyOpener);
+
+            var appliedModes = new List<ThemeMode>();
+            var quitting = false;
+            var pipe = UniquePipe();
+            using var server = new FocusPipeServer(
+                pipe, core, clock, f => Task.FromResult(f()), _ => false, () => quitting, _ => { },
+                onSetTheme: mode =>
+                {
+                    appliedModes.Add(mode);
+                    appSettings = appSettings with { Theme = mode };
+                    settingsStore.Save(appSettings);
+                    settingsVm.Reload(appSettings);
+                });
+            server.Start();
+
+            // Valid set-theme ("dark", "light", "system") applies, persists, updates open SettingsViewModel, and never echoes.
+            Assert.Equal("""{"v":1,"ok":true,"result":"ok"}""",
+                await SendJsonAsync(pipe, """{"v":1,"op":"set-theme","theme":"dark"}"""));
+            Assert.Equal(ThemeMode.Dark, settingsStore.Load().Settings.Theme);
+            Assert.Equal(ThemeMode.Dark, settingsVm.Theme);
+            Assert.True(settingsVm.IsThemeDark);
+
+            Assert.Equal("""{"v":1,"ok":true,"result":"ok"}""",
+                await SendJsonAsync(pipe, """{"v":1,"op":"set-theme","theme":"light"}"""));
+            Assert.Equal(ThemeMode.Light, settingsStore.Load().Settings.Theme);
+            Assert.Equal(ThemeMode.Light, settingsVm.Theme);
+
+            Assert.Equal("""{"v":1,"ok":true,"result":"ok"}""",
+                await SendJsonAsync(pipe, """{"v":1,"op":"set-theme","theme":"system"}"""));
+            Assert.Equal(ThemeMode.System, settingsStore.Load().Settings.Theme);
+            Assert.Equal(ThemeMode.System, settingsVm.Theme);
+
+            await Task.Delay(50);
+            Assert.Equal(0, Volatile.Read(ref echoCount));
+            Assert.Equal([ThemeMode.Dark, ThemeMode.Light, ThemeMode.System], appliedModes);
+
+            // Invalid / missing theme or unknown property -> bad-request.
+            const string badRequest = """{"v":1,"ok":false,"error":"bad-request"}""";
+            Assert.Equal(badRequest, await SendJsonAsync(pipe, """{"v":1,"op":"set-theme","theme":"sepia"}"""));
+            Assert.Equal(badRequest, await SendJsonAsync(pipe, """{"v":1,"op":"set-theme","theme":"Dark"}"""));
+            Assert.Equal(badRequest, await SendJsonAsync(pipe, """{"v":1,"op":"set-theme","theme":""}"""));
+            Assert.Equal(badRequest, await SendJsonAsync(pipe, """{"v":1,"op":"set-theme","theme":123}"""));
+            Assert.Equal(badRequest, await SendJsonAsync(pipe, """{"v":1,"op":"set-theme"}"""));
+            Assert.Equal(badRequest, await SendJsonAsync(pipe, """{"v":1,"op":"set-theme","theme":"dark","extra":1}"""));
+
+            // Quitting -> quitting.
+            quitting = true;
+            Assert.Equal("""{"v":1,"ok":false,"error":"quitting"}""",
+                await SendJsonAsync(pipe, """{"v":1,"op":"set-theme","theme":"dark"}"""));
+        }
+        finally
+        {
+            Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task Pipe_server_handles_suggest_view_name_auto_manual_and_validation()
+    {
+        var clock = new FixedClock(new DateTimeOffset(2026, 12, 15, 10, 0, 0, TimeSpan.Zero));
+        var (store, core, _) = CreateStoreWithTask(clock);
+        using var _ = store;
+
+        var mode = ViewNameStatus.Ok;
+        var replyText = "Q3 Budget";
+        IReadOnlyList<string>? lastTitles = null;
+        bool? lastAuto = null;
+        var quitting = false;
+
+        var suggester = new StubViewNameSuggester((titles, auto, _) =>
+        {
+            lastTitles = titles;
+            lastAuto = auto;
+            return Task.FromResult(new ViewNameSuggestion(mode, replyText));
+        });
+
+        var pipe = UniquePipe();
+        using var server = new FocusPipeServer(
+            pipe, core, clock, f => Task.FromResult(f()), _ => false, () => quitting, _ => { },
+            viewNameSuggester: suggester);
+        server.Start();
+
+        // Happy path (auto:true) returns sanitized name.
+        var okReply = await SendJsonAsync(pipe, """{"v":1,"op":"suggest-view-name","titles":"Q3 Forecast.xlsx\nVendor Quotes.docx\nRe: Q3 vendor quotes approved","auto":true}""");
+        Assert.Equal("""{"v":1,"ok":true,"result":"ok","name":"Q3 Budget"}""", okReply);
+        Assert.True(lastAuto);
+        Assert.Equal(["Q3 Forecast.xlsx", "Vendor Quotes.docx", "Re: Q3 vendor quotes approved"], lastTitles);
+
+        // Omitting auto defaults to false.
+        var manualReply = await SendJsonAsync(pipe, """{"v":1,"op":"suggest-view-name","titles":"Q3 Forecast.xlsx"}""");
+        Assert.Equal("""{"v":1,"ok":true,"result":"ok","name":"Q3 Budget"}""", manualReply);
+        Assert.False(lastAuto);
+
+        // Model not loaded -> model-unavailable.
+        mode = ViewNameStatus.ModelUnavailable;
+        Assert.Equal("""{"v":1,"ok":false,"error":"model-unavailable"}""",
+            await SendJsonAsync(pipe, """{"v":1,"op":"suggest-view-name","titles":"Q3 Forecast.xlsx","auto":true}"""));
+
+        // Busy -> busy.
+        mode = ViewNameStatus.Busy;
+        Assert.Equal("""{"v":1,"ok":false,"error":"busy"}""",
+            await SendJsonAsync(pipe, """{"v":1,"op":"suggest-view-name","titles":"Q3 Forecast.xlsx","auto":true}"""));
+
+        // Generic/empty output falls back to model-unavailable.
+        mode = ViewNameStatus.Ok;
+        replyText = "Untitled";
+        Assert.Equal("""{"v":1,"ok":false,"error":"model-unavailable"}""",
+            await SendJsonAsync(pipe, """{"v":1,"op":"suggest-view-name","titles":"Q3 Forecast.xlsx"}"""));
+
+        // Validation guards -> bad-request.
+        const string badRequest = """{"v":1,"ok":false,"error":"bad-request"}""";
+        Assert.Equal(badRequest, await SendJsonAsync(pipe, """{"v":1,"op":"suggest-view-name","titles":"   \n\t  "}"""));
+        Assert.Equal(badRequest, await SendJsonAsync(pipe, """{"v":1,"op":"suggest-view-name"}"""));
+        Assert.Equal(badRequest, await SendJsonAsync(pipe, $$$"""{"v":1,"op":"suggest-view-name","titles":"{{{new string('a', ViewNamePrompt.MaxTitlesChars + 1)}}}"}"""));
+        Assert.Equal(badRequest, await SendJsonAsync(pipe, """{"v":1,"op":"suggest-view-name","titles":"Doc.docx","auto":"yes"}"""));
+        Assert.Equal(badRequest, await SendJsonAsync(pipe, """{"v":1,"op":"suggest-view-name","titles":"Doc.docx","auto":null}"""));
+        Assert.Equal(badRequest, await SendJsonAsync(pipe, """{"v":1,"op":"suggest-view-name","titles":"Doc.docx","extra":1}"""));
+
+        // Quitting -> quitting.
+        quitting = true;
+        Assert.Equal("""{"v":1,"ok":false,"error":"quitting"}""",
+            await SendJsonAsync(pipe, """{"v":1,"op":"suggest-view-name","titles":"Doc.docx"}"""));
+    }
+
+    [Fact]
+    public async Task Pipe_server_slow_suggest_view_name_does_not_block_concurrent_instant_ops()
+    {
+        var clock = new FixedClock(new DateTimeOffset(2026, 12, 15, 10, 0, 0, TimeSpan.Zero));
+        var (store, core, task) = CreateStoreWithTask(clock, "Send Q3 numbers");
+        using var _ = store;
+
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource<ViewNameSuggestion>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var suggester = new StubViewNameSuggester(async (_, _, ct) =>
+        {
+            entered.TrySetResult();
+            return await release.Task.WaitAsync(ct);
+        });
+
+        ThemeMode? appliedTheme = null;
+        var pipe = UniquePipe();
+        using var server = new FocusPipeServer(
+            pipe, core, clock, f => Task.FromResult(f()), _ => false, () => false, _ => { },
+            onSetTheme: m => appliedTheme = m,
+            viewNameSuggester: suggester,
+            suggestTimeout: TimeSpan.FromSeconds(10));
+        server.Start();
+
+        // Start a slow suggest-view-name call and wait until it is actively running inside the handler.
+        var suggestTask = SendJsonAsync(pipe, """{"v":1,"op":"suggest-view-name","titles":"Q3 Forecast.xlsx\nBudget.docx","auto":false}""");
+        await entered.Task.WaitAsync(TimeSpan.FromSeconds(2));
+
+        // While suggest-view-name is blocked, instant ops on the same pipe must complete immediately.
+        var themeReply = await SendJsonAsync(pipe, """{"v":1,"op":"set-theme","theme":"dark"}""");
+        Assert.Equal("""{"v":1,"ok":true,"result":"ok"}""", themeReply);
+        Assert.Equal(ThemeMode.Dark, appliedTheme);
+
+        var completeReply = await SendJsonAsync(pipe, $$$"""{"v":1,"op":"complete-task","task":"{{{task.Id:N}}}"}""");
+        Assert.Equal("""{"v":1,"ok":true,"result":"ok"}""", completeReply);
+        Assert.Equal(TaskState.Done, core.Service.Get(task.Id)!.State);
+        Assert.False(suggestTask.IsCompleted);
+
+        // Now release suggest-view-name and confirm it finishes cleanly.
+        release.SetResult(new ViewNameSuggestion(ViewNameStatus.Ok, "Q3 Budget"));
+        var suggestReply = await suggestTask.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal("""{"v":1,"ok":true,"result":"ok","name":"Q3 Budget"}""", suggestReply);
+    }
+
+    [Fact]
+    public async Task Pipe_server_synchronously_blocking_suggest_view_name_does_not_block_concurrent_instant_ops()
+    {
+        var clock = new FixedClock(new DateTimeOffset(2026, 12, 15, 10, 0, 0, TimeSpan.Zero));
+        var (store, core, _) = CreateStoreWithTask(clock, "Send Q3 numbers");
+        using var _ = store;
+
+        using var entered = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        var suggester = new StubViewNameSuggester((_, _, _) =>
+        {
+            entered.Set();
+            release.Wait(TimeSpan.FromSeconds(5));
+            return Task.FromResult(new ViewNameSuggestion(ViewNameStatus.Ok, "Q3 Budget"));
+        });
+
+        ThemeMode? appliedTheme = null;
+        var pipe = UniquePipe();
+        using var server = new FocusPipeServer(
+            pipe, core, clock, f => Task.FromResult(f()), _ => false, () => false, _ => { },
+            onSetTheme: m => appliedTheme = m,
+            viewNameSuggester: suggester,
+            suggestTimeout: TimeSpan.FromSeconds(10));
+        server.Start();
+
+        try
+        {
+            var suggestTask = SendJsonAsync(pipe, """{"v":1,"op":"suggest-view-name","titles":"Q3 Forecast.xlsx","auto":false}""");
+            Assert.True(entered.Wait(TimeSpan.FromSeconds(2)));
+
+            // Even while the suggester blocks synchronously (simulating a cold model load), set-theme succeeds immediately.
+            var themeReply = await SendJsonAsync(pipe, """{"v":1,"op":"set-theme","theme":"light"}""");
+            Assert.Equal("""{"v":1,"ok":true,"result":"ok"}""", themeReply);
+            Assert.Equal(ThemeMode.Light, appliedTheme);
+            Assert.False(suggestTask.IsCompleted);
+
+            release.Set();
+            var suggestReply = await suggestTask.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.Equal("""{"v":1,"ok":true,"result":"ok","name":"Q3 Budget"}""", suggestReply);
+        }
+        finally
+        {
+            release.Set();
+        }
+    }
+
+    private sealed class StubViewNameSuggester(Func<IReadOnlyList<string>, bool, CancellationToken, Task<ViewNameSuggestion>> handler) : IViewNameSuggester
+    {
+        public Task<ViewNameSuggestion> SuggestAsync(IReadOnlyList<string> titles, bool auto, CancellationToken cancellationToken) =>
+            handler(titles, auto, cancellationToken);
+    }
+
+    private sealed class SpyThemeOpener(Action onTheme) : IWorkspaceOpener
+    {
+        public Task<WorkspaceOpenResult> OpenTaskAsync(Guid taskId, string title, string? mailId, CancellationToken cancellationToken) =>
+            Task.FromResult(WorkspaceOpenResult.Opened);
+        public Task SendTaskStateAsync(TaskStateUpdate update, CancellationToken cancellationToken) => Task.CompletedTask;
+        public Task SendTaskDoneAsync(Guid taskId, CancellationToken cancellationToken) => Task.CompletedTask;
+        public Task SendTaskReopenedAsync(Guid taskId, CancellationToken cancellationToken) => Task.CompletedTask;
+        public Task SendThemeAsync(ThemeMode theme, CancellationToken cancellationToken)
+        {
+            onTheme();
+            return Task.CompletedTask;
+        }
+    }
+
+    private sealed class DummyHotkeyRegistrar : IHotkeyRegistrar
+    {
+        public HotkeyRefusal? TryApply(HotkeySlot slot, string hotkey) => null;
+        public string? ProblemWith(HotkeySlot slot) => null;
     }
 }

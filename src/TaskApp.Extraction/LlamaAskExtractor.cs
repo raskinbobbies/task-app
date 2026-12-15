@@ -43,12 +43,12 @@ public sealed class LlamaAskExtractor : IAskExtractor, IGeneratorSource, IExtrac
     public static LlamaAskExtractor Load(ExtractorOptions options) => Load(() => options);
 
     /// <summary>As <see cref="Load(ExtractorOptions)"/>, reading the options again for each message.</summary>
-    public static LlamaAskExtractor Load(Func<ExtractorOptions> options) => new(new LlamaTextGenerator(options()), options);
+    public static LlamaAskExtractor Load(Func<ExtractorOptions> options) => new(new GatedTextGenerator(new LlamaTextGenerator(options())), options);
 
     public ITextGenerator Generator => _generator;
 
     /// <summary>The native backend, when the generator is llama.cpp (for an About line).</summary>
-    public LlamaBackendInfo? Backend => (_generator as LlamaTextGenerator)?.Backend;
+    public LlamaBackendInfo? Backend => (GatedTextGenerator.Unwrap(_generator) as LlamaTextGenerator)?.Backend;
 
     /// <summary>
     /// Every ask in the message. A Teams digest is split into its chat messages and each is read on its own (ask ids

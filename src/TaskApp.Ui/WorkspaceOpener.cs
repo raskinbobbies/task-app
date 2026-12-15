@@ -1,4 +1,5 @@
 using System.Text;
+using TaskApp.Ui.Settings;
 
 namespace TaskApp.Ui;
 
@@ -53,6 +54,21 @@ public interface IWorkspaceOpener
     /// Best-effort push of the active focus timer state to Focus. Never throws on pipe errors, timeouts, or cancellation.
     /// </summary>
     Task SendTaskStateAsync(TaskStateUpdate update, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Best-effort notification to Focus that <paramref name="taskId"/> was marked Done. Never throws.
+    /// </summary>
+    Task SendTaskDoneAsync(Guid taskId, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Best-effort notification to Focus that a Done task was undone or reopened. Never throws.
+    /// </summary>
+    Task SendTaskReopenedAsync(Guid taskId, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Best-effort notification to Focus that the user changed Appearance in Settings. Never throws.
+    /// </summary>
+    Task SendThemeAsync(ThemeMode theme, CancellationToken cancellationToken);
 }
 
 /// <summary>Title sanitization and running-card message mapping for <see cref="IWorkspaceOpener"/>.</summary>
@@ -98,6 +114,34 @@ public static class WorkspaceOpen
         if (clean.Length <= maxLength) return clean;
         var cut = char.IsHighSurrogate(clean[maxLength - 1]) ? maxLength - 1 : maxLength;
         return clean[..cut].TrimEnd();
+    }
+
+    /// <summary>Maps a <see cref="ThemeMode"/> to its canonical wire string ("system", "light", or "dark").</summary>
+    public static string FormatTheme(ThemeMode mode) => mode switch
+    {
+        ThemeMode.Light => "light",
+        ThemeMode.Dark => "dark",
+        _ => "system",
+    };
+
+    /// <summary>Parses a canonical wire theme string ("system", "light", or "dark") into <see cref="ThemeMode"/>.</summary>
+    public static bool TryParseTheme(string? value, out ThemeMode mode)
+    {
+        switch (value)
+        {
+            case "system":
+                mode = ThemeMode.System;
+                return true;
+            case "light":
+                mode = ThemeMode.Light;
+                return true;
+            case "dark":
+                mode = ThemeMode.Dark;
+                return true;
+            default:
+                mode = default;
+                return false;
+        }
     }
 
     /// <summary>The quiet line for the running focus card, or null when Focus opened or was busy.</summary>

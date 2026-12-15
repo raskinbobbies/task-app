@@ -8,6 +8,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using Microsoft.Win32.SafeHandles;
 using TaskApp.Ui;
+using TaskApp.Ui.Settings;
 
 namespace TaskApp.App.Shell;
 
@@ -103,7 +104,46 @@ public sealed class FocusPipeOpener : IWorkspaceOpener
         }
     }
 
-    public async Task SendTaskStateAsync(TaskStateUpdate update, CancellationToken cancellationToken)
+    public Task SendTaskStateAsync(TaskStateUpdate update, CancellationToken cancellationToken)
+    {
+        var state = update.State switch
+        {
+            TaskStateKind.Running => "running",
+            TaskStateKind.Ended => "ended",
+            _ => "idle",
+        };
+        var payload = new TaskStateRequest(
+            ProtocolVersion,
+            "task-state",
+            state,
+            update.TaskId?.ToString("N"),
+            update.State == TaskStateKind.Idle ? null : WorkspaceOpen.SanitizeTitle(update.Title),
+            update.State == TaskStateKind.Running && update.EndsAt is { } endsAt
+                ? endsAt.UtcDateTime.ToString("O", CultureInfo.InvariantCulture)
+                : null,
+            update.State == TaskStateKind.Idle ? null : WorkspaceOpen.SanitizeNextStep(update.NextStep));
+        return SendBestEffortAsync(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(payload) + "\n"), cancellationToken);
+    }
+
+    public Task SendTaskDoneAsync(Guid taskId, CancellationToken cancellationToken)
+    {
+        var payload = new TaskLifecycleRequest(ProtocolVersion, "task-done", taskId.ToString("N"));
+        return SendBestEffortAsync(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(payload) + "\n"), cancellationToken);
+    }
+
+    public Task SendTaskReopenedAsync(Guid taskId, CancellationToken cancellationToken)
+    {
+        var payload = new TaskLifecycleRequest(ProtocolVersion, "task-reopened", taskId.ToString("N"));
+        return SendBestEffortAsync(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(payload) + "\n"), cancellationToken);
+    }
+
+    public Task SendThemeAsync(ThemeMode theme, CancellationToken cancellationToken)
+    {
+        var payload = new SetThemeRequest(ProtocolVersion, "set-theme", WorkspaceOpen.FormatTheme(theme));
+        return SendBestEffortAsync(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(payload) + "\n"), cancellationToken);
+    }
+
+    private async Task SendBestEffortAsync(byte[] bytes, CancellationToken cancellationToken)
     {
         try
         {
@@ -134,29 +174,12 @@ public sealed class FocusPipeOpener : IWorkspaceOpener
             exchangeCts.CancelAfter(_exchangeTimeout);
             try
             {
-                var state = update.State switch
-                {
-                    TaskStateKind.Running => "running",
-                    TaskStateKind.Ended => "ended",
-                    _ => "idle",
-                };
-                var payload = new TaskStateRequest(
-                    ProtocolVersion,
-                    "task-state",
-                    state,
-                    update.TaskId?.ToString("N"),
-                    update.State == TaskStateKind.Idle ? null : WorkspaceOpen.SanitizeTitle(update.Title),
-                    update.State == TaskStateKind.Running && update.EndsAt is { } endsAt
-                        ? endsAt.UtcDateTime.ToString("O", CultureInfo.InvariantCulture)
-                        : null,
-                    update.State == TaskStateKind.Idle ? null : WorkspaceOpen.SanitizeNextStep(update.NextStep));
-                var bytes = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(payload) + "\n");
                 await client.WriteAsync(bytes, exchangeCts.Token).ConfigureAwait(false);
                 await ReadReplyLineAsync(client, exchangeCts.Token).ConfigureAwait(false);
             }
             catch (Exception ex) when (ex is OperationCanceledException or IOException)
             {
-                // Best-effort passive state update.
+                // Best-effort passive notification.
             }
         }
         finally
@@ -238,6 +261,16 @@ public sealed class FocusPipeOpener : IWorkspaceOpener
         [property: JsonPropertyName("title"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Title,
         [property: JsonPropertyName("endsAt"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? EndsAt,
         [property: JsonPropertyName("nextStep"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? NextStep);
+
+    private sealed record TaskLifecycleRequest(
+        [property: JsonPropertyName("v")] int Version,
+        [property: JsonPropertyName("op")] string Op,
+        [property: JsonPropertyName("task")] string Task);
+
+    private sealed record SetThemeRequest(
+        [property: JsonPropertyName("v")] int Version,
+        [property: JsonPropertyName("op")] string Op,
+        [property: JsonPropertyName("theme")] string Theme);
 
     [DllImport("kernel32.dll", SetLastError = true)]
     private static extern bool GetNamedPipeServerProcessId(SafePipeHandle pipe, out uint processId);

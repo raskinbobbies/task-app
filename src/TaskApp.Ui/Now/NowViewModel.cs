@@ -912,6 +912,24 @@ public sealed class NowViewModel : Observable
         return true;
     }
 
+    /// <summary>
+    /// If <paramref name="taskId"/> is currently running in Focus, pushes an updated <c>task-state</c>
+    /// with <paramref name="nextStep"/> so Focus's Task bar updates live.
+    /// </summary>
+    public void NotifyNoteAdded(Guid taskId, string nextStep)
+    {
+        if (_focus != FocusState.Running || _top is not { } top || top.Item.Id != taskId) return;
+        if (_workspaceOpener is not { } opener) return;
+        var update = new TaskStateUpdate(
+            TaskStateKind.Running,
+            top.Item.Id,
+            WorkspaceOpen.SanitizeTitle(top.Item.Summary),
+            _focusEnds,
+            WorkspaceOpen.SanitizeNextStep(nextStep));
+        var previous = _statePush;
+        _statePush = SendStateOrderedAsync(previous, opener, update);
+    }
+
     private Task StartFocus(bool openWorkspace)
     {
         if (!ShowCard || IsWaiting || _top is not { } top) return Task.CompletedTask;

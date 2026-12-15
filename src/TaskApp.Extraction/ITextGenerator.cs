@@ -10,6 +10,19 @@ public interface ITextGenerator
     Task<GenerationResult> GenerateAsync(GenerationRequest request, CancellationToken cancellationToken);
 }
 
+/// <summary>Outcome of a non-blocking, try-only model call (<see cref="ITryTextGenerator"/>).</summary>
+public enum TryGenerateStatus { Ok, ModelUnavailable, Busy }
+
+/// <summary>Result of <see cref="ITryTextGenerator.TryGenerateAsync"/>.</summary>
+public sealed record TryGenerationResult(TryGenerateStatus Status, GenerationResult? Result = null);
+
+/// <summary>Optional capability on a generator: run a call only if the inference gate is immediately free, and
+/// optionally only when the model is already resident in memory (no cold load).</summary>
+public interface ITryTextGenerator
+{
+    Task<TryGenerationResult> TryGenerateAsync(GenerationRequest request, bool requireResident, CancellationToken cancellationToken);
+}
+
 /// <summary>An extractor that can lend its model for another prompt (the reflect call), so there is still only one
 /// model and one inference at a time.</summary>
 public interface IGeneratorSource

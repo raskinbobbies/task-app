@@ -5,25 +5,32 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using TaskApp.Core;
+using TaskApp.Extraction;
 using TaskApp.Ui;
 using TaskApp.Ui.Now;
+using TaskApp.Ui.Settings;
 
 namespace TaskApp.App.Shell;
 
 /// <summary>
-/// Local, current-user-only named-pipe server (<c>TaskApp.Focus.v1.&lt;session&gt;</c>) that receives Step 2a
-/// commands from Focus on this PC (<c>complete-task</c>, <c>snooze-task</c>, <c>keep-going</c>).
-/// One connection at a time, 4 KiB request cap, 2 s per-connection timeout, never steals focus.
+/// Local, current-user-only named-pipe server (<c>TaskApp.Focus.v1.&lt;session&gt;</c>) that receives commands
+/// from Focus on this PC (<c>complete-task</c>, <c>snooze-task</c>, <c>keep-going</c>, <c>add-note</c>,
+/// <c>create-task</c>, <c>set-theme</c>, <c>suggest-view-name</c>).
+/// Up to 4 concurrent connections, 4 KiB request cap, 2 s timeout for instant ops (10 s for <c>suggest-view-name</c>),
+/// never steals focus.
 /// </summary>
 public sealed class FocusPipeServer : IDisposable
 {
     public const int ProtocolVersion = 1;
+    internal const int MaxConcurrentConnections = 4;
     internal const int MaxRequestBytes = 4096;
+    internal const int MaxMailIdLength = 512;
     internal const int InBufferSize = 4098;
     internal const int OutBufferSize = 512;
 
     internal static readonly TimeSpan DefaultConnectionTimeout = TimeSpan.FromSeconds(2);
     internal static readonly TimeSpan DefaultDispatchTimeout = TimeSpan.FromSeconds(2);
+    internal static readonly TimeSpan DefaultSuggestTimeout = TimeSpan.FromSeconds(10);
 
     private static readonly JsonDocumentOptions JsonOptions = new()
     {
@@ -36,10 +43,17 @@ public sealed class FocusPipeServer : IDisposable
     private readonly TimeProvider _clock;
     private readonly Func<Func<bool>, Task<bool>> _invokeOnUi;
     private readonly Func<Guid, bool> _tryKeepGoing;
+    private readonly Action<Guid, string>? _onNoteAdded;
+    private readonly Action<ThemeMode>? _onSetTheme;
+    private readonly IViewNameSuggester? _viewNameSuggester;
     private readonly Func<bool> _isQuitting;
     private readonly Action<string> _log;
     private readonly TimeSpan _connectionTimeout;
     private readonly TimeSpan _dispatchTimeout;
+    private readonly TimeSpan _suggestTimeout;
+    private readonly SemaphoreSlim _concurrency = new(MaxConcurrentConnections, MaxConcurrentConnections);
+    private readonly object _activeGate = new();
+    private readonly HashSet<Task> _active = [];
     private readonly CancellationTokenSource _stop = new();
     private int _started;
 
@@ -49,8 +63,11 @@ public sealed class FocusPipeServer : IDisposable
         Func<Func<bool>, Task<bool>> invokeOnUi,
         Func<Guid, bool> tryKeepGoing,
         Func<bool> isQuitting,
-        Action<string>? log = null)
-        : this(PipeNameFor(Process.GetCurrentProcess().SessionId), core, clock, invokeOnUi, tryKeepGoing, isQuitting, log) { }
+        Action<string>? log = null,
+        Action<Guid, string>? onNoteAdded = null,
+        Action<ThemeMode>? onSetTheme = null,
+        IViewNameSuggester? viewNameSuggester = null)
+        : this(PipeNameFor(Process.GetCurrentProcess().SessionId), core, clock, invokeOnUi, tryKeepGoing, isQuitting, log, onNoteAdded: onNoteAdded, onSetTheme: onSetTheme, viewNameSuggester: viewNameSuggester) { }
 
     /// <summary>For tests, which must pass their own pipe name so a real Focus instance is never contacted.</summary>
     internal FocusPipeServer(
@@ -62,17 +79,25 @@ public sealed class FocusPipeServer : IDisposable
         Func<bool> isQuitting,
         Action<string>? log = null,
         TimeSpan? connectionTimeout = null,
-        TimeSpan? dispatchTimeout = null)
+        TimeSpan? dispatchTimeout = null,
+        Action<Guid, string>? onNoteAdded = null,
+        Action<ThemeMode>? onSetTheme = null,
+        IViewNameSuggester? viewNameSuggester = null,
+        TimeSpan? suggestTimeout = null)
     {
         _pipeName = pipeName;
         _core = core;
         _clock = clock;
         _invokeOnUi = invokeOnUi;
         _tryKeepGoing = tryKeepGoing;
+        _onNoteAdded = onNoteAdded;
+        _onSetTheme = onSetTheme;
+        _viewNameSuggester = viewNameSuggester;
         _isQuitting = isQuitting;
         _log = log ?? AppLog.Write;
         _connectionTimeout = connectionTimeout ?? DefaultConnectionTimeout;
         _dispatchTimeout = dispatchTimeout ?? DefaultDispatchTimeout;
+        _suggestTimeout = suggestTimeout ?? DefaultSuggestTimeout;
     }
 
     internal static string PipeNameFor(int sessionId) => $"TaskApp.Focus.v1.{sessionId}";
@@ -93,12 +118,17 @@ public sealed class FocusPipeServer : IDisposable
         var retry = new ListenRetry();
         while (!stop.IsCancellationRequested)
         {
+            NamedPipeServerStream? server = null;
+            var acquired = false;
             try
             {
-                await using var server = new NamedPipeServerStream(
+                await _concurrency.WaitAsync(stop).ConfigureAwait(false);
+                acquired = true;
+
+                server = new NamedPipeServerStream(
                     _pipeName,
                     PipeDirection.InOut,
-                    maxNumberOfServerInstances: 1,
+                    maxNumberOfServerInstances: MaxConcurrentConnections,
                     PipeTransmissionMode.Byte,
                     PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly,
                     InBufferSize,
@@ -106,7 +136,10 @@ public sealed class FocusPipeServer : IDisposable
                 await server.WaitForConnectionAsync(stop).ConfigureAwait(false);
                 retry.Connected();
 
-                await HandleConnectionAsync(server, stop).ConfigureAwait(false);
+                var accepted = server;
+                server = null;
+                acquired = false;
+                TrackConnection(accepted, stop);
             }
             catch (OperationCanceledException) when (stop.IsCancellationRequested) { }
             catch (Exception ex)
@@ -116,24 +149,78 @@ public sealed class FocusPipeServer : IDisposable
                 try { await Task.Delay(wait, stop).ConfigureAwait(false); }
                 catch (OperationCanceledException) { }
             }
+            finally
+            {
+                if (server is not null)
+                {
+                    try { await server.DisposeAsync().ConfigureAwait(false); }
+                    catch (Exception) { }
+                }
+                if (acquired)
+                    _concurrency.Release();
+            }
+        }
+    }
+
+    private void TrackConnection(NamedPipeServerStream server, CancellationToken stop)
+    {
+        var task = Task.Run(() => RunConnectionAsync(server, stop));
+        lock (_activeGate)
+        {
+            if (!task.IsCompleted)
+                _active.Add(task);
+        }
+        _ = task.ContinueWith(
+            static (t, state) =>
+            {
+                var self = (FocusPipeServer)state!;
+                lock (self._activeGate) self._active.Remove(t);
+            },
+            this,
+            CancellationToken.None,
+            TaskContinuationOptions.ExecuteSynchronously,
+            TaskScheduler.Default);
+    }
+
+    private async Task RunConnectionAsync(NamedPipeServerStream server, CancellationToken stop)
+    {
+        try
+        {
+            await using (server)
+            {
+                await HandleConnectionAsync(server, stop).ConfigureAwait(false);
+            }
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _log($"focus pipe server: connection: {ex.GetType().Name}: {ex.Message}");
+        }
+        finally
+        {
+            _concurrency.Release();
         }
     }
 
     private async Task HandleConnectionAsync(NamedPipeServerStream server, CancellationToken stop)
     {
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(stop);
-        timeout.CancelAfter(_connectionTimeout);
         try
         {
-            var raw = await ReadRequestLineAsync(server, timeout.Token).ConfigureAwait(false);
+            ReadOnlyMemory<byte>? raw;
+            using (var readTimeout = CancellationTokenSource.CreateLinkedTokenSource(stop))
+            {
+                readTimeout.CancelAfter(_connectionTimeout);
+                raw = await ReadRequestLineAsync(server, readTimeout.Token).ConfigureAwait(false);
+            }
             if (raw is null) return;
 
-            var reply = await ProcessRequestAsync(raw.Value, timeout.Token).ConfigureAwait(false);
+            var reply = await ProcessRequestAsync(raw.Value, stop).ConfigureAwait(false);
             if (reply is null) return;
 
+            using var writeTimeout = CancellationTokenSource.CreateLinkedTokenSource(stop);
+            writeTimeout.CancelAfter(_connectionTimeout);
             var bytes = Encoding.UTF8.GetBytes(reply + "\n");
-            await server.WriteAsync(bytes, timeout.Token).ConfigureAwait(false);
-            await server.FlushAsync(timeout.Token).ConfigureAwait(false);
+            await server.WriteAsync(bytes, writeTimeout.Token).ConfigureAwait(false);
+            await server.FlushAsync(writeTimeout.Token).ConfigureAwait(false);
         }
         catch (OperationCanceledException) { }
         catch (TimeoutException) { }
@@ -191,11 +278,18 @@ public sealed class FocusPipeServer : IDisposable
             if (!root.TryGetProperty("op", out var opEl) || opEl.ValueKind != JsonValueKind.String || opEl.GetString() is not { } op)
                 return null;
 
+            using var opTimeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            opTimeout.CancelAfter(op == "suggest-view-name" ? _suggestTimeout : _connectionTimeout);
+
             return op switch
             {
                 "complete-task" => await HandleCompleteTaskAsync(root).ConfigureAwait(false),
                 "snooze-task" => await HandleSnoozeTaskAsync(root).ConfigureAwait(false),
-                "keep-going" => await HandleKeepGoingAsync(root, cancellationToken).ConfigureAwait(false),
+                "keep-going" => await HandleKeepGoingAsync(root, opTimeout.Token).ConfigureAwait(false),
+                "add-note" => await HandleAddNoteAsync(root).ConfigureAwait(false),
+                "create-task" => await HandleCreateTaskAsync(root).ConfigureAwait(false),
+                "set-theme" => await HandleSetThemeAsync(root, opTimeout.Token).ConfigureAwait(false),
+                "suggest-view-name" => await HandleSuggestViewNameAsync(root, opTimeout.Token).ConfigureAwait(false),
                 _ => Error("unsupported"),
             };
         }
@@ -278,6 +372,148 @@ public sealed class FocusPipeServer : IDisposable
         return kept ? Ok("ok") : Error("not-found");
     }
 
+    private async Task<string?> HandleAddNoteAsync(JsonElement root)
+    {
+        if (!HasOnlyProperties(root, "v", "op", "task", "text") || !TryGetTaskId(root, out var taskId))
+            return null;
+
+        if (!root.TryGetProperty("text", out var textEl) || textEl.ValueKind != JsonValueKind.String)
+            return Error("bad-request");
+
+        var clean = WorkspaceOpen.SanitizeNextStep(textEl.GetString());
+        if (clean is null)
+            return Error("bad-request");
+
+        var outcome = await _core.ActAsync(s =>
+        {
+            var task = s.Get(taskId);
+            if (task is null) return "not-found";
+            if (!task.IsOpen) return "already-done";
+            s.AddComment(taskId, clean);
+            return "ok";
+        }).ConfigureAwait(false);
+
+        if (outcome != "ok") return Error(outcome);
+
+        if (_onNoteAdded is { } onNoteAdded)
+        {
+            _ = _invokeOnUi(() =>
+            {
+                onNoteAdded(taskId, clean);
+                return true;
+            }).ContinueWith(
+                t => _log($"focus pipe server: note push: {t.Exception!.GetBaseException().Message}"),
+                TaskContinuationOptions.OnlyOnFaulted);
+        }
+
+        return Ok("ok");
+    }
+
+    private async Task<string?> HandleCreateTaskAsync(JsonElement root)
+    {
+        if (!HasOnlyProperties(root, "v", "op", "title", "mail", "source"))
+            return Error("bad-request");
+
+        if (!root.TryGetProperty("title", out var titleEl) || titleEl.ValueKind != JsonValueKind.String)
+            return Error("bad-request");
+
+        var cleanTitle = WorkspaceOpen.SanitizeTitle(titleEl.GetString());
+        if (cleanTitle.Length == 0)
+            return Error("bad-request");
+
+        if (!root.TryGetProperty("source", out var sourceEl) || sourceEl.ValueKind != JsonValueKind.String)
+            return Error("bad-request");
+
+        var source = sourceEl.GetString();
+        if (source is not ("email" or "web" or "app"))
+            return Error("bad-request");
+
+        string? mail = null;
+        if (root.TryGetProperty("mail", out var mailEl) && mailEl.ValueKind != JsonValueKind.Null)
+        {
+            if (mailEl.ValueKind != JsonValueKind.String)
+                return Error("bad-request");
+            var rawMail = mailEl.GetString()!;
+            if (rawMail.Length > 0)
+            {
+                if (rawMail.Any(char.IsControl))
+                    return Error("bad-request");
+                var trimmed = rawMail.Trim();
+                if (trimmed.Length == 0 || trimmed.Length > MaxMailIdLength || trimmed.Any(char.IsWhiteSpace))
+                    return Error("bad-request");
+                mail = trimmed;
+            }
+        }
+
+        var created = await _core.RunAsync(s => s.CreateFromFocus(cleanTitle, mail)).ConfigureAwait(false);
+        if (created.Outcome != FocusCreateOutcome.Existing)
+            _core.NotifyChanged();
+
+        var result = created.Outcome switch
+        {
+            FocusCreateOutcome.Created => "created",
+            FocusCreateOutcome.Existing => "existing",
+            FocusCreateOutcome.Reopened => "reopened",
+            _ => "created",
+        };
+        return OkTask(result, created.Task.Id);
+    }
+
+    private async Task<string?> HandleSetThemeAsync(JsonElement root, CancellationToken cancellationToken)
+    {
+        if (!HasOnlyProperties(root, "v", "op", "theme"))
+            return Error("bad-request");
+
+        if (!root.TryGetProperty("theme", out var themeEl) || themeEl.ValueKind != JsonValueKind.String
+            || !WorkspaceOpen.TryParseTheme(themeEl.GetString(), out var mode))
+            return Error("bad-request");
+
+        if (_onSetTheme is null)
+            return Error("unsupported");
+
+        var deadline = Environment.TickCount64 + (long)_dispatchTimeout.TotalMilliseconds;
+        var invokeTask = _invokeOnUi(() =>
+        {
+            if (Environment.TickCount64 > deadline || cancellationToken.IsCancellationRequested || _isQuitting())
+                return false;
+            _onSetTheme(mode);
+            return true;
+        });
+        var applied = await invokeTask.WaitAsync(_dispatchTimeout, cancellationToken).ConfigureAwait(false);
+        return applied ? Ok("ok") : Error(_isQuitting() ? "quitting" : "unsupported");
+    }
+
+    private async Task<string?> HandleSuggestViewNameAsync(JsonElement root, CancellationToken cancellationToken)
+    {
+        if (!HasOnlyProperties(root, "v", "op", "titles", "auto"))
+            return Error("bad-request");
+
+        if (!root.TryGetProperty("titles", out var titlesEl) || titlesEl.ValueKind != JsonValueKind.String)
+            return Error("bad-request");
+
+        if (!ViewNamePrompt.TryParseTitles(titlesEl.GetString(), out var titles))
+            return Error("bad-request");
+
+        var auto = false;
+        if (root.TryGetProperty("auto", out var autoEl))
+        {
+            if (autoEl.ValueKind == JsonValueKind.True) auto = true;
+            else if (autoEl.ValueKind == JsonValueKind.False) auto = false;
+            else return Error("bad-request");
+        }
+
+        if (_viewNameSuggester is null)
+            return Error("model-unavailable");
+
+        var suggestion = await _viewNameSuggester.SuggestAsync(titles, auto, cancellationToken).ConfigureAwait(false);
+        if (suggestion.Status == ViewNameStatus.Busy)
+            return Error("busy");
+        if (suggestion.Status != ViewNameStatus.Ok || ViewNamePrompt.Sanitize(suggestion.Name) is not { } clean)
+            return Error("model-unavailable");
+
+        return OkName("ok", clean);
+    }
+
     private static bool HasOnlyProperties(JsonElement root, params string[] allowed)
     {
         foreach (var prop in root.EnumerateObject())
@@ -304,6 +540,12 @@ public sealed class FocusPipeServer : IDisposable
     private static string Ok(string result) =>
         JsonSerializer.Serialize(new OkReply(ProtocolVersion, true, result));
 
+    private static string OkTask(string result, Guid taskId) =>
+        JsonSerializer.Serialize(new OkTaskReply(ProtocolVersion, true, result, taskId.ToString("N")));
+
+    private static string OkName(string result, string name) =>
+        JsonSerializer.Serialize(new OkNameReply(ProtocolVersion, true, result, name));
+
     private static string Error(string error) =>
         JsonSerializer.Serialize(new ErrorReply(ProtocolVersion, false, error));
 
@@ -311,6 +553,18 @@ public sealed class FocusPipeServer : IDisposable
         [property: JsonPropertyName("v")] int Version,
         [property: JsonPropertyName("ok")] bool Ok,
         [property: JsonPropertyName("result")] string Result);
+
+    private sealed record OkTaskReply(
+        [property: JsonPropertyName("v")] int Version,
+        [property: JsonPropertyName("ok")] bool Ok,
+        [property: JsonPropertyName("result")] string Result,
+        [property: JsonPropertyName("task")] string Task);
+
+    private sealed record OkNameReply(
+        [property: JsonPropertyName("v")] int Version,
+        [property: JsonPropertyName("ok")] bool Ok,
+        [property: JsonPropertyName("result")] string Result,
+        [property: JsonPropertyName("name")] string Name);
 
     private sealed record ErrorReply(
         [property: JsonPropertyName("v")] int Version,

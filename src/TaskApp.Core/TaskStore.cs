@@ -307,6 +307,10 @@ public sealed partial class TaskStore : IDisposable
     private readonly SqliteConnection _db;
     private readonly object _gate = new();
     private SqliteTransaction? _tx;
+    private List<Action>? _afterCommit;
+
+    /// <summary>Raised after a committed save changes a task's <see cref="TaskState"/> (outside the store lock).</summary>
+    public event Action<Guid, TaskState, TaskState>? TaskStateChanged;
 
     private readonly string? _path;
 
@@ -582,6 +586,8 @@ public sealed partial class TaskStore : IDisposable
     /// </summary>
     public T Atomic<T>(Func<T> work)
     {
+        List<Action>? after = null;
+        T result;
         lock (_gate)
         {
             if (_tx is not null) return work();
@@ -589,15 +595,22 @@ public sealed partial class TaskStore : IDisposable
             _tx = tx;
             try
             {
-                var result = work();
+                result = work();
                 tx.Commit();
-                return result;
+                after = _afterCommit;
+                _afterCommit = null;
             }
             finally
             {
                 _tx = null; // disposing an uncommitted transaction rolls it back
+                _afterCommit = null;
             }
         }
+        if (after is not null)
+        {
+            foreach (var action in after) action();
+        }
+        return result;
     }
 
     /// <summary>
@@ -611,7 +624,8 @@ public sealed partial class TaskStore : IDisposable
     public void Save(TaskItem task, TaskEventCause cause, DateTimeOffset at, string? sourceId = null,
         DateTimeOffset? sourceAt = null) => Atomic(() =>
     {
-        var events = TaskEvent.Diff(Get(task.Id), task, cause, at, sourceId, sourceAt);
+        var existing = Get(task.Id);
+        var events = TaskEvent.Diff(existing, task, cause, at, sourceId, sourceAt);
         Exec($"""
             INSERT INTO tasks ({Columns}) VALUES ($id, $summary, $requester, $kind, $conv, $created, $asked,
                 $due, $effort, $state, $snoozed, $surfaced, $touched, $chased, $closed, $notMine, $notes, $carried, $flagged,
@@ -665,6 +679,13 @@ public sealed partial class TaskStore : IDisposable
             Exec("INSERT INTO task_sources (source_id, task_id, ordinal) VALUES ($s, $id, $o);",
                 ("$s", task.SourceIds[i]), ("$id", task.Id.ToString()), ("$o", i));
         foreach (var e in events) AppendEvent(e);
+        if (existing is not null && existing.State != task.State)
+        {
+            var oldState = existing.State;
+            var newState = task.State;
+            var id = task.Id;
+            (_afterCommit ??= []).Add(() => TaskStateChanged?.Invoke(id, oldState, newState));
+        }
         return true;
     });
 
