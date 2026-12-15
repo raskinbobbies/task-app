@@ -58,8 +58,10 @@ jobs:
             The_card_is_on_the_left_the_mail_on_the_right_and_Undo_under_the_card
             Now_and_From_Copilot_start_level_at_a_larger_text_size
             All_tasks_fits
+            Wide_lists_Up_next_in_Nows_order_level_with_the_card
             # Exact Windows 11 pixel snapshot (1 px Segoe UI metric difference on Windows Server)
             The_narrow_card_is_as_before
+            Narrow_Now_is_as_before
           )
           filter="Tier!=UI&Tier!=Slow"
           for name in "${skips[@]}"; do

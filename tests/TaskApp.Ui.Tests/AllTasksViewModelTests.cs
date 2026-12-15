@@ -246,16 +246,15 @@ public class AllTasksViewModelTests : IDisposable
     }
 
     [Fact]
-    public async Task L_opens_all_tasks_only_when_Then_shows()
+    public async Task L_opens_all_tasks_while_idle_and_not_during_focus()
     {
         _h.Add("Only one");
         var now = new NowViewModel(_h.Core, _h.Clock);
         await now.RefreshAsync();
-        Assert.Equal(NowKey.None, now.MapKey('l', windowActive: true, textHasFocus: false));
-
-        _h.Add("Second");
-        await now.RefreshAsync();
         Assert.Equal(NowKey.AllTasks, now.MapKey('l', windowActive: true, textHasFocus: false));
+
+        await now.StartFocusCommand.ExecuteAsync(null);
+        Assert.Equal(NowKey.None, now.MapKey('l', windowActive: true, textHasFocus: false));
     }
     [Fact]
     public async Task The_menu_can_ask_for_the_contacts_page()

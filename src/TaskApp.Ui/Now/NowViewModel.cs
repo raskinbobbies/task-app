@@ -620,7 +620,7 @@ public sealed class NowViewModel : Observable
             'S' or 'M' when ShowCard && !IsRunning && !IsWaiting => NowKey.More,
             'N' when IsIdle => NowKey.NotForMe,
             'O' when HasNote => NowKey.Note,
-            'L' when HasNext => NowKey.AllTasks,
+            'L' when ShowUpNext => NowKey.AllTasks,
             'Q' when ShowChrome => NowKey.QuickWins,
             'T' when ShowChrome && HasTriage => NowKey.Triage,
             _ => NowKey.None,
@@ -785,11 +785,7 @@ public sealed class NowViewModel : Observable
         var upNext = ranked.Concat(rest).DistinctBy(r => r.Item.Id)
             .Where(r => r.Item.Id != top?.Item.Id && r.Item.Direction != TaskDirection.Waiting).Take(UpNextMax)
             .Select(r => new NextRow(r.Item.Id, r.Item.Summary, ThenHint(TaskText.Card(r.Explanation, r.Item.Progress)))).ToList();
-        if (!upNext.SequenceEqual(UpNext)) // the same rows keep their place, so a focused row stays focused
-        {
-            UpNext.Clear();
-            foreach (var row in upNext) UpNext.Add(row);
-        }
+        SyncUpNext(upNext);
 
         RaiseState();
         NowChanged?.Invoke(top?.Item.Summary);
@@ -799,6 +795,38 @@ public sealed class NowViewModel : Observable
             _lastSurfaced = top.Item.Id;
             var id = top.Item.Id;
             _ = _core.RunAsync(s => s.MarkSurfaced(id));
+        }
+    }
+
+    private void SyncUpNext(IReadOnlyList<NextRow> next)
+    {
+        // Update in place so a background refresh changing another row does not drop focus from a focused row.
+        for (var i = UpNext.Count - 1; i >= 0; i--)
+        {
+            if (!next.Any(r => r.Id == UpNext[i].Id)) UpNext.RemoveAt(i);
+        }
+        for (var i = 0; i < next.Count; i++)
+        {
+            var row = next[i];
+            if (i < UpNext.Count && UpNext[i].Id == row.Id)
+            {
+                if (UpNext[i] != row) UpNext[i] = row;
+                continue;
+            }
+            var existing = -1;
+            for (var j = i + 1; j < UpNext.Count; j++)
+            {
+                if (UpNext[j].Id == row.Id) { existing = j; break; }
+            }
+            if (existing >= 0)
+            {
+                UpNext.Move(existing, i);
+                if (UpNext[i] != row) UpNext[i] = row;
+            }
+            else
+            {
+                UpNext.Insert(i, row);
+            }
         }
     }
 

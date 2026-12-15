@@ -27,8 +27,10 @@ resolve() {
 }
 root=$(resolve "$root")
 target=$(resolve "$1")
-case "$target/" in
-  "$root"/*) echo "FAIL: the target must be outside the repo." >&2; exit 2 ;;
+root_lc=$(printf '%s' "$root" | tr '[:upper:]' '[:lower:]')
+target_lc=$(printf '%s' "$target" | tr '[:upper:]' '[:lower:]')
+case "$target_lc/" in
+  "$root_lc"/*) echo "FAIL: the target must be outside the repo." >&2; exit 2 ;;
 esac
 if [ -d "$target" ] && [ -n "$(ls -A "$target")" ]; then
   echo "FAIL: $target is not empty." >&2
@@ -64,9 +66,10 @@ report() { echo "DENY: $1"; fail=1; }
 scan() {
   local out=$1 rc=0
   shift
-  (cd "$target" && grep -r -I -n "$@" .) >"$out" || rc=$?
+  (cd "$target" && grep -r -I -n "$@" .) >"$out.raw" || rc=$?
   if [ "$rc" -gt 1 ]; then echo "FAIL: grep failed (exit $rc); the deny check did not run." >&2; exit 2; fi
-  sed -i 's#^\./##' "$out"
+  sed 's#^\./##' "$out.raw" >"$out"
+  rm -f "$out.raw"
 }
 
 tmp=$(mktemp -d)

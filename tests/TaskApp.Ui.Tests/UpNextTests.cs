@@ -126,4 +126,40 @@ public sealed class UpNextTests : IDisposable
         Assert.Contains("Later", vm.UpNext.Select(r => r.Summary));
         Assert.Equal(4, vm.UpNext.Count);
     }
+
+    [Fact]
+    public async Task L_opens_all_tasks_even_with_one_task_and_stops_during_focus()
+    {
+        AddDue(1);
+        var vm = Vm();
+        await vm.RefreshAsync();
+
+        Assert.Empty(vm.UpNext);
+        Assert.Equal(NowKey.AllTasks, vm.MapKey('L', windowActive: true, textHasFocus: false));
+
+        await vm.StartFocusCommand.ExecuteAsync(null);
+        Assert.Equal(NowKey.None, vm.MapKey('L', windowActive: true, textHasFocus: false));
+    }
+
+    [Fact]
+    public async Task Updating_UpNext_in_place_keeps_unchanged_row_instances()
+    {
+        AddDue(4);
+        var vm = Vm();
+        await vm.RefreshAsync();
+        var keepFirst = vm.UpNext[0];
+        var removed = vm.UpNext[1];
+        var keepLast = vm.UpNext[2];
+
+        // Replace the middle Up next row with a new task and finish the removed row.
+        _h.Add("Inserted", due: Harness.Wed10am.AddDays(3));
+        _h.Service.Done(removed.Id);
+        await vm.RefreshAsync();
+
+        Assert.Equal(Ranked().Skip(1), vm.UpNext.Select(r => r.Summary));
+        Assert.Contains("Inserted", vm.UpNext.Select(r => r.Summary));
+        Assert.DoesNotContain(removed.Id, vm.UpNext.Select(r => r.Id));
+        Assert.Same(keepFirst, vm.UpNext.Single(r => r.Id == keepFirst.Id));
+        Assert.Same(keepLast, vm.UpNext.Single(r => r.Id == keepLast.Id));
+    }
 }

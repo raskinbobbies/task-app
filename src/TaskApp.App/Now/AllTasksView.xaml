@@ -145,9 +145,6 @@
                                        HorizontalAlignment="Center" VerticalAlignment="Center" Margin="4,7"/>
                         </Grid>
                         <ControlTemplate.Triggers>
-                            <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Wash" Property="Opacity" Value="0.07"/>
-                            </Trigger>
                             <MultiDataTrigger>
                                 <MultiDataTrigger.Conditions>
                                     <Condition Binding="{Binding Path=(SystemParameters.HighContrast)}" Value="False"/>

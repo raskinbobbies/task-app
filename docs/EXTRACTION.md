@@ -213,8 +213,8 @@ permissive; Qwen2.5-3B is under the Qwen research licence, so it is out).
 Eval: `tests/TaskApp.Extraction.Tests/eval/eval-set.json`, 50 fictional messages (emails, Teams digests, meeting
 notes, captures, two prompt-injection mails); the filter keeps 40 and the model reads those. Precision/recall count
 individual asks (a digest can hold several). Requester, due and effort are scored on correctly found asks.
-**End-to-end recall** runs filter + model over all 50 cases and counts asks the filter dropped as missed. Run on an
-a Mac (16 GB) with other work running, one model loaded at a time, after a warm-up message. Raw output, one
+**End-to-end recall** runs filter + model over all 50 cases and counts asks the filter dropped as missed. Run on a
+Mac (16 GB) with other work running, one model loaded at a time, after a warm-up message. Raw output, one
 line per message: [`docs/bench/`](bench/). The table is for those first 50 messages; the set has since grown to 84
 (see "Effort baseline" below).
 

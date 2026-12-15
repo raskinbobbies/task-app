@@ -17,6 +17,7 @@ namespace TaskApp.App.Shell;
 public sealed class FocusPipeOpener : IWorkspaceOpener
 {
     public const int ProtocolVersion = 1;
+    internal const int MaxReplyBytes = 4096;
 
     internal static readonly TimeSpan DefaultConnectTimeout = TimeSpan.FromMilliseconds(500);
     internal static readonly TimeSpan DefaultExchangeTimeout = TimeSpan.FromSeconds(2);
@@ -79,8 +80,7 @@ public sealed class FocusPipeOpener : IWorkspaceOpener
             // Straight to the pipe: a StreamWriter flushes synchronously on Dispose().
             await client.WriteAsync(bytes, exchangeCts.Token).ConfigureAwait(false);
 
-            using var reader = new StreamReader(client, Encoding.UTF8, detectEncodingFromByteOrderMarks: false, leaveOpen: true);
-            var line = await reader.ReadLineAsync(exchangeCts.Token).ConfigureAwait(false);
+            var line = await ReadReplyLineAsync(client, exchangeCts.Token).ConfigureAwait(false);
             return ParseReply(line);
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
@@ -90,6 +90,25 @@ public sealed class FocusPipeOpener : IWorkspaceOpener
         catch (IOException)
         {
             return WorkspaceOpenResult.NoAnswer;
+        }
+    }
+
+    private static async Task<string?> ReadReplyLineAsync(Stream stream, CancellationToken cancellationToken)
+    {
+        var buffer = new byte[MaxReplyBytes];
+        var total = 0;
+        while (true)
+        {
+            if (total == buffer.Length) return null;
+            var read = await stream.ReadAsync(buffer.AsMemory(total, buffer.Length - total), cancellationToken).ConfigureAwait(false);
+            if (read == 0)
+                return total == 0 ? null : Encoding.UTF8.GetString(buffer, 0, total).TrimEnd('\r');
+
+            var newline = Array.IndexOf(buffer, (byte)'\n', total, read);
+            if (newline >= 0)
+                return Encoding.UTF8.GetString(buffer, 0, newline).TrimEnd('\r');
+
+            total += read;
         }
     }
 

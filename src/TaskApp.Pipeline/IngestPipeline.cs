@@ -1003,7 +1003,7 @@ public sealed class IngestPipeline : IAsyncDisposable
         {
             throw; // the message stays as it was
         }
-        catch (Exception e)
+        catch (Exception e) when (!cancellationToken.IsCancellationRequested)
         {
             // Extractors shouldn't throw, and ingest only throws on a bad result or a DB error: retry, then give up.
             RetryOrFail(entry, attempts, e.Message);

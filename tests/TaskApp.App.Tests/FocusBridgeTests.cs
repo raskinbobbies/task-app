@@ -109,6 +109,33 @@ public sealed class FocusBridgeTests
         Assert.Equal(WorkspaceOpenResult.NoAnswer, result);
     }
 
+    [Fact]
+    public async Task Pipe_returns_NoAnswer_when_server_reply_exceeds_4KiB()
+    {
+        var pipe = UniquePipe();
+        var oversized = $$$"""{"v":1,"ok":true,"result":"opened","pad":"{{{new string('x', FocusPipeOpener.MaxReplyBytes)}}}"}""";
+        var serverTask = Task.Run(async () =>
+        {
+            await using var server = CreateServer(pipe);
+            await server.WaitForConnectionAsync();
+            using var reader = new StreamReader(server, Encoding.UTF8, detectEncodingFromByteOrderMarks: false, leaveOpen: true);
+            await reader.ReadLineAsync();
+            try
+            {
+                var bytes = Encoding.UTF8.GetBytes(oversized + "\n");
+                await server.WriteAsync(bytes);
+                server.WaitForPipeDrain();
+            }
+            catch (IOException) { } // client disconnects as soon as the 4 KiB cap is hit
+        });
+        var opener = new FocusPipeOpener(pipe);
+
+        var result = await opener.OpenTaskAsync(Guid.NewGuid(), "Send numbers", null, CancellationToken.None);
+        await serverTask.WaitAsync(TimeSpan.FromSeconds(5));
+
+        Assert.Equal(WorkspaceOpenResult.NoAnswer, result);
+    }
+
     [SkippableFact]
     public void Focus_status_appears_below_running_buttons_without_shifting_them() => Run(async t =>
     {

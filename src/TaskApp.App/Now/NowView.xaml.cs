@@ -113,8 +113,9 @@ public partial class NowView : UserControl
     /// <summary>Enter on a row opens that task's page (Start is the default button, so Enter must stop here).</summary>
     private void OnUpNextKey(object sender, KeyEventArgs e)
     {
-        if (e.Key != Key.Enter || Keyboard.Modifiers != ModifierKeys.None) return;
-        if (Keyboard.FocusedElement is ListBoxItem { DataContext: NextRow row }) Vm?.OpenUpNext(row.Id);
+        if (e.Key != Key.Enter) return;
+        if (Keyboard.Modifiers == ModifierKeys.None && Keyboard.FocusedElement is ListBoxItem { DataContext: NextRow row })
+            Vm?.OpenUpNext(row.Id);
         e.Handled = true;
     }
 
