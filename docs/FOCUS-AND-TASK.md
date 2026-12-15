@@ -1,0 +1,44 @@
+# Using Focus and Task together
+
+[Task](https://github.com/raskinbobbies/task-app) decides **what to do next**. [Focus](https://github.com/raskinbobbies/focus-app) holds **the windows and emails you need to do it**.
+
+They are two separate local-first Windows apps — each works fully on its own, and a problem in one never takes down the other. When you turn on the optional bridge in both apps, they work together on the same PC without sending any data off your machine.
+
+---
+
+## The daily rhythm
+
+1. **Morning — triage in Task.** Sort new asks from Outlook and Teams one by one (Keep, Snooze, Not for me, Already done).
+2. **During the day — launch from Task.** Press **Start 10 min** on Task's **Now** card. The focus timer starts immediately, and Task asks Focus to open that task's workspace:
+   - **First time for a task:** Focus shows a small prompt — **New view** (Enter), **Use an existing view**, or **Not now** (Esc). If the task's email is already open in a Focus view, Focus picks that view for you. Creating a new view names it after the task and opens the original Outlook email inside it as a tab (if the task came from email).
+   - **Next time you press Start:** Focus jumps straight to that task's view (and resumes it if it was parked).
+   - **Several tasks can share one view** — for example, a single "Client X" view can hold all of your Client X tasks and files.
+3. **If Focus isn't running:** Task's timer still starts with no delay and shows a quiet line (`Focus isn't running.`). Focus can never block or slow down Start.
+
+---
+
+## Turning it on
+
+The bridge is **off by default** in both apps. To connect them on the same Windows PC:
+
+1. In **Task**: open **Settings → General → Focus** and turn on **Open the task's view in Focus when I press Start**.
+2. In **Focus**: open **Settings** and turn on **Let Task open views**.
+
+Both apps must run under the same Windows user account (if only one runs as administrator, Windows blocks the connection and Task shows `Focus isn't running.`).
+
+### Managing linked views in Focus
+- **Rename a view** any time like a normal Focus view.
+- **Keep empty linked views:** a view linked to a task stays open until you close it, even if you close its only email tab.
+- **Unlink a view:** right-click the view name in Focus and choose **Forget linked tasks** — the next time you press Start in Task, Focus will ask again.
+- **Shortcut note:** both apps default to **`Ctrl+Alt+Space`** (Quick Capture in Task, Quick Switcher in Focus). Whichever starts first claims it; you can change Task's shortcut in **Settings → Shortcuts** at any time.
+
+---
+
+## Privacy & security
+
+Nothing leaves your PC.
+
+- **Local user-only connection:** Task and Focus talk over a per-session Windows named pipe (`CurrentUserOnly`), so no other user on the PC and nothing over the network can connect.
+- **Minimal data:** Task only sends the task's ID, title (trimmed to 100 characters), and Outlook email Entry ID (if the task came from email). Task cannot list your Focus views, read your open tabs, move windows, or ask Focus to open arbitrary programs, files, or web addresses.
+- **Hands-off games & full-screen apps:** if a Hands-off app or full-screen game is in front, Focus ignores the request quietly without stealing focus.
+- **Outlook categories stay private:** if you have Focus's optional Outlook category syncing turned on, a view created from a task uses a neutral category name (`Task <id>`) until you rename the view yourself, so task titles are not written to your mailbox as category names.

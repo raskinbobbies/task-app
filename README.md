@@ -61,7 +61,7 @@ If you use Microsoft 365 Copilot at work, Task can prepare a prompt for you to c
 
 ## Works with Focus
 
-Morning triage in Task; during the day, press **Start 10 min** in Task to open that task's workspace and email in [Focus](https://github.com/raskinbobbies/focus-app) over a local-only connection on your PC — optional and off by default in both apps.
+Morning triage in Task; during the day, press **Start 10 min** in Task to open that task's workspace and email in [Focus](https://github.com/raskinbobbies/focus-app) over a local-only connection on your PC — optional and off by default in both apps. See [Using Focus and Task together](docs/FOCUS-AND-TASK.md).
 
 ---
 
