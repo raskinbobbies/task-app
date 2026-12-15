@@ -86,7 +86,12 @@ Task is designed so you can use it with real work email without sending anything
 
 ## Install
 
-Download `TaskSetup` (`.exe` or `.zip`) from the [Releases](https://github.com/raskinbobbies/task-app/releases) page — per-user install, no admin rights required (because the setup file is unsigned, Windows SmartScreen will ask you to choose **More info → Run anyway**), or build it from source below.
+Download from the [Releases](https://github.com/raskinbobbies/task-app/releases) page (no admin rights required; because the app is unsigned, Windows SmartScreen may ask you to choose **More info → Run anyway**):
+
+- **`Task-win-x64.zip`** — portable version. Unzip it anywhere and run `Task.exe`.
+- **`TaskSetup`** (`.exe`) — per-user installer with a Start menu shortcut and optional start at sign-in.
+
+Or build it from source below.
 
 ---
 

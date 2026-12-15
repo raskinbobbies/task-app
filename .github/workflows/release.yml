@@ -73,6 +73,11 @@ jobs:
           if ($installers.Count -ne 1) {
             throw "Expected exactly one installer in artifacts\installer, found $($installers.Count)."
           }
+          $publishDir = Join-Path (Get-Location) 'artifacts\publish\TaskApp-win-x64'
+          if (-not (Test-Path (Join-Path $publishDir 'Task.exe'))) {
+            throw "Expected published Task.exe in $publishDir."
+          }
+
           $exe = $installers[0]
           $assetsDir = Join-Path (Get-Location) 'release-assets'
           New-Item -ItemType Directory -Force -Path $assetsDir | Out-Null
@@ -80,11 +85,10 @@ jobs:
           $exeDest = Join-Path $assetsDir $exe.Name
           Copy-Item -Path $exe.FullName -Destination $exeDest -Force
 
-          $zipName = [System.IO.Path]::ChangeExtension($exe.Name, '.zip')
-          $zipDest = Join-Path $assetsDir $zipName
-          Compress-Archive -Path $exeDest -DestinationPath $zipDest -Force
+          $zipDest = Join-Path $assetsDir 'Task-win-x64.zip'
+          Compress-Archive -Path (Join-Path $publishDir '*') -DestinationPath $zipDest -Force
 
-          $lines = foreach ($file in @($exeDest, $zipDest)) {
+          $lines = foreach ($file in @($zipDest, $exeDest)) {
             $item = Get-Item -Path $file
             $hash = (Get-FileHash -Path $item.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
             "$hash  $($item.Name)"
