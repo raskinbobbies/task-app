@@ -48,7 +48,8 @@ public sealed partial class AllTasksViewModel
     private (Guid?, string) _listed; // the contact and search the rows are for
     private CancellationTokenSource? _pause;
 
-    /// <summary>Every row in the order shown: open, "Waiting on", then done and dropped.</summary>
+    /// <summary>Every row of the open tab in the order shown: on Tasks the open ones, then done and dropped; on Waiting on the asks you
+    /// sent, then your own tasks marked "Waiting on someone".</summary>
     public ObservableCollection<ListRow> ListRows { get; } = [];
 
     /// <summary>The task to show beside the list changed; null for none.</summary>
@@ -124,10 +125,11 @@ public sealed partial class AllTasksViewModel
     {
         var before = ListRows.ToList();
         var wasClosed = _selected is { IsClosed: true };
-        (string? Header, bool Closed, IReadOnlyList<TaskRow> Rows)[] sections =
-        [
-            (null, false, Rows), ("Waiting on", false, [.. WaitingRows, .. OwnWaitingRows]), ("Done and dropped", true, HistoryRows),
-        ];
+        var switched = _switched; // the tab changed: the page at the right is another tab's, whichever row is selected now
+        _switched = false;
+        (string? Header, bool Closed, IReadOnlyList<TaskRow> Rows)[] sections = _tab == AllTasksTab.Waiting
+            ? [(null, false, [.. WaitingRows, .. OwnWaitingRows])]
+            : [(null, false, Rows), ("Done and dropped", true, HistoryRows)];
         // Once each: a load that straddles a Done can read the task as open and then as closed. The next refresh sorts it out.
         var now = sections.SelectMany(s => s.Rows.Select(row => (row, s.Closed, s.Header))).DistinctBy(r => r.row.Id).ToList();
         _filling = true;
@@ -159,7 +161,7 @@ public sealed partial class AllTasksViewModel
         // Back in the list, but the page doesn't change under an owner who has gone on to another task.
         if (restored is not null && OnTask?.Invoke() != true) selected = restored;
         else if (selected is not null && theirs && selected.IsClosed && !wasClosed) selected = Next();
-        else if (selected is null && shown is not null && !theirs && (_kept && sameList || OnTask?.Invoke() == true))
+        else if (selected is null && shown is not null && !theirs && !switched && (_kept && sameList || OnTask?.Invoke() == true))
         {
             (_selected, _kept) = (null, true);
             Raise(nameof(Selected));
@@ -167,7 +169,7 @@ public sealed partial class AllTasksViewModel
         }
         else selected ??= sameList ? Next() : ListRows.FirstOrDefault();
 
-        if (selected?.Id == shown)
+        if (selected?.Id == shown && !switched)
         {
             _kept = false;
             _selected = selected;

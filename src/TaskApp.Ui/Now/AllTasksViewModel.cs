@@ -222,8 +222,6 @@ public sealed partial class AllTasksViewModel : Observable
     /// Shown with waiting tracking off too: the status is the owner's own.</summary>
     public ObservableCollection<TaskRow> OwnWaitingRows { get; } = [];
 
-    public bool ShowWaiting => WaitingRows.Count > 0 || OwnWaitingRows.Count > 0;
-
     /// <summary>A quiet line naming the task whose mail couldn't be opened; empty otherwise. Cleared by the next try,
     /// when that task leaves the list (another filter or search), or when the list is opened again. A refresh that
     /// still lists the task keeps it.</summary>
@@ -280,10 +278,11 @@ public sealed partial class AllTasksViewModel : Observable
     }
 
     public bool HasHistoryRows => HistoryRows.Count > 0;
-    public bool HasMoreHistory => _history && _historyMore;
+    public bool HasMoreHistory => ShowHistory && _historyMore;
 
-    /// <summary>The history's own heading and empty line show once the first page has loaded.</summary>
-    public bool ShowHistory => _history && _loaded;
+    /// <summary>The history's own heading and empty line show once the first page has loaded, on the Tasks tab (closed waiting
+    /// tasks are in it too).</summary>
+    public bool ShowHistory => _history && _loaded && _tab == AllTasksTab.Tasks;
 
     public bool HistoryIsEmpty => ShowHistory && HistoryRows.Count == 0;
 
@@ -343,9 +342,11 @@ public sealed partial class AllTasksViewModel : Observable
     public bool IsFiltered => _contactId is not null;
     public bool IsEveryone => !IsFiltered;
 
-    public bool IsEmpty => _loaded && Rows.Count == 0 && !ShowWaiting;
+    public bool IsEmpty => _loaded && (_tab == AllTasksTab.Tasks ? Rows.Count == 0 : WaitingCount == 0);
     public string EmptyText =>
-        HasSearch
+        _tab == AllTasksTab.Waiting
+            ? HasSearch ? $"Nothing waiting matches {Quoted}." : IsFiltered ? $"Nothing waiting on {_contactName}." : "Nothing waiting on an answer."
+        : HasSearch
             ? (_history ? "No open tasks" : "Nothing") + (IsFiltered ? $" from {_contactName}" : "") + $" match{(_history ? "" : "es")} {Quoted}." +
               (_history ? "" : " Turn on Include done and dropped to search those too.")
             : IsFiltered ? $"Nothing active from {_contactName}." : "No active tasks.";
@@ -358,7 +359,7 @@ public sealed partial class AllTasksViewModel : Observable
         {
             if (!_loaded) return null;
             if (!HasSearch) return IsEmpty ? EmptyText : HistoryIsEmpty ? HistoryEmptyText : null;
-            var open = Rows.Count + WaitingRows.Count + OwnWaitingRows.Count;
+            var open = _tab == AllTasksTab.Tasks ? Rows.Count : WaitingCount;
             var parts = new List<string> { open > 0 ? $"{open} open {(open == 1 ? "task" : "tasks")} found" : EmptyText };
             if (ShowHistory)
                 parts.Add(HistoryRows.Count == 0
@@ -388,6 +389,7 @@ public sealed partial class AllTasksViewModel : Observable
         // A fresh page: no search left from last time.
         _typing?.Cancel();
         (_search, _history, _historyLimit) = (string.Empty, false, HistoryPage);
+        ResetTabs(); // opens on Tasks
         HistoryRows.Clear();
         CancelPause();
         _selectedId = null; // and the top row selected

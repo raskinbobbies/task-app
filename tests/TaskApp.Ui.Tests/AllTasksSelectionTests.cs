@@ -62,10 +62,10 @@ public class AllTasksSelectionTests : IDisposable
         vm.Selected = rows[2];
         vm.ShowNow();
         _shown.Clear();
-        _h.Service.SetProgress(rows[0].Id, TaskProgress.Waiting); // moves under "Waiting on"
+        _h.Service.SetProgress(rows[0].Id, TaskProgress.Waiting); // moves to the Waiting on tab
         await vm.RefreshAsync();
-        Assert.Equal([rows[1], rows[2], rows[0]], vm.ListRows);
-        Assert.Equal("Waiting on", rows[0].Header);
+        Assert.Equal([rows[1], rows[2]], vm.ListRows);
+        Assert.Equal(1, vm.WaitingCount);
         Assert.Same(rows[2], vm.Selected);
         Assert.Empty(_shown);
     }
@@ -164,6 +164,7 @@ public class AllTasksSelectionTests : IDisposable
         _h.Service.Options = _h.Service.Options with { TrackWaiting = true };
         _h.Store.Save(_h.Add("Confirm the catering numbers") with { Direction = TaskDirection.Waiting });
         var vm = await Open("One");
+        vm.SetTab(AllTasksTab.Waiting);
         vm.Selected = vm.ListRows.Single(r => r.Row.IsWaiting);
         var id = vm.SelectedId!.Value;
         await vm.StillWaitingCommand.ExecuteAsync(vm.Selected!.Row);

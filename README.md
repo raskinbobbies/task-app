@@ -5,8 +5,8 @@
 Task reads your Outlook mail, Teams digests, and calendar meetings on your own computer, pulls out the things people asked you to do, and shows you **one task at a time**. No cloud AI, no accounts, and nothing ever leaves your PC.
 
 <p>
-  <img src="docs/ui/wide-now-light.png" alt="Task's Now screen showing one current task and what comes next" width="640">
-  <img src="docs/ui/now-dark.png" alt="Task in a narrow window with dark theme" width="220">
+  <img src="docs/screenshots/wide-now-light.png" alt="Task's Now screen showing one current task and the Up next list beside it" width="640">
+  <img src="docs/screenshots/now-dark.png" alt="Task in a narrow window with dark theme" width="220">
 </p>
 
 ## Why Task?
@@ -27,17 +27,17 @@ Task was built for an ADHD workstyle, and works well for anyone whose day is dri
 New asks from email and Teams show up one at a time. You see the suggested task on the left and the original message on the right, so you can decide in seconds: **Keep**, **Snooze**, **Not for me**, or **Already done**.
 
 <p>
-  <img src="docs/ui/wide-triage-dark.png" alt="Morning triage: task card on the left, original email preview on the right" width="680">
+  <img src="docs/screenshots/wide-triage-dark.png" alt="Morning triage: task card on the left, original email preview on the right" width="680">
 </p>
 
 ### 2. Focus on one thing
-The **Now** screen keeps your attention on a single task, with **Start 10 min**, **Done**, **More** (snooze, effort, status, or reply helper), and **Open in Outlook** on email tasks. When you finish or snooze it, the next item steps up.
+The **Now** screen keeps your attention on a single task, with **Start 10 min**, **Done**, **More** (snooze, effort, status, or reply helper), and **Open in Outlook** on email tasks. In a wide window, an **Up next** list sits quietly beside the card; when you finish or snooze the current task, the next item steps up.
 
 ### 3. Everything in one place — including what you're waiting on
-Open **All tasks** whenever you want the full picture: search, filter by person, add progress notes to a task's timeline, and keep track of things you asked *other people* for — with a nudge when it is time to follow up.
+Open **All tasks** whenever you want the full picture: search, filter by person, add progress notes to a task's timeline, and switch to the **Waiting on** tab to track things you asked *other people* for — with a nudge when it is time to follow up.
 
 <p>
-  <img src="docs/ui/wide-alltasks-light.png" alt="All tasks: task list on the left, selected task and update timeline on the right" width="680">
+  <img src="docs/screenshots/wide-alltasks-light.png" alt="All tasks: Tasks and Waiting on tabs with the task list on the left, selected task and update timeline on the right" width="680">
 </p>
 
 ### 4. Capture anything in two seconds
@@ -54,7 +54,7 @@ Open **All tasks** whenever you want the full picture: search, filter by person,
 If you use Microsoft 365 Copilot at work, Task can prepare a prompt for you to copy into Copilot, then turn the answer you paste back into proposed tasks or updates. You approve each one before it is added.
 
 <p>
-  <img src="docs/ui/wide-copilot-dark.png" alt="Proposed task from a pasted Copilot answer with Keep or Dismiss buttons" width="520">
+  <img src="docs/screenshots/wide-copilot-dark.png" alt="Proposed task from a pasted Copilot answer with Keep or Dismiss buttons" width="520">
 </p>
 
 ---

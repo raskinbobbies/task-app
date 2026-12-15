@@ -27,7 +27,7 @@ public class WideWaitingTests
         Assert.Equal(["Detail.Chase"], Primaries(t)); // Add is Secondary here
         Assert.Equal("Done waiting on Confirm the catering numbers", AutomationProperties.GetName(t.Find<Button>("Detail.Done")));
         Assert.All(OnAsk, id => Assert.Contains("Confirm the catering numbers", AutomationProperties.GetName(t.Find<Button>(id))));
-        await t.Focus("AllTasks.History");
+        Keyboard.Focus(Row(t, 0)); // the Waiting on tab has no "Include done and dropped" to stand on
         Assert.Equal([.. OnAsk, "Detail.Comment"], Tabs(t, 5));
 
         await Select(t, t.AllTasks.Rows[0].Id);
@@ -136,24 +136,33 @@ public class WideWaitingTests
         await t.Settle();
         Assert.Contains("Detail.Chase", Ids(t));
 
-        await t.Focus("AllTasks.History");
+        await t.Focus("AllTasks.Filter");
         t.Window.Width = 800;
         await t.Settle();
+        Assert.Equal(AllTasksTab.Waiting, t.AllTasks.Tab); // the tab is the view model's: it crosses the breakpoint
         foreach (var id in new[] { "Chase", "StillWaiting", "Done", "Drop" })
             Assert.Equal(2, Ids(t).Count(i => i == "AllTasks.Waiting." + id));
     });
 
     [SkippableFact]
-    public void A_task_set_to_waiting_moves_down_selected_and_keeps_its_ordinary_page() => Asks(async (t, asks, _) =>
+    public void A_task_set_to_waiting_leaves_Tasks_for_the_Waiting_on_tab_and_keeps_its_ordinary_page() => Asks(async (t, asks, _) =>
     {
         var own = t.AllTasks.Rows[0].Id;
         await Select(t, own);
+        await t.Focus("Detail.Comment"); // working on it: the page stays where the row left
         await t.Detail.SetStatusCommand.ExecuteAsync(t.Detail.StatusChoices.Single(c => c.Progress == TaskProgress.Waiting));
         await t.Until(() => t.AllTasks.OwnWaitingRows.Count == 1);
         await t.Settle();
-        Assert.Equal((own, own), (t.AllTasks.Selected?.Id, t.Detail.TaskId));
-        Assert.True(Row(t, t.AllTasks.ListRows.Count - 1).IsSelected);
+        Assert.Equal((null, own, own), (t.AllTasks.Selected?.Id, t.AllTasks.SelectedId, t.Detail.TaskId));
+        Assert.Equal("Waiting on (3)", t.Find<TabItem>("AllTasks.Tab.Waiting").Header);
         Assert.True(t.Detail.CanSetStatus);
+        Assert.DoesNotContain("Detail.Drop", Ids(t));
+
+        await WideTabsTests.Pick(t, "AllTasks.Tab.Waiting");
+        Assert.Equal(AllTasksTab.Waiting, t.AllTasks.Tab);
+        Assert.Equal(own, t.AllTasks.ListRows[^1].Id); // after the asks you sent
+        await Select(t, own);
+        Assert.True(Row(t, t.AllTasks.ListRows.Count - 1).IsSelected);
         Assert.DoesNotContain("Detail.Drop", Ids(t));
     });
 
@@ -225,7 +234,7 @@ public class WideWaitingTests
     });
 
     /// <summary>Wide All tasks with three tasks you owe and two asks you sent.</summary>
-    private static void Asks(Func<Stage, Guid[], Opener, Task> test) => Wide(async (t, tasks) =>
+    internal static void Asks(Func<Stage, Guid[], Opener, Task> test, double width = 1280) => Wide(async (t, tasks) =>
     {
         t.Service.Options = t.Service.Options with { TrackWaiting = true, OfferDoneOnReply = true };
         var opener = new Opener();
@@ -242,10 +251,17 @@ public class WideWaitingTests
         await t.Settle();
         Assert.Equal(asks, t.AllTasks.WaitingRows.Select(r => r.Id));
         await test(t, asks, opener);
-    });
+    }, width);
 
-    private static async Task Select(Stage t, Guid id)
+    /// <summary>Selects a task's row, on the tab it is on.</summary>
+    internal static async Task Select(Stage t, Guid id)
     {
+        var tab = t.AllTasks.WaitingRows.Concat(t.AllTasks.OwnWaitingRows).Any(r => r.Id == id) ? AllTasksTab.Waiting : AllTasksTab.Tasks;
+        if (t.AllTasks.Tab != tab)
+        {
+            t.AllTasks.SetTab(tab);
+            await t.Settle();
+        }
         t.AllTasks.Selected = t.AllTasks.ListRows.Single(r => r.Id == id);
         await t.Until(() => t.Detail.TaskId == id);
         await t.Settle();

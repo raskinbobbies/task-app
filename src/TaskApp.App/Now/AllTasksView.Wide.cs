@@ -14,6 +14,7 @@ public partial class AllTasksView
     private (Guid? Row, double Part)? _place; // the top row in view and how much of it is scrolled away (null: the top), until put back
     private Guid? _reveal; // a row to have in view as well
     private Guid? _returnTo; // the row that had focus when the window got narrow, until something here has it
+    private readonly Dictionary<AllTasksTab, double> _tabScroll = []; // each tab's scroll place, while the other one is open
 
     /// <summary>Enter on a row: to that row's task.</summary>
     public event Action? TaskRequested;
@@ -63,7 +64,24 @@ public partial class AllTasksView
     public void ForgetPlace()
     {
         LayoutUpdated -= PutBack;
+        LayoutUpdated -= PutTabBack;
+        _tabScroll.Clear();
         (_place, _reveal, _returnTo) = (null, null, null);
+    }
+
+    /// <summary>The tab is about to change: its place is kept, and the other tab's comes back with the next layout.</summary>
+    private void OnTabChanging(AllTasksTab leaving)
+    {
+        if (Scroller is { } scroll) _tabScroll[leaving] = scroll.VerticalOffset;
+        LayoutUpdated -= PutTabBack;
+        LayoutUpdated += PutTabBack;
+    }
+
+    private void PutTabBack(object? sender, EventArgs e)
+    {
+        if (!IsVisible || Vm is not { } vm || Scroller is not { IsArrangeValid: true } scroll) return;
+        LayoutUpdated -= PutTabBack;
+        scroll.ScrollToVerticalOffset(_tabScroll.GetValueOrDefault(vm.Tab));
     }
 
     private void PutBack(object? sender, EventArgs e)

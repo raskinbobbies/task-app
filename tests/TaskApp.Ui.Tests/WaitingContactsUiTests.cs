@@ -327,7 +327,10 @@ public class WaitingContactsUiTests : IDisposable
         await vm.ChooseAsync(j);
 
         Assert.Empty(vm.Rows);
-        Assert.False(vm.IsEmpty); // a waiting row is something to list: no "nothing active" line over it
+        Assert.True(vm.IsEmpty); // Tasks has nothing from them...
+        Assert.Equal("Nothing active from Jo Park.", vm.EmptyText);
+        vm.SetTab(AllTasksTab.Waiting);
+        Assert.False(vm.IsEmpty); // ...and the waiting row is on its own tab: no "nothing" line over it
         Assert.Equal(["Sign the form"], vm.WaitingRows.Select(r => r.Summary));
         Assert.Equal("Jo Park", vm.ContactName);
     }
@@ -364,12 +367,16 @@ public class WaitingContactsUiTests : IDisposable
         Assert.Equal(["Budget numbers", "Budget sign-off"], vm.WaitingRows.Select(r => r.Summary));
         Assert.All(vm.WaitingRows, r => Assert.True(r.IsWaiting));
         Assert.StartsWith("Snoozed until", vm.WaitingRows[1].Explanation);
-        Assert.Equal("3 open tasks found", vm.ResultSpoken);
+        Assert.Equal("1 open task found", vm.ResultSpoken); // each tab says what it holds
+        vm.SetTab(AllTasksTab.Waiting);
+        Assert.Equal("2 open tasks found", vm.ResultSpoken);
 
         await vm.ChooseAsync(vm.Contacts.Single(c => c.Id == pat.Id)); // a search keeps going under a contact filter
         Assert.Equal(["Quarterly budget for Pat"], vm.Rows.Select(r => r.Summary));
         Assert.Equal(["Budget numbers"], vm.WaitingRows.Select(r => r.Summary));
-        Assert.Equal("2 open tasks found", vm.ResultSpoken);
+        Assert.Equal("1 open task found", vm.ResultSpoken);
+        vm.SetTab(AllTasksTab.Tasks);
+        Assert.Equal("1 open task found", vm.ResultSpoken);
     }
 
     [Fact]
@@ -381,6 +388,7 @@ public class WaitingContactsUiTests : IDisposable
         await vm.SetSearchAsync("Pat");
 
         Assert.Equal([t.Id], vm.WaitingRows.Select(r => r.Id));
+        vm.SetTab(AllTasksTab.Waiting);
         Assert.False(vm.IsEmpty);
 
         await vm.StillWaitingCommand.ExecuteAsync(vm.WaitingRows.Single());

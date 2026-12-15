@@ -38,8 +38,16 @@ public partial class AllTasksView : UserControl
         };
         DataContextChanged += (_, e) =>
         {
-            if (e.OldValue is AllTasksViewModel old) old.PropertyChanged -= OnVmChanged;
-            if (e.NewValue is AllTasksViewModel vm) vm.PropertyChanged += OnVmChanged;
+            if (e.OldValue is AllTasksViewModel old)
+            {
+                old.PropertyChanged -= OnVmChanged;
+                old.TabChanging -= OnTabChanging;
+            }
+            if (e.NewValue is AllTasksViewModel vm)
+            {
+                vm.PropertyChanged += OnVmChanged;
+                vm.TabChanging += OnTabChanging;
+            }
         };
     }
 
@@ -172,6 +180,15 @@ public partial class AllTasksView : UserControl
     private void OnKey(object sender, KeyEventArgs e)
     {
         if (Vm is not { } vm) return;
+        // Ctrl+Tab and Ctrl+Shift+Tab: the other tab, from wherever focus is here (the strip's own handling would only work on the strip).
+        if (e.Key == Key.Tab && e.KeyboardDevice.Modifiers is ModifierKeys.Control or (ModifierKeys.Control | ModifierKeys.Shift))
+        {
+            var leave = ListHasFocus || Bottom.IsKeyboardFocusWithin;
+            vm.SwitchTab();
+            if (leave) FocusList(); // the row that had focus, or the history switch below Tasks, is not on the other tab
+            e.Handled = true;
+            return;
+        }
         if (e.Key == Key.F && Keyboard.Modifiers == ModifierKeys.Control)
         {
             FocusSearch();
@@ -194,6 +211,25 @@ public partial class AllTasksView : UserControl
         else if (e.Key == Key.E) OpenContacts();
         else return;
         e.Handled = true;
+    }
+
+    /// <summary>Left and Right (and Home and End) move along the strip and wrap; with Ctrl, Alt or Shift held they are left alone.</summary>
+    private void OnTabsKey(object sender, KeyEventArgs e)
+    {
+        if (e.OriginalSource is not TabItem || e.Handled || e.KeyboardDevice.Modifiers != ModifierKeys.None) return;
+        var count = Tabs.Items.Count;
+        var to = e.Key switch
+        {
+            Key.Left => (Tabs.SelectedIndex + count - 1) % count,
+            Key.Right => (Tabs.SelectedIndex + 1) % count,
+            Key.Home => 0,
+            Key.End => count - 1,
+            _ => -1,
+        };
+        if (to < 0) return;
+        e.Handled = true;
+        Tabs.SelectedIndex = to;
+        (Tabs.ItemContainerGenerator.ContainerFromIndex(to) as TabItem)?.Focus();
     }
 
     /// <summary>Ctrl+F or "/": into the box with its text selected, ready to type over.</summary>

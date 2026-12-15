@@ -29,6 +29,7 @@ public class WaitingTests
         var first = session.Launch();
         session.WaitForActiveMainWindow(first);
         OpenAllTasks(session, first);
+        ShowWaitingTab(session, first);
         session.WaitForElement(first, "AllTasks.Waiting.List"); // the ask has become a task
         session.WaitForText(first, Ask);
         session.Quit(first);
@@ -46,11 +47,15 @@ public class WaitingTests
     private static void OpenAllTasks(TaskSession session, Process task) =>
         WaitFor(() =>
         {
-            if (session.Find(task, "AllTasks.Waiting.List") is not null) return "open";
+            if (session.Find(task, "AllTasks.Tabs") is not null) return "open";
             if (session.Find(task, "HeaderMenu.AllTasks") is null) session.Click(task, "Header.Menu");
             WaitFor(() => session.Find(task, "HeaderMenu.AllTasks"), "the header menu", TimeSpan.FromSeconds(3)).AsMenuItem().Invoke();
             return "opened";
         }, "All tasks to open from the header menu");
+
+    /// <summary>All tasks lists the waiting rows on their own tab, "Waiting on (N)".</summary>
+    private static void ShowWaitingTab(TaskSession session, Process task) =>
+        session.WaitForElement(task, "AllTasks.Tab.Waiting").AsTabItem().Select();
 
     [UiFact]
     public void A_waiting_card_has_Chase_Still_waiting_Done_and_Drop_and_no_Start() => Run(session =>
@@ -118,6 +123,7 @@ public class WaitingTests
         var task = LaunchWaiting(session);
 
         OpenAllTasks(session, task);
+        ShowWaitingTab(session, task);
         session.WaitForText(task, "Waiting on");
         session.WaitForElement(task, "AllTasks.Waiting.Chase");
         session.WaitForElement(task, "AllTasks.Waiting.StillWaiting");
@@ -136,6 +142,7 @@ public class WaitingTests
         var task = LaunchWaiting(session, replied: true);
 
         OpenAllTasks(session, task);
+        ShowWaitingTab(session, task);
         WaitUntil(() => session.Shows(task, "New reply on this thread"), "the reply line on the Waiting on row");
         session.Click(task, "AllTasks.Waiting.NotYet");
         session.WaitForNoText(task, "New reply on this thread");

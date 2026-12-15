@@ -215,6 +215,8 @@ All templates are in `Styles/Controls.xaml`; nothing shows a stock WPF/Win32 loo
   Ctrl+Tab, Ctrl+Shift+Tab, Left/Right (wrapping), Home and End move between tabs and UI Automation reports each tab and
   the selected one. A tab with an error in it, while you are on another, shows a 6 px Error dot before its name (and "Has a
   problem" as its help text). Messages about the whole window (the save error) sit above the strip.
+- **Tabs (All tasks):** "Tasks" and "Waiting on (N)" as the same segmented strip (a TabControl with no pages, styles in
+  `AllTasksView.xaml`), between Back's row and the search, in both layouts. Ctrl+Tab and Ctrl+Shift+Tab switch from the list side.
 - **Chips (Settings > You: other names, mail addresses):** a list typed into one box, the chips above it. A chip is a
   small Stroke-edged card with its text (click to move it back into the box to change it) and an x ("Remove <text>");
   one that can't be used has an Error edge and Error text, and the reason sits under the box in `Settings.Error`. A

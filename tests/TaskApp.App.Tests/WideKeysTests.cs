@@ -205,7 +205,7 @@ public class WideKeysTests
         await t.Detail.RefreshAsync();
         t.Find<TextBox>("Detail.Comment").Text = "Half a sentence"; // Add is on
         await t.Focus("AllTasks.Back");
-        Assert.Equal(["AllTasks.Search", "AllTasks.Filter", "AllTasks.Row", "AllTasks.History", "Detail.Done"], Tabs(t, 5));
+        Assert.Equal(["AllTasks.Tab.Tasks", "AllTasks.Search", "AllTasks.Filter", "AllTasks.Row", "AllTasks.History", "Detail.Done"], Tabs(t, 6)); // the strip is one stop
         var rest = Tabs(t, 8);
         Assert.Equal(["Detail.Comment", "Detail.Add", "Detail.Ask", "Detail.DeleteComment"], rest.Where(id => id is "Detail.Comment" or "Detail.Add" or "Detail.Ask" or "Detail.DeleteComment"));
     });
@@ -379,9 +379,10 @@ public class WideKeysTests
         var ask = Guid.NewGuid();
         t.Store.Save(tasks[1] with { Id = ask, SourceIds = ["sent-1"], Summary = "Confirm the catering numbers", Direction = TaskDirection.Waiting }, TaskEventCause.Owner, tasks[1].CreatedAt);
         await t.AllTasks.RefreshAsync();
+        t.AllTasks.SetTab(AllTasksTab.Waiting);
         await t.Settle();
-        Row(t, 3).IsSelected = true;
-        Keyboard.Focus(Row(t, 3));
+        Row(t, 0).IsSelected = true;
+        Keyboard.Focus(Row(t, 0));
         await t.Until(() => t.Detail.TaskId == ask);
         t.Window.Width = 800;
         await t.Settle();
@@ -417,7 +418,7 @@ public class WideKeysTests
     private static bool InView(Stage t, FrameworkElement e)
     {
         var top = e.TranslatePoint(default, Scroll(t)).Y;
-        return top >= 0 && top + e.ActualHeight <= Scroll(t).ViewportHeight;
+        return top >= 0 && top + e.ActualHeight <= Scroll(t).ViewportHeight + 0.5; // half a pixel: a last row flush with the bottom
     }
 
     /// <summary>The first row with any of it in view, in either layout.</summary>

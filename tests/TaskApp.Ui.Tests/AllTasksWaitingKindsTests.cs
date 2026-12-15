@@ -87,6 +87,8 @@ public class AllTasksWaitingKindsTests : IDisposable
         Assert.Empty(vm.WaitingRows);
         Assert.Equal(["Wait for the quote"], vm.OwnWaitingRows.Select(r => r.Summary));
         Assert.True(vm.ShowWaiting);
+        Assert.True(vm.IsEmpty); // the Tasks tab
+        vm.SetTab(AllTasksTab.Waiting);
         Assert.False(vm.IsEmpty);
     }
 

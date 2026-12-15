@@ -1,0 +1,455 @@
+using System.IO;
+using System.Windows;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using System.Windows.Threading;
+using TaskApp.App.Theme;
+using TaskApp.Core;
+using TaskApp.Ui;
+using TaskApp.Ui.Copilot;
+using TaskApp.Ui.Now;
+using TaskApp.Ui.Rituals;
+using TaskApp.Ui.Sync;
+using TaskApp.Ui.Week;
+
+namespace TaskApp.App.Tests;
+
+/// <summary>
+/// Opt-in capture of the five real WPF screenshots shown in <c>README.md</c>. Skipped in normal test runs; set
+/// <c>TASK_CAPTURE_SCREENSHOTS=&lt;dir&gt;</c> and run on the hidden desktop (<c>hidden.py</c>) to regenerate them.
+/// All data is 100% fictional (<c>example.com</c> addresses and invented names).
+/// </summary>
+public class ReadmeScreenshotsTests
+{
+    private const string EnvVar = "TASK_CAPTURE_SCREENSHOTS";
+    private const double CaptureDpi = 192; // 2x DPI for crisp high-DPI README rendering
+
+    // Fixed local clock (Tue 15 Dec 2026, 10:15) so relative labels ("Due tomorrow", "waiting 4 days", "Today 09:40") are deterministic.
+    private static readonly DateTimeOffset BaseNow = new(2026, 12, 15, 10, 15, 0, TimeZoneInfo.Local.GetUtcOffset(new DateTime(2026, 12, 15, 10, 15, 0)));
+
+    [SkippableFact]
+    public void Capture_readme_screenshots()
+    {
+        var outDir = Environment.GetEnvironmentVariable(EnvVar);
+        Skip.If(string.IsNullOrWhiteSpace(outDir), $"Set {EnvVar}=<dir> to capture README screenshots.");
+        Directory.CreateDirectory(outDir!);
+
+        CaptureWideNowLight(Path.Combine(outDir!, "wide-now-light.png"));
+        CaptureNarrowNowDark(Path.Combine(outDir!, "now-dark.png"));
+        CaptureWideTriageDark(Path.Combine(outDir!, "wide-triage-dark.png"));
+        CaptureWideAllTasksLight(Path.Combine(outDir!, "wide-alltasks-light.png"));
+        CaptureWideCopilotDark(Path.Combine(outDir!, "wide-copilot-dark.png"));
+
+        foreach (var file in new[] { "wide-now-light.png", "now-dark.png", "wide-triage-dark.png", "wide-alltasks-light.png", "wide-copilot-dark.png" })
+        {
+            var path = Path.Combine(outDir!, file);
+            Assert.True(File.Exists(path), $"Missing screenshot: {path}");
+            Assert.True(new FileInfo(path).Length > 4096, $"Screenshot looks empty: {path}");
+        }
+    }
+
+    private static void CaptureWideNowLight(string path) => Run(dark: false, async s =>
+    {
+        s.SeedNowTasks();
+        await s.Show(1120, 680, Screen.Now);
+        s.SavePng(path);
+    });
+
+    private static void CaptureNarrowNowDark(string path) => Run(dark: true, async s =>
+    {
+        s.SeedNowTasks();
+        await s.Show(440, 620, Screen.Now);
+        s.SavePng(path);
+    });
+
+    private static void CaptureWideTriageDark(string path) => Run(dark: true, async s =>
+    {
+        s.SeedTriageTasks();
+        await s.Show(1120, 680, Screen.Triage);
+        await s.Until(() => s.Triage.HasCurrent && s.Triage.HasPreview);
+        s.SavePng(path);
+    });
+
+    private static void CaptureWideAllTasksLight(string path) => Run(dark: false, async s =>
+    {
+        var topId = s.SeedAllTasksWithTimeline();
+        await s.Show(1120, 700, Screen.AllTasks);
+        await s.Until(() => s.Detail.TaskId == topId);
+        s.SavePng(path);
+    });
+
+    private static void CaptureWideCopilotDark(string path) => Run(dark: true, async s =>
+    {
+        var paste = string.Join('\n',
+            "TASK | 2026-12-16 | Priya Nair | teams | 2026-12-14 | Send Priya the updated vendor shortlist | https://teams.microsoft.com/l/message/example-shortlist",
+            "TASK | 2026-12-17 | Alex Chen | teams | 2026-12-15 | Share the revised rollout timeline with engineering | https://teams.microsoft.com/l/message/example-rollout",
+            "TASK | 2026-12-18 | Jordan Lee | teams | 2026-12-15 | Confirm the AV setup for the town hall | https://teams.microsoft.com/l/message/example-townhall",
+            "END TASKS 3");
+        var copilot = new CopilotImportViewModel(s.Core, new FakeCopilotHost(paste), s.Clock);
+        await s.Show(1040, 620, Screen.Copilot, copilot);
+        await copilot.PasteCommand.ExecuteAsync();
+        await s.Settle();
+        s.SavePng(path);
+    });
+
+    private sealed class FixedClock(DateTimeOffset now) : TimeProvider
+    {
+        public DateTimeOffset Now { get; set; } = now;
+        public override DateTimeOffset GetUtcNow() => Now.ToUniversalTime();
+        public override TimeZoneInfo LocalTimeZone => TimeZoneInfo.Local;
+    }
+
+    private sealed class NoOpMailOpener : IMailOpener
+    {
+        public Task<MailOpenResult> OpenAsync(string sourceId, CancellationToken cancellationToken = default) =>
+            Task.FromResult(MailOpenResult.Opened);
+    }
+
+    private sealed class FakeCopilotHost(string? clipboard = null) : ICopilotHost
+    {
+        public string? ReadClipboardText() => clipboard;
+        public bool CopyToClipboard(string copied) => true;
+        public bool OpenInBrowser(Uri uri) => true;
+        public IReadOnlyList<string> TenantHosts => [];
+        public void ConfirmTenantHost(string host) { }
+        public DateOnly? LastImportOn => null;
+        public void RecordImport(DateOnly day) { }
+    }
+
+    private sealed class StaticPreview(IReadOnlyDictionary<string, MailPreview> previews) : IMailPreview
+    {
+        public Task<MailPreview?> GetAsync(string entryId, CancellationToken cancellationToken) =>
+            Task.FromResult(previews.TryGetValue(entryId, out var preview) ? preview : null);
+    }
+
+    private sealed class Stage
+    {
+        private readonly DateTimeOffset _now = BaseNow;
+
+        public Stage()
+        {
+            Clock = new FixedClock(_now);
+            Service = new TaskService(Store, new CoreOptions { TrackWaiting = true }, Clock);
+            Core = new CoreGateway(Service);
+            Now = new NowViewModel(Core, Clock);
+            Now.UseMailOpener(new NoOpMailOpener());
+            Now.UseReplyPanel(new FakeCopilotHost(), _ => null);
+            Triage = new TriageViewModel(Core, Clock);
+            EndOfDay = new EndOfDayViewModel(Core);
+            AllTasks = new AllTasksViewModel(Core, clock: Clock, debounce: TimeSpan.Zero);
+            Detail = new TaskDetailViewModel(Core, Clock);
+            Detail.UseMailOpener(new NoOpMailOpener());
+            Detail.UseCopilot(new FakeCopilotHost());
+            Detail.UseList(AllTasks);
+            Week = new WeekViewModel(Core, Clock, TimeSpan.Zero);
+            Status = ViewLoadTests.Status();
+        }
+
+        public FixedClock Clock { get; }
+
+        public TaskStore Store { get; } = TaskStore.InMemory();
+        public TaskService Service { get; }
+        public CoreGateway Core { get; }
+        public NowViewModel Now { get; }
+        public TriageViewModel Triage { get; }
+        public EndOfDayViewModel EndOfDay { get; }
+        public AllTasksViewModel AllTasks { get; }
+        public TaskDetailViewModel Detail { get; }
+        public WeekViewModel Week { get; }
+        public StatusViewModel Status { get; }
+        public MainWindow Window { get; private set; } = null!;
+
+        public void SeedNowTasks()
+        {
+            // 4 items waiting in triage so the header shows "4 to triage".
+            for (var i = 1; i <= 4; i++)
+            {
+                var at = _now.AddHours(-i);
+                Store.Save(new TaskItem
+                {
+                    Id = Guid.NewGuid(),
+                    Summary = $"Review incoming draft {i}",
+                    Requester = "Jordan Lee",
+                    RequesterAddress = "jordan.lee@example.com",
+                    SourceKind = SourceKind.Email,
+                    SourceIds = [$"new-{i}"],
+                    CreatedAt = at,
+                    AskedAt = at,
+                    LastTouchedAt = at,
+                    State = TaskState.New,
+                }, TaskEventCause.Mail, at);
+            }
+
+            // Top card: due tomorrow, waiting 4 days, chased today.
+            var askedFourDaysAgo = _now.AddDays(-4).Date.AddHours(9).AddMinutes(15);
+            var askedFourOffset = new DateTimeOffset(askedFourDaysAgo, _now.Offset);
+            var dueTomorrow = new DateTimeOffset(_now.AddDays(1).Date.AddHours(23).AddMinutes(59).AddSeconds(59), _now.Offset);
+            Store.Save(new TaskItem
+            {
+                Id = Guid.NewGuid(),
+                Summary = "Send Sam the revised Q1 staffing numbers",
+                Requester = "Sam Patel",
+                RequesterAddress = "sam.patel@example.com",
+                SourceKind = SourceKind.Email,
+                SourceIds = ["mail-staffing-1", "mail-staffing-2"],
+                ConversationId = "conv-staffing",
+                CreatedAt = askedFourOffset,
+                AskedAt = askedFourOffset,
+                LastTouchedAt = askedFourOffset,
+                ChasedAt = _now.AddHours(-1),
+                DueAt = dueTomorrow,
+                Effort = Effort.Medium,
+                State = TaskState.Active,
+            }, TaskEventCause.Owner, askedFourOffset);
+
+            // Up next items.
+            AddActive("Review Priya's onboarding checklist", "Priya Nair", "priya.nair@example.com",
+                askedDaysAgo: 2, dueInDays: 2, Effort.Quick, "mail-onboarding");
+            AddActive("Book the room for the design review", "Alex Chen", "alex.chen@example.com",
+                askedDaysAgo: 2, dueInDays: null, Effort.Quick, "mail-room");
+            AddActive("Approve the vendor invoice for the March offsite", "Jordan Lee", "jordan.lee@example.com",
+                askedDaysAgo: 1, dueInDays: 3, Effort.Medium, "mail-invoice");
+            AddActive("Share Q4 launch notes with the product group", "Maya Lin", "maya.lin@example.com",
+                askedDaysAgo: 3, dueInDays: 4, Effort.Medium, "mail-launch");
+            AddActive("Order the new badge printer", "Jonas Berg", "jonas.berg@example.com",
+                askedDaysAgo: 5, dueInDays: null, Effort.Quick, "mail-printer");
+        }
+
+        public void SeedTriageTasks()
+        {
+            var received = new DateTimeOffset(_now.Date.AddHours(7).AddMinutes(42), _now.Offset);
+            var dueFriday = new DateTimeOffset(_now.AddDays(3).Date.AddHours(23).AddMinutes(59).AddSeconds(59), _now.Offset);
+
+            var mail1 = new SourceMessage("triage-1", SourceKind.Email, "Jordan Lee", "jordan.lee@example.com",
+                ["alex.chen@example.com"], [], "Invoice for the March offsite",
+                "Could you approve the invoice for the March offsite by Friday?", received, "conv-offsite");
+            Service.Ingest(mail1, new ExtractedAsk("triage-1", true,
+                "Approve the vendor invoice for the March offsite", "Jordan Lee", dueFriday, Effort.Quick, 0.94));
+
+            var others = new (string Id, string From, string Addr, string Subject, string Summary)[]
+            {
+                ("triage-2", "Priya Nair", "priya.nair@example.com", "Q1 hiring plan", "Review the updated Q1 hiring plan"),
+                ("triage-3", "Sam Patel", "sam.patel@example.com", "Design review agenda", "Add talking points to the design review agenda"),
+                ("triage-4", "Maya Lin", "maya.lin@example.com", "Customer workshop slides", "Check the appendix slides before Thursday"),
+                ("triage-5", "Jonas Berg", "jonas.berg@example.com", "Office move checklist", "Confirm desk assignments for the third floor"),
+            };
+            for (var i = 0; i < others.Length; i++)
+            {
+                var o = others[i];
+                var at = received.AddMinutes((i + 1) * 15);
+                var msg = new SourceMessage(o.Id, SourceKind.Email, o.From, o.Addr,
+                    ["alex.chen@example.com"], [], o.Subject, o.Summary, at, $"conv-{o.Id}");
+                Service.Ingest(msg, new ExtractedAsk(o.Id, true, o.Summary, o.From, null, Effort.Medium, 0.9));
+            }
+
+            Triage.UseMail(id => id == "triage-1" ? "Invoice for the March offsite" : "Follow-up", new NoOpMailOpener());
+            var offsitePreview = new MailPreview("Jordan Lee", received,
+            [
+                "Hi Alex,",
+                "",
+                "Could you approve the invoice for the March offsite by Friday? Priya needs it to book the venue, and they only hold the date until the weekend.",
+                "",
+                "The total is unchanged from the quote. The PO number is 4471-B, and the cost centre is the same as last year. I can send the signed quote again if that helps.",
+            ]);
+            Triage.UsePreview(new StaticPreview(new Dictionary<string, MailPreview>
+            {
+                ["triage-1"] = offsitePreview,
+                ["triage-2"] = new("Priya Nair", received.AddMinutes(15), ["Could you review the updated Q1 hiring plan before Thursday?"]),
+                ["triage-3"] = new("Sam Patel", received.AddMinutes(30), ["Please add your talking points to the design review agenda."]),
+                ["triage-4"] = new("Maya Lin", received.AddMinutes(45), ["Could you check the appendix slides before Thursday?"]),
+                ["triage-5"] = new("Jonas Berg", received.AddMinutes(60), ["Can you confirm desk assignments for the third floor?"]),
+            }));
+        }
+
+        public Guid SeedAllTasksWithTimeline()
+        {
+            var created = new DateTimeOffset(2026, 12, 10, 8, 15, 0, _now.Offset);
+            var dueTomorrow = new DateTimeOffset(_now.AddDays(1).Date.AddHours(23).AddMinutes(59).AddSeconds(59), _now.Offset);
+            var topId = Guid.NewGuid();
+
+            Store.Save(new TaskItem
+            {
+                Id = topId,
+                Summary = "Send Sam the revised Q1 staffing numbers",
+                Requester = "Sam Patel",
+                RequesterAddress = "sam.patel@example.com",
+                SourceKind = SourceKind.Email,
+                SourceIds = ["mail-staffing-1"],
+                ConversationId = "conv-staffing",
+                CreatedAt = created,
+                AskedAt = created,
+                LastTouchedAt = created,
+                DueAt = dueTomorrow,
+                Effort = Effort.Medium,
+                State = TaskState.Active,
+            }, TaskEventCause.Mail, created, "mail-staffing-1");
+
+            // Add realistic timeline entries in chronological order using real TaskService actions.
+            Clock.Now = new DateTimeOffset(2026, 12, 11, 16, 12, 0, _now.Offset);
+            Service.AddComment(topId, "Sent the draft to Priya for a check");
+
+            Clock.Now = new DateTimeOffset(2026, 12, 15, 9, 38, 0, _now.Offset);
+            Service.SetProgress(topId, TaskProgress.InProgress);
+
+            Clock.Now = new DateTimeOffset(2026, 12, 15, 9, 40, 0, _now.Offset);
+            Service.AddComment(topId, "Sam says Friday works, but wants the regional split first. Priya has the split from last quarter, so start from hers.");
+
+            Clock.Now = _now;
+
+            // Other active tasks on the Tasks tab.
+            AddActive("Approve the vendor invoice for the March offsite", "Priya Nair", "priya.nair@example.com",
+                askedDaysAgo: 1, dueInDays: 3, Effort.Quick, "mail-invoice");
+            AddActive("Book the room for the design review", "Sam Patel", "sam.patel@example.com",
+                askedDaysAgo: 2, dueInDays: null, Effort.Quick, "mail-room");
+            AddActive("Reply about the Tuesday architecture call", "Jonas Berg", "jonas.berg@example.com",
+                askedDaysAgo: 0, dueInDays: null, Effort.Quick, "mail-tuesday");
+            AddActive("Order the new badge printer", "Jonas Berg", "jonas.berg@example.com",
+                askedDaysAgo: 5, dueInDays: null, Effort.Medium, "mail-printer");
+
+            // Waiting on (3) tasks so the second tab shows "Waiting on (3)".
+            AddWaiting("Send me the vendor quote for the March offsite", "Sam Patel", "sam.patel@example.com", askedDaysAgo: 7, "sent-1");
+            AddWaiting("Confirm the catering numbers", "Priya Nair", "priya.nair@example.com", askedDaysAgo: 2, "sent-2");
+            AddWaiting("Share the revised lab schedule", "Alex Chen", "alex.chen@example.com", askedDaysAgo: 3, "sent-3");
+
+            return topId;
+        }
+
+        private void AddActive(string summary, string requester, string address, int askedDaysAgo, int? dueInDays, Effort effort, string sourceId)
+        {
+            var at = askedDaysAgo == 0 ? _now.AddHours(-2) : new DateTimeOffset(_now.AddDays(-askedDaysAgo).Date.AddHours(10), _now.Offset);
+            DateTimeOffset? due = dueInDays is { } d
+                ? new DateTimeOffset(_now.AddDays(d).Date.AddHours(23).AddMinutes(59).AddSeconds(59), _now.Offset)
+                : null;
+            Store.Save(new TaskItem
+            {
+                Id = Guid.NewGuid(),
+                Summary = summary,
+                Requester = requester,
+                RequesterAddress = address,
+                SourceKind = SourceKind.Email,
+                SourceIds = [sourceId],
+                CreatedAt = at,
+                AskedAt = at,
+                LastTouchedAt = at,
+                DueAt = due,
+                Effort = effort,
+                State = TaskState.Active,
+            }, TaskEventCause.Owner, at, sourceId);
+        }
+
+        private void AddWaiting(string summary, string person, string address, int askedDaysAgo, string sourceId)
+        {
+            var at = new DateTimeOffset(_now.AddDays(-askedDaysAgo).Date.AddHours(11), _now.Offset);
+            Store.Save(new TaskItem
+            {
+                Id = Guid.NewGuid(),
+                Summary = summary,
+                Requester = person,
+                RequesterAddress = address,
+                Direction = TaskDirection.Waiting,
+                SourceKind = SourceKind.Sent,
+                SourceIds = [sourceId],
+                CreatedAt = at,
+                AskedAt = at,
+                LastTouchedAt = at,
+                State = TaskState.Active,
+            }, TaskEventCause.Mail, at, sourceId);
+        }
+
+        public async Task Show(int width, int height, Screen screen, CopilotImportViewModel? copilot = null)
+        {
+            Window = new MainWindow(Now, Triage, EndOfDay, AllTasks, Week, "Ctrl+Alt+Space", Status)
+            {
+                WindowStartupLocation = WindowStartupLocation.Manual,
+                Left = -32000,
+                Top = -32000,
+                ShowActivated = false,
+                ShowInTaskbar = false,
+                AllowClose = true,
+            };
+            Window.SetDetail(Detail);
+            if (copilot is not null) Window.SetCopilot(copilot);
+            Window.Show();
+            (Window.Width, Window.Height) = (width, height);
+            await Window.SwitchTo(screen);
+            if (screen == Screen.Now) await Now.RefreshAsync();
+            await Settle();
+        }
+
+        public void SavePng(string path)
+        {
+            Window.UpdateLayout();
+            var root = (Visual)VisualTreeHelper.GetChild(Window, 0);
+            SetGrayscaleText(root);
+            Window.UpdateLayout();
+            var scale = CaptureDpi / 96.0;
+            var widthPx = Math.Max(1, (int)Math.Ceiling(Window.ActualWidth * scale));
+            var heightPx = Math.Max(1, (int)Math.Ceiling(Window.ActualHeight * scale));
+            var rtb = new RenderTargetBitmap(widthPx, heightPx, CaptureDpi, CaptureDpi, PixelFormats.Pbgra32);
+            rtb.Render(root);
+
+            var encoder = new PngBitmapEncoder();
+            encoder.Frames.Add(BitmapFrame.Create(rtb));
+            using var file = File.Create(path);
+            encoder.Save(file);
+        }
+
+        private static void SetGrayscaleText(DependencyObject node)
+        {
+            TextOptions.SetTextRenderingMode(node, TextRenderingMode.Grayscale);
+            RenderOptions.SetClearTypeHint(node, ClearTypeHint.Auto);
+            for (var i = 0; i < VisualTreeHelper.GetChildrenCount(node); i++)
+                SetGrayscaleText(VisualTreeHelper.GetChild(node, i));
+        }
+
+        public async Task Settle()
+        {
+            for (var i = 0; i < 4; i++)
+            {
+                await Task.Delay(50);
+                await Dispatcher.Yield(DispatcherPriority.ContextIdle);
+            }
+        }
+
+        public async Task Until(Func<bool> condition)
+        {
+            var limit = DateTime.UtcNow.AddSeconds(15);
+            while (!condition())
+            {
+                Assert.True(DateTime.UtcNow < limit, "Timed out waiting for view state before screenshot capture.");
+                await Task.Delay(10);
+            }
+            await Settle();
+        }
+    }
+
+    private static void Run(bool dark, Func<Stage, Task> work) => WpfHost.Run(() =>
+    {
+        var resources = WpfHost.AppResources();
+        var previousDark = ThemeManager.ForceDark;
+        using var size = new TextSize(resources, 1);
+        ThemeManager.ForceDark = dark;
+        ThemeManager.Apply(resources);
+        // Re-apply 1.0 text scale after ThemeManager.Apply (which reads Windows Accessibility TextScaleFactor).
+        using var resetSize = new TextSize(resources, 1);
+
+        var frame = new DispatcherFrame();
+        Exception? failed = null;
+        Dispatcher.CurrentDispatcher.BeginInvoke(async () =>
+        {
+            Stage? stage = null;
+            try { await work(stage = new Stage()); }
+            catch (Exception e) { failed = e; }
+            finally
+            {
+                stage?.Window?.Close();
+                ThemeManager.ForceDark = previousDark;
+                ThemeManager.Apply(resources);
+                frame.Continue = false;
+            }
+        });
+        Dispatcher.PushFrame(frame);
+        if (failed is not null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(failed);
+        return 0;
+    });
+}
