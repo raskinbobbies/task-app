@@ -12,7 +12,8 @@
       me), N = not for me, Q = quick wins first, T = triage, L = all tasks, U = undo, R = try again, A = add a task (empty card).
       On a waiting card (F7): C = chase (opens the sent mail), W = still waiting, D = done, N = drop; F, S and M do nothing. Esc closes an
       open menu, else hides the window. Tab starts on the card's actions, then the status lines (StatusView), the header,
-      then the footer.
+      then the footer. Wide, "Up next" beside the card comes after its actions (one stop, arrows inside); the card's keys don't act
+      while a row has focus.
     -->
     <UserControl.Resources>
         <BooleanToVisibilityConverter x:Key="Show"/>
@@ -96,9 +97,16 @@
              footer stay put. It reaches into the window padding so card shadows aren't cut off at its edge. -->
         <ScrollViewer x:Name="PageScroll" Focusable="False" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
                       Margin="-24,0,-24,0" KeyboardNavigation.TabIndex="1" KeyboardNavigation.TabNavigation="Local">
-        <StackPanel Margin="24,0,24,12">
+        <!-- Narrow, one column. Wide, the card's column (560) and "Up next" beside it, level with the card (the view sets the widths). -->
+        <Grid x:Name="Pair" Margin="24,0,24,12">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition x:Name="CardColumn" Width="*"/>
+                <ColumnDefinition x:Name="GapColumn" Width="0"/>
+                <ColumnDefinition x:Name="UpNextColumn" Width="0"/>
+            </Grid.ColumnDefinitions>
+        <StackPanel KeyboardNavigation.TabIndex="1" KeyboardNavigation.TabNavigation="Local">
         <!-- Status lines (sync, the model): above the card, but Tab reaches them after its actions. -->
-        <status:StatusView x:Name="StatusLines" KeyboardNavigation.TabIndex="2"/>
+        <status:StatusView x:Name="StatusLines" KeyboardNavigation.TabIndex="2" SizeChanged="OnStatusLinesSized"/>
         <StackPanel KeyboardNavigation.TabIndex="1" KeyboardNavigation.TabNavigation="Local">
             <!-- An action's error (or a failed refresh while focusing). It stays until the next action. -->
             <TextBlock x:Name="StatusText" Style="{StaticResource Text.Error}" Text="{Binding Status}" Margin="0,0,0,8"
@@ -292,7 +300,8 @@
             </Border>
             </Grid>
 
-            <!-- Then: the next two (hidden while focusing) -->
+            <!-- Then: the next two (hidden while focusing). Wide, "Up next" beside the card says it instead. -->
+            <Border x:Name="ThenHost">
             <StackPanel Margin="0,24,0,0" Visibility="{Binding HasNext, Converter={StaticResource Show}}">
                 <DockPanel Margin="0,0,0,4" KeyboardNavigation.TabIndex="1">
                     <Button DockPanel.Dock="Right" x:Name="AllTasksButton" AutomationProperties.AutomationId="Now.AllTasks" Style="{StaticResource Button.Link}"
@@ -313,8 +322,68 @@
                     </ItemsControl.ItemTemplate>
                 </ItemsControl>
             </StackPanel>
+            </Border>
         </StackPanel>
         </StackPanel>
+        <!-- Wide: Up next, the tasks after the card in Now's order, on the quiet sheet triage's mail uses (no shadow, so the card
+             reads first), its top level with the card's (the view moves it below the status lines). A row opens the task's page; the
+             card stays as it is. -->
+        <Border x:Name="UpNextSheet" Grid.Column="2" VerticalAlignment="Top" Visibility="Collapsed" KeyboardNavigation.TabIndex="1"
+                KeyboardNavigation.TabNavigation="Local" Background="{DynamicResource Brush.Card}" BorderBrush="{DynamicResource Brush.Line}"
+                BorderThickness="1" CornerRadius="{StaticResource Radius.Card}" Padding="{StaticResource Pad.Card}">
+            <StackPanel>
+                <DockPanel Margin="0,0,0,8">
+                    <Button DockPanel.Dock="Right" AutomationProperties.AutomationId="Now.UpNext.AllTasks" Style="{StaticResource Button.Link}"
+                            Content="All tasks" ToolTip="All tasks (L)" Click="OnAllTasksClick" Margin="0,-4,-6,-4"/>
+                    <TextBlock Style="{StaticResource Text.Section}" Text="Up next" VerticalAlignment="Center" AutomationProperties.HeadingLevel="Level2"/>
+                </DockPanel>
+                <TextBlock Style="{StaticResource Text.Muted}" Text="{x:Static now:NowViewModel.UpNextEmptyText}" AutomationProperties.AutomationId="Now.UpNext.Empty"
+                           Visibility="{Binding UpNextIsEmpty, Converter={StaticResource Show}}"/>
+                <!-- One Tab stop; Up and Down move between the rows, Enter or a click opens one. Nothing stays selected. -->
+                <ListBox x:Name="UpNextList" ItemsSource="{Binding UpNext}" AutomationProperties.Name="Up next" AutomationProperties.AutomationId="Now.UpNext"
+                         KeyboardNavigation.TabNavigation="Once" KeyboardNavigation.DirectionalNavigation="Contained" IsTabStop="False" IsTextSearchEnabled="False"
+                         Margin="-12,0" Background="Transparent" BorderThickness="0" PreviewKeyDown="OnUpNextKey">
+                    <ListBox.Template>
+                        <ControlTemplate TargetType="ListBox">
+                            <ItemsPresenter/>
+                        </ControlTemplate>
+                    </ListBox.Template>
+                    <ListBox.ItemContainerStyle>
+                        <Style TargetType="ListBoxItem">
+                            <Setter Property="AutomationProperties.Name" Value="{Binding Spoken}"/>
+                            <Setter Property="AutomationProperties.AutomationId" Value="Now.UpNext.Row"/>
+                            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+                            <Setter Property="Foreground" Value="{DynamicResource Brush.Ink}"/>
+                            <EventSetter Event="MouseLeftButtonUp" Handler="OnUpNextClick"/>
+                            <Setter Property="Template">
+                                <Setter.Value>
+                                    <ControlTemplate TargetType="ListBoxItem">
+                                        <Grid Background="Transparent">
+                                            <Border x:Name="Wash" Background="{DynamicResource Brush.Ink}" Opacity="0" CornerRadius="{StaticResource Radius.Control}"/>
+                                            <StackPanel Margin="12,8">
+                                                <TextBlock Text="{Binding Summary}" TextTrimming="CharacterEllipsis" ui:TextLines.ToolTipIfTrimmed="True"/>
+                                                <TextBlock Style="{StaticResource Text.Hint}" Text="{Binding Hint}" TextTrimming="CharacterEllipsis"/>
+                                            </StackPanel>
+                                            <Border x:Name="Ring" BorderBrush="{DynamicResource Brush.Focus}" BorderThickness="2" CornerRadius="{StaticResource Radius.Control}"
+                                                    Visibility="Collapsed" IsHitTestVisible="False"/>
+                                        </Grid>
+                                        <ControlTemplate.Triggers>
+                                            <Trigger Property="IsMouseOver" Value="True">
+                                                <Setter TargetName="Wash" Property="Opacity" Value="0.07"/>
+                                            </Trigger>
+                                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                                <Setter TargetName="Ring" Property="Visibility" Value="Visible"/>
+                                            </Trigger>
+                                        </ControlTemplate.Triggers>
+                                    </ControlTemplate>
+                                </Setter.Value>
+                            </Setter>
+                        </Style>
+                    </ListBox.ItemContainerStyle>
+                </ListBox>
+            </StackPanel>
+        </Border>
+        </Grid>
         </ScrollViewer>
     </DockPanel>
 </UserControl>

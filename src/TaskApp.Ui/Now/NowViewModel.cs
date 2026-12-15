@@ -19,7 +19,11 @@ public enum FocusState
 }
 
 /// <summary>A small row under the Now card.</summary>
-public sealed record NextRow(Guid Id, string Summary, string Hint);
+public sealed record NextRow(Guid Id, string Summary, string Hint)
+{
+    /// <summary>What a screen reader says for an Up next row.</summary>
+    public string Spoken => Hint.Length == 0 ? Summary : $"{Summary}, {Hint}";
+}
 
 /// <summary>One choice in the Snooze menu.</summary>
 public sealed record SnoozeChoice(string Label, DateTimeOffset? Until);
@@ -356,6 +360,21 @@ public sealed class NowViewModel : Observable
 
     public ObservableCollection<NextRow> Next { get; } = [];
 
+    /// <summary>Wide Now's "Up next" beside the card: the tasks after it in Now's order, at most this many.</summary>
+    public const int UpNextMax = 6;
+
+    /// <summary>The tasks after the card in Now's order (<see cref="Next"/>, longer), without waiting asks.</summary>
+    public ObservableCollection<NextRow> UpNext { get; } = [];
+
+    /// <summary>The Up next list shows (wide only; the view decides that): not while a focus runs, nor in place of an error.</summary>
+    public bool ShowUpNext => ShowChrome && !HasLoadError;
+
+    public const string UpNextEmptyText = "Nothing else for now.";
+    public bool UpNextIsEmpty => UpNext.Count == 0;
+
+    /// <summary>Click or Enter on an Up next row: that task's page. The card stays as it is.</summary>
+    public void OpenUpNext(Guid id) => DetailRequested?.Invoke(id);
+
     public bool HasTop => _top is not null;
 
     /// <summary>The card shows: there is a task and the last load worked (a failed load replaces the card). A running
@@ -625,13 +644,15 @@ public sealed class NowViewModel : Observable
         var seen = _windowVisible && _focus == FocusState.Idle;
         try
         {
-            var (ranked, triage, wake, done, fellBack, ever, since, offers, copilot) = await _core.RunAsync(s =>
+            var (ranked, rest, triage, wake, done, fellBack, ever, since, offers, copilot) = await _core.RunAsync(s =>
             {
                 var withWaiting = seen && s.Options.TrackWaiting;
+                IReadOnlyList<RankedTask> rest = [];
                 IReadOnlyList<RankedTask> Rank(bool low)
                 {
                     if (!withWaiting) return s.RankActive(low);
                     var now = s.Now(low);
+                    rest = s.RankActive(low); // Now() keeps three: Up next goes on in the owner's own order
                     return now.Top is null ? [] : [now.Top, .. now.Next];
                 }
                 // Quick wins first with none left: show the usual order (and say so) rather than a reshuffle. Decided on the
@@ -653,7 +674,7 @@ public sealed class NowViewModel : Observable
                 var offers = ranked.Where(r => r == ranked[0] || r.Item.Id == keep)
                     .Select(r => (r.Item.Id, Offer: ReplyOffer.For(s, r.Item, _clock)))
                     .Where(o => o.Offer is not null).ToDictionary(o => o.Id, o => o.Offer!);
-                return (ranked, triage, wake, done, fellBack, ever, since, offers, s.PendingProposalCount());
+                return (ranked, rest, triage, wake, done, fellBack, ever, since, offers, s.PendingProposalCount());
             });
             if (IsStale(seq)) return; // a newer request is queued; its result replaces this one
             _loaded = true;
@@ -661,7 +682,7 @@ public sealed class NowViewModel : Observable
             TriageCount = triage;
             CopilotWaiting = copilot;
             SetLoadError(null);
-            Apply(ranked);
+            Apply(ranked, rest);
             ScheduleNext(wake);
         }
         catch (Exception ex)
@@ -699,7 +720,7 @@ public sealed class NowViewModel : Observable
         SetRemaining(left);
     }
 
-    private void Apply(IReadOnlyList<RankedTask> ranked)
+    private void Apply(IReadOnlyList<RankedTask> ranked, IReadOnlyList<RankedTask> rest)
     {
         // Read the focus now, not when the refresh started: a focus may have begun while Core was queried.
         // A running focus keeps its task as long as the task is still active.
@@ -723,6 +744,15 @@ public sealed class NowViewModel : Observable
         Next.Clear();
         foreach (var r in ranked.Where(r => r != top).Take(2))
             Next.Add(new NextRow(r.Item.Id, r.Item.Summary, ThenHint(TaskText.Card(r.Explanation, r.Item.Progress))));
+        // Wide Now's list: "Then" grown longer, in the same order, without the asks the owner waits on (their own tab).
+        var upNext = ranked.Concat(rest).DistinctBy(r => r.Item.Id)
+            .Where(r => r.Item.Id != top?.Item.Id && r.Item.Direction != TaskDirection.Waiting).Take(UpNextMax)
+            .Select(r => new NextRow(r.Item.Id, r.Item.Summary, ThenHint(TaskText.Card(r.Explanation, r.Item.Progress)))).ToList();
+        if (!upNext.SequenceEqual(UpNext)) // the same rows keep their place, so a focused row stays focused
+        {
+            UpNext.Clear();
+            foreach (var row in upNext) UpNext.Add(row);
+        }
 
         RaiseState();
         NowChanged?.Invoke(top?.Item.Summary);

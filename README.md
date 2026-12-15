@@ -1,95 +1,114 @@
 # Task
 
-Task is a Windows app that finds the asks in your work mail, Teams digests and meetings, and shows you one thing to
-do now. It runs on your machine. Nothing is sent anywhere.
+**Turn a noisy inbox into one clear thing to do next — privately, right on your Windows PC.**
+
+Task reads your Outlook mail, Teams digests, and calendar meetings on your own computer, pulls out the things people asked you to do, and shows you **one task at a time**. No cloud AI, no accounts, and nothing ever leaves your PC.
 
 <p>
-  <img src="docs/ui/wide-now-light.png" alt="Task's Now screen: one task, two more below it" width="640">
-  <img src="docs/ui/now-dark.png" alt="The same screen in the narrow window, dark theme" width="220">
+  <img src="docs/ui/wide-now-light.png" alt="Task's Now screen showing one current task and what comes next" width="640">
+  <img src="docs/ui/now-dark.png" alt="Task in a narrow window with dark theme" width="220">
 </p>
 
-## What it is for
+## Why Task?
 
-Too many items, things getting forgotten, trouble starting. Task was built for an ADHD workstyle, but it suits anyone
-whose work arrives as a stream of mail and chat. It reads what came in, picks out the asks, ranks them, and shows one
-card: what to do now, and the next two. Everything else is one click away.
+Work rarely arrives as a neat to-do list. It arrives as half-buried requests in email threads, Teams message digests, meeting follow-ups, and quick hallway asks. By 10 a.m. it is easy to lose track of what you promised — or freeze staring at a long list of everything at once.
 
-## Privacy
+Task was built for an ADHD workstyle, and works well for anyone whose day is driven by email and chat:
 
-- **The model runs inside the app** ([llama.cpp](https://github.com/ggml-org/llama.cpp) through LLamaSharp). There is
-  no cloud API, no telemetry and no crash upload.
-- The only network calls Task makes are the two model downloads (Qwen and Whisper), only when you ask for them, from
-  fixed addresses, checked against a SHA-256 hash.
-- Task never calls Microsoft 365 Copilot or the Graph API, and never reads Copilot's or Microsoft 365's local files.
-  The one link to Copilot is your clipboard: Task shows a prompt, you press Copy, and you paste it into Copilot
-  yourself. Task reads the clipboard only when you press Paste or use the clipboard-capture hotkey (Ctrl+Alt+V). See [docs/COPILOT.md](docs/COPILOT.md).
-- All data stays in `%LOCALAPPDATA%\Task`.
-- Test data in this repo is fictional.
+- **One card instead of a wall of tasks.** Open Task and see what matters right now, plus the next couple of items. Everything else stays out of the way until you ask for it.
+- **No manual copying from email.** Task spots new asks in your inbox and checks your Sent Items to track things you are waiting on others for.
+- **Built for real work laptops.** Your emails stay on your machine. The AI runs locally inside the app, with no cloud service in the middle.
 
-## Features
+---
 
-- **Now.** One task, with a start button, Done and More. The next two are below it.
-- **Morning triage.** New asks from mail and Teams come one at a time: Keep, Snooze, Not for me or Already done.
-  The card shows the sender and the first lines of the mail, read live from Outlook and not stored.
-- **All tasks.** Every open task, search, a filter by person, status and a history of updates per task.
-- **Waiting on.** Things you asked others for, and a nudge when it is time to chase.
-- **Week and End of day.** What got done, what slipped and why, and a short wrap-up. Plan my day suggests what fits
-  around your meetings.
-- **Quick capture.** A global hotkey (Ctrl+Alt+Space) for typed or spoken notes, and Ctrl+Alt+V to capture what is on the clipboard. Speech runs on the device
-  ([whisper.cpp](https://github.com/ggml-org/whisper.cpp)).
-- **Copilot bridge.** Copy a prompt for Copilot and paste its answer back as proposed tasks or updates. You approve
-  each one.
-- **Sources.** Classic Outlook mail (read through COM), Teams message digests that arrive as Outlook mail, calendar
-  meetings, quick capture.
-- **Tray.** Task runs in the tray and starts there at sign-in if you want. It works in a narrow window or a wide one,
-  light or dark.
+## A day with Task
+
+### 1. Morning triage
+New asks from email and Teams show up one at a time. You see the suggested task on the left and the original message on the right, so you can decide in seconds: **Keep**, **Snooze**, **Not for me**, or **Already done**.
 
 <p>
-  <img src="docs/ui/wide-triage-dark.png" alt="Morning triage: a task card on the left, the mail it came from on the right" width="420">
-  <img src="docs/ui/wide-alltasks-light.png" alt="All tasks: a list on the left, one task's page with its timeline on the right" width="420">
+  <img src="docs/ui/wide-triage-dark.png" alt="Morning triage: task card on the left, original email preview on the right" width="680">
 </p>
+
+### 2. Focus on one thing
+The **Now** screen keeps your attention on a single task, with **Start 10 min**, **Done**, **More** (snooze, effort, status, or reply helper), and **Open in Outlook** on email tasks. When you finish or snooze it, the next item steps up.
+
+### 3. Everything in one place — including what you're waiting on
+Open **All tasks** whenever you want the full picture: search, filter by person, add progress notes to a task's timeline, and keep track of things you asked *other people* for — with a nudge when it is time to follow up.
+
 <p>
-  <img src="docs/ui/wide-copilot-dark.png" alt="A task proposed from a pasted Copilot answer: Keep or Dismiss" width="420">
+  <img src="docs/ui/wide-alltasks-light.png" alt="All tasks: task list on the left, selected task and update timeline on the right" width="680">
 </p>
 
-## Status
+### 4. Capture anything in two seconds
+- Press **`Ctrl+Alt+Space`** anywhere on Windows to type a quick task.
+- Press **`Ctrl+Alt+V`** to turn whatever you just copied into a task.
+- After a calendar meeting ends, Task pops up a short **post-meeting prompt** where you can type or speak follow-ups (voice transcription runs locally on your PC).
 
-A personal project. Windows only (x64); tested on Windows 11. It is built for classic Outlook; new Outlook has no COM interface.
-There are no releases yet.
+### 5. Plan your day and wrap up your week
+- **Plan my day** suggests what fits around your calendar meetings.
+- **End of day** reviews today and carries open items to tomorrow.
+- **This week** shows what got done, what slipped, and why — without making you reconstruct your week from memory.
 
-## Install
+### 6. Optional Microsoft 365 Copilot helper
+If you use Microsoft 365 Copilot at work, Task can prepare a prompt for you to copy into Copilot, then turn the answer you paste back into proposed tasks or updates. You approve each one before it is added.
 
-Build from source (below). The setup is unsigned, so Windows SmartScreen shows "Windows protected your PC": choose
-More info, then Run anyway.
+<p>
+  <img src="docs/ui/wide-copilot-dark.png" alt="Proposed task from a pasted Copilot answer with Keep or Dismiss buttons" width="520">
+</p>
 
-1. Install the [.NET 10 SDK](https://dotnet.microsoft.com/download) and, to make a setup file,
-   [Inno Setup 6 or 7](https://jrsoftware.org/isinfo.php).
-2. `powershell -ExecutionPolicy Bypass -File tools\installer.ps1` builds `artifacts\installer\TaskSetup-<version>.exe`.
-   It installs per user and needs no admin rights.
-3. Or `tools\publish.ps1` makes a plain folder build in `artifacts\publish\TaskApp-win-x64\`.
-4. Open Settings, then download the model. Check the machine first with `tools\preflight.ps1`.
+---
 
-## Build and test
+## Your data stays on your PC
+
+Task is designed so you can use it with real work email without sending anything to a third-party server:
+
+- **100% local AI.** The language model and voice-to-text model run directly inside the app on your PC. There is no cloud API, no sign-in, no analytics, and no crash uploads.
+- **Only two optional downloads.** Nothing is downloaded in the background. When you click download in **Settings**, Task fetches the local task-reading AI file; the local voice-to-text file is downloaded only when you first press the microphone button in the post-meeting prompt. Both come from fixed addresses and are verified with a SHA-256 checksum.
+- **No hidden Copilot or cloud access.** Task never connects to Microsoft 365 Copilot or Microsoft Graph, and never reads Copilot's local files. The Copilot helper only uses what you explicitly copy and paste. Task only reads your clipboard when you press **Paste** or use **`Ctrl+Alt+V`**. See [docs/COPILOT.md](docs/COPILOT.md).
+- **Stored locally.** All of your tasks and settings stay in a local folder on your Windows user profile (`%LOCALAPPDATA%\Task`).
+- **Live email previews aren't stored.** In triage, the email preview is read live from Outlook and not saved to disk.
+
+---
+
+## What you need
+
+- **Windows 11 (64-bit)** (Windows-only app).
+- **Classic Outlook for Windows** (the desktop Outlook app — "New Outlook" does not expose the local Outlook interface Task reads).
+- **Light or dark mode**, narrow or wide window, and a quiet **system tray** icon (with optional start at sign-in).
+
+## Availability
+
+Task is a personal open-source project and does not have pre-built signed releases yet. Today, installing it means building the installer from this repository on your PC (no admin rights required; because the setup file is unsigned, Windows SmartScreen will ask you to choose **More info → Run anyway**).
+
+---
+
+<details>
+<summary><strong>For developers: build from source, run tests, and AI model details</strong></summary>
+
+### Build an installer (Windows)
+
+1. Install the [.NET 10 SDK](https://dotnet.microsoft.com/download) and, to create a setup executable, [Inno Setup 6 or 7](https://jrsoftware.org/isinfo.php).
+2. Run `powershell -ExecutionPolicy Bypass -File tools\installer.ps1` to produce `artifacts\installer\TaskSetup-<version>.exe` (per-user install, no admin rights).
+3. Or run `tools\publish.ps1` for a plain folder build in `artifacts\publish\TaskApp-win-x64\`.
+4. Open **Settings** and download the task-reading model (the optional voice model downloads on demand the first time you use the mic button in the post-meeting prompt). You can check machine readiness first with `tools\preflight.ps1`.
+
+### Build and test
 
 ```
 dotnet build TaskApp.Mac.slnf && dotnet test TaskApp.Mac.slnf --no-build
 ```
 
-`TaskApp.Mac.slnf` is everything except the WPF app, so it builds and tests on Windows, macOS and Linux. The WPF app
-and its tests need Windows: `dotnet build TaskApp.sln`. `global.json` pins the .NET 10 SDK.
+`TaskApp.Mac.slnf` covers everything except the WPF app, so it builds and tests on Windows, macOS, and Linux. The WPF app and its tests require Windows (`dotnet build TaskApp.sln`). `global.json` pins the .NET 10 SDK.
 
-`powershell -ExecutionPolicy Bypass -File tools\test-windows.ps1 -Quick` builds and runs every test project on a
-Windows PC. The slower tiers (real model, real UI) are described in [docs/WINDOWS-TEST-PLAN.md](docs/WINDOWS-TEST-PLAN.md).
-Task's design is in [docs/PLAN.md](docs/PLAN.md); the screens are in [docs/ui/](docs/ui/README.md).
+On Windows, `powershell -ExecutionPolicy Bypass -File tools\test-windows.ps1 -Quick` builds and runs every non-UI, non-model test project. Slower test tiers (real model, real UI) are documented in [docs/WINDOWS-TEST-PLAN.md](docs/WINDOWS-TEST-PLAN.md). Architecture and screen specs live in [docs/PLAN.md](docs/PLAN.md) and [docs/ui/](docs/ui/README.md).
 
-## The model
+### Local AI models
 
-Task uses Qwen3-4B-Instruct-2507, Q4_K_M, which is about 2.5 GB (Apache-2.0), and Whisper small English
-(`ggml-small.en.bin`, MIT) for speech. Task does not ship them: Settings downloads each one when you ask. Details,
-sizes and hashes are in [docs/MODEL.md](docs/MODEL.md).
+Task runs **Qwen3-4B-Instruct-2507 (Q4_K_M)** (~2.5 GB, Apache-2.0) via [llama.cpp](https://github.com/ggml-org/llama.cpp) / LLamaSharp for task extraction (downloaded from **Settings**), and **Whisper small English** (`ggml-small.en.bin`, MIT) via [whisper.cpp](https://github.com/ggml-org/whisper.cpp) for post-meeting voice capture (downloaded on demand when you first click the mic button). Neither model is bundled. Full sizes, URLs, and SHA-256 hashes are in [docs/MODEL.md](docs/MODEL.md).
+
+</details>
 
 ## License
 
-[MIT](LICENSE). The Inter fonts in `src/TaskApp.App/Assets/Fonts` are under the SIL Open Font License
-([LICENSE-Inter.txt](src/TaskApp.App/Assets/Fonts/LICENSE-Inter.txt)). The icons are from Lucide (ISC)
-([LICENSE-lucide.txt](src/TaskApp.App/Assets/Icons/LICENSE-lucide.txt)).
+[MIT](LICENSE). The Inter fonts in `src/TaskApp.App/Assets/Fonts` are licensed under the SIL Open Font License ([LICENSE-Inter.txt](src/TaskApp.App/Assets/Fonts/LICENSE-Inter.txt)). Icons are from Lucide under the ISC license ([LICENSE-lucide.txt](src/TaskApp.App/Assets/Icons/LICENSE-lucide.txt)).

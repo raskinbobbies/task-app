@@ -1,0 +1,342 @@
+using System.Windows;
+using System.Windows.Automation;
+using System.Windows.Automation.Peers;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Threading;
+using TaskApp.App.Now;
+using TaskApp.Core;
+using TaskApp.Ui;
+using TaskApp.Ui.Now;
+using TaskApp.Ui.Rituals;
+using TaskApp.Ui.Sync;
+using TaskApp.Ui.Week;
+
+namespace TaskApp.App.Tests;
+
+/// <summary>Wide Now (docs/ui/WIDE-MODE.md, 2026-12-15): "Up next" beside the card, and the header's Refresh. The real main
+/// window, off screen.</summary>
+public class WideNowTests
+{
+    [Fact]
+    public void Wide_lists_Up_next_in_Nows_order_level_with_the_card() => Run(async t =>
+    {
+        t.Add(8);
+        await t.Show(1280, 800);
+        Assert.True(t.Window.Layout.IsWide);
+        var list = t.Find<ListBox>("Now.UpNext");
+        Assert.Equal(t.Vm.UpNext.Select(r => r.Summary), Rows(list).Select(r => ((NextRow)r.DataContext).Summary));
+        Assert.Equal(NowViewModel.UpNextMax, Rows(list).Count);
+        Assert.Equal(t.Vm.Next, t.Vm.UpNext.Take(2));
+        Assert.DoesNotContain(t.Visible<FrameworkElement>(), e => AutomationProperties.GetAutomationId(e) == "Now.AllTasks"); // "Then" is gone
+        var card = t.Find<FrameworkElement>(null, "Card");
+        var sheet = t.Find<FrameworkElement>(null, "UpNextSheet");
+        Assert.Equal(t.At(card).Y, t.At(sheet).Y, 0.5);
+        Assert.True(t.At(sheet).X >= t.At(card).X + card.ActualWidth + 24);
+        Assert.Equal(WideLayout.Column, card.ActualWidth, 0.5);
+        var peer = UIElementAutomationPeer.CreatePeerForElement(list);
+        Assert.Equal(("Up next", AutomationControlType.List), (peer.GetName(), peer.GetAutomationControlType()));
+        Assert.Equal(NowViewModel.UpNextMax, peer.GetChildren().Count);
+        Assert.Equal(t.Vm.UpNext[0].Spoken, UIElementAutomationPeer.CreatePeerForElement(Rows(list)[0]).GetName());
+
+        t.Reading.Pause(PauseLength.OneHour); // a status line pushes the card down, and Up next with it
+        await t.Settle();
+        Assert.True(t.Window.NowView.StatusLines.ActualHeight > 0);
+        Assert.Equal(t.At(card).Y, t.At(sheet).Y, 0.5);
+    });
+
+    [Fact]
+    public void With_nothing_after_the_card_the_list_says_so() => Run(async t =>
+    {
+        t.Add(1);
+        await t.Show(1280, 800);
+        Assert.Equal(NowViewModel.UpNextEmptyText, t.Find<TextBlock>("Now.UpNext.Empty").Text);
+        Assert.Empty(Rows(t.Find<ListBox>("Now.UpNext")));
+    });
+
+    /// <summary>Below the breakpoint, every part of Now where it stood on main before Up next (2026-12-15). The header is left
+    /// out: Refresh joins it in both layouts.</summary>
+    [Fact]
+    public void Narrow_Now_is_as_before() => Run(async t =>
+    {
+        t.Add(4);
+        await t.Show(440, 700);
+        Assert.False(t.Window.Layout.IsWide);
+        var parts = t.Visible<FrameworkElement>()
+            .Where(e => AutomationProperties.GetAutomationId(e) is { Length: > 0 } id && id.StartsWith("Now.") || e.Name is "QuickWinsToggle" or "CaptureHint")
+            .Select(e => $"{AutomationProperties.GetAutomationId(e)}{e.Name} {t.At(e).X:0},{t.At(e).Y:0} {e.ActualWidth:0}x{e.ActualHeight:0}");
+        var then = t.Visible<TextBlock>().Where(x => x.Text.StartsWith("Owed ")).Select(x => $"{x.Text} {t.At(x).X:0},{t.At(x).Y:0} {x.ActualWidth:0}");
+        var actual = string.Join("; ", [.. parts, .. then]);
+        const string expected = "QuickWinsToggle 24,660 133x20; CaptureHint 169,662 247x16; Now.SummarySummary 45,139 350x28; "
+            + "Now.StartStartButton 45,215 121x36; Now.Done 172,215 55x36; Now.More 234,215 73x36; Now.AllTasksAllTasksButton 358,293 65x24; "
+            + "Owed 1 45,139 350; Owed 2 26,330 277; Owed 3 26,366 277";
+        Assert.True(actual == expected, $"Narrow Now changed:\n{actual}");
+    });
+
+    [Fact]
+    public void A_row_opens_its_task_and_Back_returns_to_Now_with_the_same_card() => Run(async t =>
+    {
+        t.Add(4);
+        await t.Show(1280, 800);
+        var top = t.Vm.TopId;
+        var list = t.Find<ListBox>("Now.UpNext");
+        var second = (NextRow)Rows(list)[1].DataContext;
+
+        Rows(list)[1].RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, 0, MouseButton.Left) { RoutedEvent = UIElement.MouseLeftButtonUpEvent });
+        await t.Until(() => t.Window.Screen == Screen.Detail);
+        Assert.Equal(second.Id, t.Detail.OpenId);
+        Assert.Equal(top, t.Vm.TopId);
+
+        await t.Detail.CloseCommand.ExecuteAsync(null);
+        await t.Until(() => t.Window.Screen == Screen.Now);
+        Assert.Equal(top, t.Vm.TopId);
+
+        // Enter on a focused row does the same, and Start (the default button) does nothing.
+        var row = Rows(t.Find<ListBox>("Now.UpNext"))[0];
+        Assert.True(row.Focus());
+        await t.Key(Key.Enter);
+        await t.Until(() => t.Window.Screen == Screen.Detail);
+        Assert.Equal(((NextRow)row.DataContext).Id, t.Detail.OpenId);
+        Assert.False(t.Vm.IsRunning);
+    });
+
+    [Theory]
+    [InlineData(Key.D)]
+    [InlineData(Key.F)]
+    [InlineData(Key.N)]
+    public void A_focused_row_keeps_the_cards_keys_from_acting(Key key) => Run(async t =>
+    {
+        t.Add(4);
+        await t.Show(1280, 800);
+        var top = t.Vm.TopId;
+        var row = Rows(t.Find<ListBox>("Now.UpNext"))[0];
+        Assert.True(row.Focus());
+
+        await t.Key(key);
+
+        Assert.Equal(top, t.Vm.TopId);
+        Assert.False(t.Vm.IsRunning);
+        Assert.False(t.Vm.HasUndo);
+        Assert.Same(row, Keyboard.FocusedElement);
+        Assert.Equal(TaskState.Active, t.Store.Get(top!.Value)!.State);
+    });
+
+    [Fact]
+    public void Up_and_Down_move_inside_the_list_and_Tab_leaves_it_in_one_step() => Run(async t =>
+    {
+        t.Add(5);
+        await t.Show(1280, 800);
+        var rows = Rows(t.Find<ListBox>("Now.UpNext"));
+        Keyboard.Focus(t.Find<Button>("Now.Start"));
+        var seen = new List<object>();
+        for (var i = 0; i < 5; i++)
+        {
+            ((UIElement)Keyboard.FocusedElement).MoveFocus(new TraversalRequest(FocusNavigationDirection.Next));
+            seen.Add(Keyboard.FocusedElement);
+        }
+        Assert.Single(seen, e => rows.Contains(e)); // one stop
+        Assert.Same(rows[0], seen.First(e => rows.Contains(e)));
+
+        Assert.True(rows[0].Focus());
+        await t.Key(Key.Down);
+        Assert.Same(rows[1], Keyboard.FocusedElement);
+        await t.Key(Key.Up);
+        Assert.Same(rows[0], Keyboard.FocusedElement);
+    });
+
+    [Fact]
+    public void A_background_refresh_updates_the_list_and_moves_neither_focus_nor_the_cards_buttons() => Run(async t =>
+    {
+        t.Add(3);
+        await t.Show(1280, 800);
+        var start = t.Find<Button>("Now.Start");
+        Assert.Same(start, Keyboard.Focus(start));
+        var at = Buttons(t);
+
+        t.Add(1, "Arrived later");
+        await t.Vm.RefreshAsync();
+        await t.Settle();
+
+        Assert.Contains("Arrived later 1", Rows(t.Find<ListBox>("Now.UpNext")).Select(r => ((NextRow)r.DataContext).Summary));
+        Assert.Same(start, Keyboard.FocusedElement);
+        Assert.Equal(at, Buttons(t));
+    });
+
+    [Fact]
+    public void Crossing_the_breakpoint_keeps_focus_on_the_card_and_a_row_hands_it_to_the_card() => Run(async t =>
+    {
+        t.Add(4);
+        await t.Show(1280, 800);
+        var start = t.Find<Button>("Now.Start");
+        Keyboard.Focus(start);
+        foreach (var width in new[] { 440, 1280, 440 })
+        {
+            await t.Resize(width);
+            Assert.Same(start, Keyboard.FocusedElement);
+        }
+
+        await t.Resize(1280);
+        Assert.True(Rows(t.Find<ListBox>("Now.UpNext"))[0].Focus());
+        await t.Resize(440);
+        Assert.Same(start, Keyboard.FocusedElement);
+        Assert.False(t.Window.NowView.FindName("UpNextSheet") is UIElement { IsVisible: true });
+    });
+
+    private static List<ListBoxItem> Rows(ListBox list) =>
+        [.. Enumerable.Range(0, list.Items.Count).Select(i => (ListBoxItem)list.ItemContainerGenerator.ContainerFromIndex(i))];
+
+    private static List<string> Buttons(Stage t) =>
+        [.. new[] { "Now.Start", "Now.Done", "Now.More" }.Select(id => t.Find<FrameworkElement>(id)).Select(e => $"{t.At(e).X:0},{t.At(e).Y:0}")];
+
+    private sealed class NoHandle : IDisposable { public void Dispose() { } }
+
+    /// <summary>The app's Copilot host, as far as Now's reply panel needs one: nothing is copied anywhere.</summary>
+    private sealed class NoCopilot : TaskApp.Ui.Copilot.ICopilotHost
+    {
+        public string? ReadClipboardText() => null;
+        public bool CopyToClipboard(string copied) => true;
+        public bool OpenInBrowser(Uri uri) => true;
+        public IReadOnlyList<string> TenantHosts => [];
+        public void ConfirmTenantHost(string host) { }
+        public DateOnly? LastImportOn => null;
+        public void RecordImport(DateOnly day) { }
+    }
+
+    private sealed class Stage
+    {
+        private readonly TaskService _service;
+        private int _added;
+
+        public Stage()
+        {
+            _service = new TaskService(Store, new CoreOptions(), TimeProvider.System);
+            Core = new CoreGateway(_service);
+            Vm = new NowViewModel(Core, TimeProvider.System);
+            Vm.UseReplyPanel(new NoCopilot(), _ => null); // as the app does: the closed panel takes no Tab stops
+            Detail = new TaskDetailViewModel(Core, TimeProvider.System);
+            Status = ViewLoadTests.Status();
+            Reading = new ReadingViewModel(TimeProvider.System, _ => { }, _ => { }, (_, _) => new NoHandle());
+            Status.UseReading(Reading);
+        }
+
+        public TaskStore Store { get; } = TaskStore.InMemory();
+        public CoreGateway Core { get; }
+        public NowViewModel Vm { get; }
+        public TaskDetailViewModel Detail { get; }
+        public StatusViewModel Status { get; }
+        public ReadingViewModel Reading { get; }
+        public MainWindow Window { get; private set; } = null!;
+
+        /// <summary>Owed tasks with no due date, each asked a day before the last, so the oldest ranks first and the rows'
+        /// facts ("asked 3 days ago") don't depend on the date.</summary>
+        public void Add(int count, string name = "Owed")
+        {
+            for (var i = 0; i < count; i++)
+            {
+                var at = DateTimeOffset.UtcNow.AddDays(-30 + _added++);
+                Store.Save(new TaskItem
+                {
+                    Id = Guid.NewGuid(), Summary = $"{name} {i + 1}", Requester = "Sam Rivers", SourceKind = SourceKind.ManualCapture,
+                    SourceIds = [Guid.NewGuid().ToString("N")], CreatedAt = at, AskedAt = at, LastTouchedAt = at, State = TaskState.Active,
+                }, TaskEventCause.Owner, at);
+            }
+        }
+
+        public async Task Show(int width, int height)
+        {
+            Window = new MainWindow(Vm, new TriageViewModel(Core), new EndOfDayViewModel(Core), new AllTasksViewModel(Core),
+                new WeekViewModel(Core, TimeProvider.System, TimeSpan.Zero), "Ctrl+Alt+Space", Status)
+            {
+                WindowStartupLocation = WindowStartupLocation.Manual, Left = -32000, Top = -32000,
+                ShowActivated = false, ShowInTaskbar = false, AllowClose = true,
+            };
+            Window.SetDetail(Detail);
+            Vm.DetailRequested += id => _ = Window.ShowDetail(id);
+            Window.Show();
+            (Window.Width, Window.Height) = (width, height);
+            await Window.SwitchTo(Screen.Now);
+            await Vm.RefreshAsync();
+            await Settle();
+        }
+
+        public async Task Resize(double width)
+        {
+            Window.Width = width;
+            await Settle();
+        }
+
+        public IEnumerable<T> Visible<T>() where T : FrameworkElement => Inside<T>(Window).Where(e => e.IsVisible);
+
+        public T Find<T>(string? id, string? name = null) where T : FrameworkElement => Visible<FrameworkElement>()
+            .Where(e => id is null ? e.Name == name : AutomationProperties.GetAutomationId(e) == id).OfType<T>().First();
+
+        public T Find<T>(string id) where T : FrameworkElement => Find<T>(id, null);
+
+        public Point At(FrameworkElement element) => element.TransformToAncestor(Window).Transform(default);
+
+        /// <summary>The key as WPF routes it: the preview down the window, then the press itself if nothing took it.</summary>
+        public async Task Key(Key key)
+        {
+            var target = (UIElement)Keyboard.FocusedElement;
+            foreach (var routed in new[] { Keyboard.PreviewKeyDownEvent, Keyboard.KeyDownEvent })
+            {
+                var e = new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(target)!, 0, key) { RoutedEvent = routed };
+                target.RaiseEvent(e);
+                if (e.Handled) break;
+            }
+            await Settle();
+        }
+
+        public async Task Settle()
+        {
+            for (var i = 0; i < 3; i++)
+            {
+                await Task.Delay(40);
+                await Dispatcher.Yield(DispatcherPriority.ContextIdle);
+            }
+        }
+
+        public async Task Until(Func<bool> condition)
+        {
+            var limit = DateTime.UtcNow.AddSeconds(30);
+            while (!condition())
+            {
+                Assert.True(DateTime.UtcNow < limit, "Still waiting: it hangs.");
+                await Task.Delay(5);
+            }
+            await Settle();
+        }
+    }
+
+    private static IEnumerable<T> Inside<T>(DependencyObject root) where T : DependencyObject
+    {
+        for (var i = 0; i < VisualTreeHelper.GetChildrenCount(root); i++)
+        {
+            var child = VisualTreeHelper.GetChild(root, i);
+            if (child is T found) yield return found;
+            foreach (var inner in Inside<T>(child)) yield return inner;
+        }
+    }
+
+    private static void Run(Func<Stage, Task> test) => WpfHost.Run(() =>
+    {
+        using var size = new TextSize(WpfHost.AppResources(), 1);
+        var frame = new DispatcherFrame();
+        Exception? failed = null;
+        Dispatcher.CurrentDispatcher.BeginInvoke(async () =>
+        {
+            Stage? stage = null;
+            try { await test(stage = new Stage()); }
+            catch (Exception e) { failed = e; }
+            finally
+            {
+                stage?.Window?.Close();
+                frame.Continue = false;
+            }
+        });
+        Dispatcher.PushFrame(frame);
+        if (failed is not null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(failed);
+        return 0;
+    });
+}

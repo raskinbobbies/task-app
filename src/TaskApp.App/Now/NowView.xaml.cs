@@ -6,6 +6,7 @@ using System.Windows.Automation;
 using System.Windows.Input;
 using System.Windows.Threading;
 using TaskApp.App.Controls;
+using TaskApp.Ui;
 using TaskApp.Ui.Now;
 using TaskApp.Ui.Sync;
 
@@ -70,6 +71,52 @@ public partial class NowView : UserControl
     }
 
     private NowViewModel? Vm => DataContext as NowViewModel;
+
+    private bool _wide;
+
+    /// <summary>The wide layout (docs/ui/WIDE-MODE.md): "Up next" beside the card instead of "Then" under it. The same
+    /// elements either way, so focus on the card's buttons stays; a row's focus, lost as the list hides, goes to the card's
+    /// main action (MainWindow repairs it after crossing).</summary>
+    public bool Wide
+    {
+        get => _wide;
+        set
+        {
+            if (_wide == value) return;
+            _wide = value;
+            // The card's column grows to 560 and the list takes the rest, 440 at most (WideLayout.NowPair).
+            CardColumn.Width = value ? new GridLength(WideLayout.Column, GridUnitType.Star) : new GridLength(1, GridUnitType.Star);
+            CardColumn.MaxWidth = value ? WideLayout.Column : double.PositiveInfinity;
+            GapColumn.Width = new GridLength(value ? WideLayout.NowGap : 0);
+            UpNextColumn.Width = value ? new GridLength(WideLayout.NowPair - WideLayout.Column - WideLayout.NowGap, GridUnitType.Star) : new GridLength(0);
+            ThenHost.Visibility = value ? Visibility.Collapsed : Visibility.Visible;
+            ShowUpNext();
+        }
+    }
+
+    /// <summary>Up next shows while wide, except under a running focus or an error (as "Then").</summary>
+    private void ShowUpNext() =>
+        UpNextSheet.Visibility = _wide && Vm?.ShowUpNext == true ? Visibility.Visible : Visibility.Collapsed;
+
+    /// <summary>Up next starts where the card does: under the status lines.</summary>
+    private void OnStatusLinesSized(object sender, SizeChangedEventArgs e) =>
+        UpNextSheet.Margin = new Thickness(0, StatusLines.ActualHeight + StatusLines.Margin.Top + StatusLines.Margin.Bottom, 0, 0);
+
+    /// <summary>Whether a row of Up next has keyboard focus: the card's keys don't act then.</summary>
+    internal bool UpNextHasFocus => UpNextList.IsKeyboardFocusWithin;
+
+    /// <summary>Enter on a row opens that task's page (Start is the default button, so Enter must stop here).</summary>
+    private void OnUpNextKey(object sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Enter || Keyboard.Modifiers != ModifierKeys.None) return;
+        if (Keyboard.FocusedElement is ListBoxItem { DataContext: NextRow row }) Vm?.OpenUpNext(row.Id);
+        e.Handled = true;
+    }
+
+    private void OnUpNextClick(object sender, MouseButtonEventArgs e)
+    {
+        if (sender is ListBoxItem { DataContext: NextRow row }) Vm?.OpenUpNext(row.Id);
+    }
 
     /// <summary>"Add a task" (the empty card, the header menu, the A key): the app opens quick capture.</summary>
     public event Action? AddTaskRequested;
@@ -171,6 +218,7 @@ public partial class NowView : UserControl
     {
         var vm = Vm!;
         if (e.PropertyName is nameof(NowViewModel.StartIsDefault) or "") UpdateDefault();
+        if (e.PropertyName is nameof(NowViewModel.ShowUpNext) or "") ShowUpNext();
         if (e.PropertyName is nameof(NowViewModel.Focus) or nameof(NowViewModel.HasUndo) or "")
         {
             if (vm.IsRunning || vm.HasUndo) _tick.Start(); else _tick.Stop();
@@ -288,8 +336,9 @@ public partial class NowView : UserControl
         var key = vm.MapKey((char)('A' + (e.Key - Key.A)), Window.GetWindow(this)?.IsActive == true,
             Keyboard.FocusedElement is TextBoxBase or PasswordBox);
         // Keys that act on the card wait until the owner has had a moment to see it; the key is used up, not passed on.
+        // Nor while a row of Up next has focus: they act on the card, and the owner is looking at another task.
         if (key is NowKey.Start or NowKey.Done or NowKey.More or NowKey.NotForMe or NowKey.Chase or NowKey.StillWaiting
-            && !Settled())
+            && (!Settled() || UpNextHasFocus))
         {
             e.Handled = true;
             return;

@@ -153,7 +153,8 @@ public partial class MainWindow : Window
         var wide = Layout.IsWide;
         var column = !wide ? WideLayout.Narrow : Screen switch
         {
-            Screen.Now or Screen.EndOfDay or Screen.Copilot => WideLayout.Column,
+            Screen.Now => WideLayout.NowPair,
+            Screen.EndOfDay or Screen.Copilot => WideLayout.Column,
             Screen.Detail when _detailFrom == Screen.Now => WideLayout.TaskPage,
             Screen.Triage => WideLayout.Triage,
             Screen.Week => WideLayout.Week,
@@ -173,6 +174,7 @@ public partial class MainWindow : Window
         AllTasksView.Width = _side ? list - pad.Left - pad.Right : double.NaN;
         DetailView.Margin = _side ? new Thickness(list - pad.Left + 1, 1 - pad.Top, -pad.Right, -pad.Bottom) : default;
 
+        NowView.Wide = wide;
         TriageView.Wide = wide;
         WeekView.Wide = wide;
         PlanView.Wide = wide;

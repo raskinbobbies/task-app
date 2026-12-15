@@ -10,6 +10,10 @@ public sealed class WideLayout : Observable
     /// <summary>The column below the breakpoint: the 440 px window less its padding.</summary>
     public const double Narrow = 392;
     public const double Column = 560;
+    /// <summary>Now's card column and "Up next" beside it, together.</summary>
+    public const double NowPair = 1040;
+    /// <summary>Between Now's card and "Up next".</summary>
+    public const double NowGap = 40;
     public const double TaskPage = 680;
     /// <summary>Triage's card and mail together.</summary>
     public const double Triage = 1000;

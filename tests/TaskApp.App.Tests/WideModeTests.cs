@@ -24,7 +24,8 @@ public class WideModeTests
 {
     public static TheoryData<Screen, double> Columns => new()
     {
-        { Screen.Now, 560 }, { Screen.EndOfDay, 560 }, { Screen.Copilot, 560 },
+        // Now: the card and Up next beside it (2026-12-15), as wide as the window allows up to the pair's width.
+        { Screen.Now, WideLayout.NowPair }, { Screen.EndOfDay, 560 }, { Screen.Copilot, 560 },
         // Week and Plan: WideWeekTests, WidePlanTests
     };
 
@@ -36,7 +37,7 @@ public class WideModeTests
         await stage.Resize(899);
         Assert.Equal(392, stage.Column.ActualWidth);
         await stage.Resize(900);
-        Assert.Equal(wide, stage.Column.ActualWidth);
+        Assert.Equal(Math.Min(wide, stage.Window.ActualWidth - 48), stage.Column.ActualWidth, 1); // less the window's padding
         await stage.Resize(899);
         Assert.Equal(392, stage.Column.ActualWidth);
 
@@ -45,7 +46,7 @@ public class WideModeTests
         await stage.Resize(1001); // arranged for the other screen
         await stage.Window.SwitchTo(screen);
         await stage.Settle();
-        Assert.Equal(wide, stage.Column.ActualWidth);
+        Assert.Equal(Math.Min(wide, stage.Window.ActualWidth - 48), stage.Column.ActualWidth, 1);
     });
 
     [Fact]
@@ -162,7 +163,7 @@ public class WideModeTests
             Assert.Equal(392, stage.Column.ActualWidth);
             resources["TextScale"] = 1.0;
             await stage.Settle();
-            Assert.Equal(560, stage.Column.ActualWidth);
+            Assert.Equal(stage.Window.ActualWidth - 48, stage.Column.ActualWidth, 1); // Now's card and Up next, less the window's padding
         }
         finally { resources["TextScale"] = was ?? 1.0; }
     });
