@@ -7,6 +7,7 @@ using System.Windows.Media;
 using System.Windows.Threading;
 using TaskApp.App.Now;
 using TaskApp.Core;
+using TaskApp.Extraction;
 using TaskApp.Ui;
 using TaskApp.Ui.Now;
 using TaskApp.Ui.Rituals;
@@ -183,11 +184,101 @@ public class WideNowTests
         Assert.False(t.Window.NowView.FindName("UpNextSheet") is UIElement { IsVisible: true });
     });
 
+    [Theory]
+    [InlineData(440)]
+    [InlineData(1280)]
+    public void Refresh_is_in_the_header_after_the_menu_and_off_while_reading_is_paused(int width) => Run(async t =>
+    {
+        t.Add(2);
+        await t.Show(width, 700);
+        var refresh = t.Find<Button>("Header.Refresh");
+        var menu = t.Find<Button>("Header.Menu");
+        Assert.Equal(t.At(menu).Y, t.At(refresh).Y, 0.5);
+        Assert.Equal("Check for new mail now", AutomationProperties.GetName(refresh));
+        Assert.Equal("Check for new mail now (F5)", refresh.ToolTip);
+        Assert.True(refresh.IsEnabled);
+        Keyboard.Focus(menu);
+        menu.MoveFocus(new TraversalRequest(FocusNavigationDirection.Next));
+        Assert.Same(refresh, Keyboard.FocusedElement);
+
+        t.Reading.Pause(PauseLength.OneHour);
+        await t.Settle();
+        Assert.False(refresh.IsEnabled);
+        Assert.Equal("Reading is paused", refresh.ToolTip);
+        Assert.True(ToolTipService.GetShowOnDisabled(refresh));
+        await t.Key(Key.F5);
+        Assert.Equal(0, t.Actions.Checks);
+        t.Reading.Resume();
+        await t.Settle();
+        Assert.True(refresh.IsEnabled);
+    });
+
+    [Fact]
+    public void Activating_Refresh_returns_focus_to_the_card_so_shortcuts_keep_working() => Run(async t =>
+    {
+        t.Add(2);
+        await t.Show(1280, 700);
+        var refresh = t.Find<Button>("Header.Refresh");
+        var start = t.Find<Button>("Now.Start");
+        Assert.Same(refresh, Keyboard.Focus(refresh));
+
+        await t.Key(Key.Enter);
+        Assert.Equal(1, t.Actions.Checks);
+        Assert.False(refresh.IsEnabled);
+        Assert.Same(start, Keyboard.FocusedElement);
+        Assert.True(t.Window.NowView.IsKeyboardFocusWithin);
+
+        await t.Key(Key.Q);
+        Assert.True(t.Vm.EnergyLow);
+        t.Actions.Running.SetResult();
+        await t.Settle();
+    });
+
+    [Fact]
+    public void F5_checks_once_and_leaves_focus_on_the_card() => Run(async t =>
+    {
+        t.Add(2);
+        await t.Show(1280, 700);
+        var start = t.Find<Button>("Now.Start");
+        Keyboard.Focus(start);
+        var at = Buttons(t);
+
+        await t.Key(Key.F5);
+        await t.Key(Key.F5); // the first is still running: nothing
+        Assert.Equal(1, t.Actions.Checks);
+        Assert.False(t.Find<Button>("Header.Refresh").IsEnabled);
+        Assert.Same(start, Keyboard.FocusedElement);
+        Assert.Equal(at, Buttons(t));
+
+        t.Actions.Running.SetResult();
+        await t.Settle();
+        Assert.True(t.Find<Button>("Header.Refresh").IsEnabled);
+        Assert.False(t.Vm.IsRunning);
+    });
+
     private static List<ListBoxItem> Rows(ListBox list) =>
         [.. Enumerable.Range(0, list.Items.Count).Select(i => (ListBoxItem)list.ItemContainerGenerator.ContainerFromIndex(i))];
 
     private static List<string> Buttons(Stage t) =>
         [.. new[] { "Now.Start", "Now.Done", "Now.More" }.Select(id => t.Find<FrameworkElement>(id)).Select(e => $"{t.At(e).X:0},{t.At(e).Y:0}")];
+
+    internal sealed class CountingActions : IStatusActions
+    {
+        public int Checks;
+        public TaskCompletionSource Running { get; } = new();
+        public void OpenOutlook() { }
+        public Task TryOutlookAgainAsync() => Task.CompletedTask;
+        public string? PickModelFile() => null;
+        public Task UseModelAsync(string path) => Task.CompletedTask;
+        public Task RetrySkippedAsync() => Task.CompletedTask;
+        public void ReadNow() { }
+        public Task ClearSkippedAsync() => Task.CompletedTask;
+        public Task CheckNowAsync()
+        {
+            Checks++;
+            return Running.Task;
+        }
+    }
 
     private sealed class NoHandle : IDisposable { public void Dispose() { } }
 
@@ -203,6 +294,15 @@ public class WideNowTests
         public void RecordImport(DateOnly day) { }
     }
 
+    private sealed class Model : IModelSetup
+    {
+        public long SizeBytes => 1;
+        public void Dispose() { }
+        public Task<string?> FindInstalledAsync(CancellationToken ct) => Task.FromResult<string?>(null);
+        public Task<string> DownloadAsync(IProgress<ModelDownloadProgress> progress, CancellationToken ct) => Task.FromResult("");
+        public Task<string> ImportAsync(string file, IProgress<ModelDownloadProgress> progress, CancellationToken ct) => Task.FromResult("");
+    }
+
     private sealed class Stage
     {
         private readonly TaskService _service;
@@ -215,7 +315,7 @@ public class WideNowTests
             Vm = new NowViewModel(Core, TimeProvider.System);
             Vm.UseReplyPanel(new NoCopilot(), _ => null); // as the app does: the closed panel takes no Tab stops
             Detail = new TaskDetailViewModel(Core, TimeProvider.System);
-            Status = ViewLoadTests.Status();
+            Status = new StatusViewModel(Actions, new Model());
             Reading = new ReadingViewModel(TimeProvider.System, _ => { }, _ => { }, (_, _) => new NoHandle());
             Status.UseReading(Reading);
         }
@@ -224,6 +324,7 @@ public class WideNowTests
         public CoreGateway Core { get; }
         public NowViewModel Vm { get; }
         public TaskDetailViewModel Detail { get; }
+        public CountingActions Actions { get; } = new();
         public StatusViewModel Status { get; }
         public ReadingViewModel Reading { get; }
         public MainWindow Window { get; private set; } = null!;

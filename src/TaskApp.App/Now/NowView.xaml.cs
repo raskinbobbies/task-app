@@ -60,6 +60,11 @@ public partial class NowView : UserControl
             // Shown again (opened, or the window back from the tray): the owner sees whatever card it shows.
             if (_freshShow) { _unseen = false; _onScreenSince = null; _settle.Stop(); UpdateDefault(); }
         };
+        // Disabling a focused Refresh button (running, or reading paused) drops focus to the window; repair it to the card after WPF clears it.
+        RefreshButton.IsEnabledChanged += (_, e) =>
+        {
+            if (e.NewValue is false) Dispatcher.BeginInvoke(RepairFocus, DispatcherPriority.Background);
+        };
         Loaded += (_, _) =>
         {
             if (Window.GetWindow(this) is not { } window || window == _window) return;
@@ -315,6 +320,13 @@ public partial class NowView : UserControl
             return;
         }
         if (Keyboard.Modifiers != ModifierKeys.None) return;
+        // F5: Refresh, from anywhere in Now. Focus stays where it is.
+        if (e.Key == Key.F5)
+        {
+            if (RefreshButton.Command is { } check && check.CanExecute(null)) check.Execute(null);
+            e.Handled = true;
+            return;
+        }
         if (e.Key == Key.Escape)
         {
             if (_menu?.IsOpen == true) _menu.IsOpen = false;

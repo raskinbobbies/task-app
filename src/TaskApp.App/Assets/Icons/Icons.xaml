@@ -24,6 +24,8 @@
     <PathGeometry x:Key="Icon.Alert" Figures="M 2 12 A 10 10 0 1 0 22 12 A 10 10 0 1 0 2 12 Z M 12 8 L 12 12 M 12 16 L 12.01 16" po:Freeze="True"/>
     <!-- lucide: ellipsis -->
     <PathGeometry x:Key="Icon.More" Figures="M 11 12 A 1 1 0 1 0 13 12 A 1 1 0 1 0 11 12 Z M 18 12 A 1 1 0 1 0 20 12 A 1 1 0 1 0 18 12 Z M 4 12 A 1 1 0 1 0 6 12 A 1 1 0 1 0 4 12 Z" po:Freeze="True"/>
+    <!-- lucide: refresh-cw (Now's "Check for new mail now") -->
+    <PathGeometry x:Key="Icon.Refresh" Figures="M 3 12 A 9 9 0 0 1 12 3 A 9.75 9.75 0 0 1 18.74 5.74 L 21 8 M 21 3 L 21 8 L 16 8 M 21 12 A 9 9 0 0 1 12 21 A 9.75 9.75 0 0 1 5.26 18.26 L 3 16 M 8 16 L 3 16 L 3 21" po:Freeze="True"/>
     <!-- lucide: scan-text -->
     <PathGeometry x:Key="Icon.Scan" Figures="M 3 7 V 5 a 2 2 0 0 1 2 -2 h 2 M 17 3 h 2 a 2 2 0 0 1 2 2 v 2 M 21 17 v 2 a 2 2 0 0 1 -2 2 h -2 M 7 21 H 5 a 2 2 0 0 1 -2 -2 v -2 M 7 8 h 8 M 7 12 h 10 M 7 16 h 6" po:Freeze="True"/>
     <!-- lucide: inbox -->

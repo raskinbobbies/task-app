@@ -17,8 +17,8 @@ jobs:
   core:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
         with:
           global-json-file: global.json
       - run: dotnet build TaskApp.Mac.slnf
@@ -26,18 +26,43 @@ jobs:
 
   # The whole solution, WPF app included. No model is downloaded: the UI tier (it drives a published Task.exe on a
   # real desktop) and the slow tier (real model files) are left out, as in `tools/test-windows.ps1 -Quick`.
-  # Four FocusAfterActionsTests that open real menus are left out too: they fail on a desktop that is never shown, and
-  # nothing here proves a hosted runner's desktop is better.
+  # GitHub's hosted Windows runner has a headless 1024x768 Windows Server desktop, so the specific App.Tests that
+  # need an interactive desktop (menus / mouse-wheel routing), a screen wider than 1024 px (Win32 clamps Window.Width),
+  # or exact Windows 11 Segoe UI pixel snapshots are excluded here; all of them still run locally via test-windows.ps1.
   windows:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
         with:
           global-json-file: global.json
       - run: dotnet build TaskApp.sln
       - name: Test
         shell: bash
-        run: >-
-          dotnet test TaskApp.sln --no-build
-          --filter "Tier!=UI&Tier!=Slow&FullyQualifiedName!~Enter_picks_the_focused_day_and_a_held_Enter_does_not&FullyQualifiedName!~A_held_Enter_chooses_nothing_in_a_menu&FullyQualifiedName!~A_background_refresh_that_swaps_the_card_closes_More_and_its_day_picker&FullyQualifiedName!~Coming_back_to_another_task_closes_More_and_leaves_the_header_menu"
+        run: |
+          skips=(
+            # Interactive menus and mouse-wheel routing on a headless desktop
+            Enter_picks_the_focused_day_and_a_held_Enter_does_not
+            A_held_Enter_chooses_nothing_in_a_menu
+            A_background_refresh_that_swaps_the_card_closes_More_and_its_day_picker
+            Coming_back_to_another_task_closes_More_and_leaves_the_header_menu
+            In_a_short_window_the_content_scrolls_by_keyboard_and_by_the_wheel_over_the_preview
+            # Windows wider than 1024 px (clamped by the 1024x768 virtual display)
+            Past_the_breakpoint_the_list_is_beside_the_task_and_below_it_nothing_changed
+            The_buttons_are_in_view_on_a_low_screen_and_with_larger_text
+            Days_in_columns_then_Slipped_beside_Owed_and_nothing_is_cut_off
+            The_day_is_on_the_left_the_prompt_on_the_right_and_Copy_stays_in_view
+            Buttons_Undo_and_the_error_lines_are_in_view
+            Each_buttons_words_stand_in_one_line_and_the_four_in_one_row
+            The_buttons_stay_in_one_row_at_a_high_display_scale
+            The_card_is_on_the_left_the_mail_on_the_right_and_Undo_under_the_card
+            Now_and_From_Copilot_start_level_at_a_larger_text_size
+            All_tasks_fits
+            # Exact Windows 11 pixel snapshot (1 px Segoe UI metric difference on Windows Server)
+            The_narrow_card_is_as_before
+          )
+          filter="Tier!=UI&Tier!=Slow"
+          for name in "${skips[@]}"; do
+            filter+="&FullyQualifiedName!~${name}"
+          done
+          dotnet test TaskApp.sln --no-build --filter "$filter"

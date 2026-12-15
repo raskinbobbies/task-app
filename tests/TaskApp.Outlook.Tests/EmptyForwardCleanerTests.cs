@@ -81,8 +81,9 @@ public class EmptyForwardCleanerTests
     [Fact]
     public void A_date_the_user_s_culture_cannot_read_is_never_guessed_month_first()
     {
-        // Hijri calendar: it can't read a 2026 date at all.
-        var culture = CultureInfo.GetCultureInfo("ar-SA");
+        // Hijri calendar: it can't read a 2026 date at all. Set it explicitly because Linux ICU defaults ar-SA to Gregorian.
+        var culture = new CultureInfo("ar-SA");
+        culture.DateTimeFormat.Calendar = new UmAlQuraCalendar();
         AssertSent(culture, "09/12/2026 3:14 PM", null);
         AssertSent(culture, "23/09/2026 3:14 PM", "2026-09-23 15:14");
         AssertSent(culture, "Wed 09/12/2026 3:14 PM", "2026-12-09 15:14");

@@ -21,6 +21,9 @@ public interface IStatusActions
     void ReadNow();
     /// <summary>Stops listing the skipped messages that can't be read again (too old, or gone from Outlook).</summary>
     Task ClearSkippedAsync();
+    /// <summary>Now's Refresh: reads every source the timer reads, now, and wakes the worker for what it finds (within the
+    /// power rules). Done when the reads are.</summary>
+    Task CheckNowAsync() => Task.CompletedTask;
 }
 
 /// <summary>One row of a status line's list: a skipped message's sender (<paramref name="Lead"/>) and subject.</summary>
@@ -156,6 +159,8 @@ public sealed class StatusViewModel : Observable
         MoreSkippedCommand = new AsyncCommand(() => { _skippedAll = !_skippedAll; Rebuild(); return Task.CompletedTask; });
         ClearSkippedCommand = new AsyncCommand(ClearSkippedAsync);
         ReadNowCommand = new AsyncCommand(() => { _actions.ReadNow(); return Task.CompletedTask; });
+        // One check at a time (AsyncCommand); none while reading is paused, which reads nothing.
+        CheckNowCommand = new AsyncCommand(CheckNowAsync, () => _reading is not { IsPaused: true });
         SetUpAddressCommand = new AsyncCommand(() => { SetUpAddress?.Invoke(); return Task.CompletedTask; });
     }
 
@@ -179,6 +184,23 @@ public sealed class StatusViewModel : Observable
     public AsyncCommand ClearSkippedCommand { get; }
     /// <summary>Reads waiting mail now instead of when plugged in.</summary>
     public AsyncCommand ReadNowCommand { get; }
+
+    /// <summary>Now's Refresh button: checks for new mail now instead of at the next poll.</summary>
+    public AsyncCommand CheckNowCommand { get; }
+
+    public const string CheckNowText = "Check for new mail now";
+    public const string CheckNowKey = "F5";
+    public const string CheckNowPausedText = "Reading is paused";
+
+    /// <summary>The Refresh button's tooltip: what it does and its key, or why it is off.</summary>
+    public string CheckNowTip => _reading is { IsPaused: true } ? CheckNowPausedText : $"{CheckNowText} ({CheckNowKey})";
+
+    private async Task CheckNowAsync()
+    {
+        try { await _actions.CheckNowAsync(); }
+        catch (OperationCanceledException) { }
+        catch (Exception ex) { UiLog.Error("check mail now", ex); } // the reading line shows the source's own problem
+    }
 
     /// <summary>"Set up": opens Settings on the You tab, to add an address (the app sets what it does).</summary>
     public AsyncCommand SetUpAddressCommand { get; }
@@ -245,8 +267,12 @@ public sealed class StatusViewModel : Observable
         reading.Changed += () =>
         {
             RetrySkippedCommand.RaiseCanExecuteChanged();
+            CheckNowCommand.RaiseCanExecuteChanged();
+            Raise(nameof(CheckNowTip));
             Rebuild();
         };
+        CheckNowCommand.RaiseCanExecuteChanged();
+        Raise(nameof(CheckNowTip));
         Rebuild();
     }
 

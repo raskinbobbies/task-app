@@ -205,6 +205,15 @@ internal sealed class AppSync : IStatusActions, IMailOpener, IMailPreview, IAsyn
     }
     public Task ClearSkippedAsync() => Session.ClearSkippedAsync();
 
+    /// <summary>Now's Refresh: reads every source the pipeline polls on its timer (mail, Sent Items when on), then wakes the
+    /// worker so what came in is read. The power rules still apply: on battery the status line keeps offering Read now.</summary>
+    public async Task CheckNowAsync()
+    {
+        if (Session.Host is not { } host) return; // sync is off or still starting
+        foreach (var source in host.Pipeline.SourceNames.ToList()) await Session.PollNowAsync(source);
+        Session.Host?.Pipeline.ResumeNow();
+    }
+
     /// <summary>Lets the model run for the next 30 minutes whatever the power state, and wakes the worker.</summary>
     public void ReadNow()
     {

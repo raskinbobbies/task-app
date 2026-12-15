@@ -589,12 +589,15 @@ public sealed class SettingsViewModelTests
         // The PC's format by default; a test fixes it.
         var us = new SettingsViewModel(new AppSettings(), "s.json", _registrar, _saved.Add, _opened.Add, _timers,
             findModel: _ => Task.FromResult<string?>(null)) { Culture = new System.Globalization.CultureInfo("en-US") };
+        var expected530 = new TimeOnly(17, 30).ToString("t", us.Culture);
 
         Assert.Equal(96, vm.EndOfDayChoices.Count);
         Assert.Equal(new TimeOnly(0, 0), vm.EndOfDayChoices[0].Time);
         Assert.Equal(new TimeOnly(23, 45), vm.EndOfDayChoices[^1].Time);
-        Assert.Contains(us.EndOfDayChoices, c => c.Time == new TimeOnly(17, 30) && c.Text == "5:30 PM");
-        Assert.Equal("5:30 PM", us.EndOfDayChoices.Single(c => c.Time == new TimeOnly(17, 30)).ToString()); // the item's name for a screen reader
+        // Linux ICU puts U+202F (narrow no-break space) before AM/PM while Windows uses an ASCII space.
+        Assert.Equal("5:30 PM", expected530.Replace('\u202F', ' '));
+        Assert.Contains(us.EndOfDayChoices, c => c.Time == new TimeOnly(17, 30) && c.Text == expected530);
+        Assert.Equal(expected530, us.EndOfDayChoices.Single(c => c.Time == new TimeOnly(17, 30)).ToString()); // the item's name for a screen reader
         Assert.Equal(new TimeOnly(18, 0), vm.EndOfDayTime);
     }
 

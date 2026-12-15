@@ -5,6 +5,7 @@
              xmlns:ask="clr-namespace:TaskApp.Ui.Copilot;assembly=TaskApp.Ui"
              xmlns:ui="clr-namespace:TaskApp.App.Controls"
              xmlns:status="clr-namespace:TaskApp.App.Status"
+             xmlns:sync="clr-namespace:TaskApp.Ui.Sync;assembly=TaskApp.Ui"
              Focusable="False">
     <!--
       Keys (only while the window is active and no text box has focus; NowViewModel.MapKey decides):
@@ -13,7 +14,7 @@
       On a waiting card (F7): C = chase (opens the sent mail), W = still waiting, D = done, N = drop; F, S and M do nothing. Esc closes an
       open menu, else hides the window. Tab starts on the card's actions, then the status lines (StatusView), the header,
       then the footer. Wide, "Up next" beside the card comes after its actions (one stop, arrows inside); the card's keys don't act
-      while a row has focus.
+      while a row has focus. F5 checks for new mail now (the header's Refresh).
     -->
     <UserControl.Resources>
         <BooleanToVisibilityConverter x:Key="Show"/>
@@ -76,6 +77,22 @@
                 <!-- The way to Settings and the other screens without the tray icon. -->
                 <Button x:Name="MenuButton" AutomationProperties.AutomationId="Header.Menu" Style="{StaticResource Button.Icon}" ui:ButtonIcon.Data="{StaticResource Icon.More}" Width="28" Height="28"
                         Click="OnMenuClick" ToolTip="Menu" AutomationProperties.Name="Menu"/>
+                <!-- Refresh: reads Outlook now instead of at the next 5-minute check. Off while one runs or reading is paused; the
+                     reading line above the card says what it does. Never takes focus. -->
+                <Button x:Name="RefreshButton" AutomationProperties.AutomationId="Header.Refresh" ui:ButtonIcon.Data="{StaticResource Icon.Refresh}"
+                        Width="28" Height="28" Margin="2,0,0,0" DataContext="{Binding DataContext, ElementName=StatusLines}" Command="{Binding CheckNowCommand}"
+                        ToolTip="{Binding CheckNowTip}" ToolTipService.ShowOnDisabled="True" AutomationProperties.Name="{x:Static sync:StatusViewModel.CheckNowText}"
+                        AutomationProperties.HelpText="{Binding CheckNowTip}">
+                    <Button.Style>
+                        <Style TargetType="Button" BasedOn="{StaticResource Button.Icon}">
+                            <Style.Triggers>
+                                <Trigger Property="DataContext" Value="{x:Null}">
+                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                </Trigger>
+                            </Style.Triggers>
+                        </Style>
+                    </Button.Style>
+                </Button>
             </StackPanel>
         </Grid>
 
