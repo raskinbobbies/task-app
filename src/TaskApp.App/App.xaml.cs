@@ -210,7 +210,7 @@ public partial class App : Application
                 if (_main?.Screen == Screen.Triage) await triage.RefreshAsync();
                 if (_main?.Screen == Screen.AllTasks) await allTasks.RefreshAsync();
                 if (_main?.Screen == Screen.Week) await week.RefreshAsync();
-                if (_main?.Screen is Screen.Plan or Screen.EndOfDay && _plan is not null) await _plan.RefreshAsync();
+                if (_main is not null) await _main.RefreshTodayAsync(); // beside the Now card, or on its own screen
                 if (_main?.Screen == Screen.Copilot) await copilot.LoadAsync();
                 if (_main?.Screen == Screen.Contacts && _contactsPage is not null) await _contactsPage.RefreshAsync();
                 if (_main?.ShowsTask == true && _detailVm is { } detailVm) await detailVm.RefreshAsync();

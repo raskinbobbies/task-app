@@ -36,6 +36,7 @@ public interface ISentUpdateClassifier
         string sentSubject,
         string sentTo,
         string sentBody,
+        string? sentCc = null,
         CancellationToken cancellationToken = default);
 }
 
@@ -52,7 +53,7 @@ public static partial class SentUpdatePrompt
     public const int MaxBodyChars = 1500;
     public const int MaxHeaderChars = 200;
     public const int MaxSummaryChars = 140;
-    public const int MaxTokens = 96;
+    public const int MaxTokens = 140;
 
     private const string System = $"""
         You classify an email reply the user sent against one of their open work tasks.
@@ -77,8 +78,8 @@ public static partial class SentUpdatePrompt
         ws ::= " "?
         """;
 
-    /// <summary>Builds the deterministic local LLM request (<c>MaxTokens = 96</c>, temperature 0 in generator).</summary>
-    public static GenerationRequest Build(string taskTitle, string sentSubject, string sentTo, string sentBody)
+    /// <summary>Builds the deterministic local LLM request (<c>MaxTokens = 140</c>, temperature 0 in generator).</summary>
+    public static GenerationRequest Build(string taskTitle, string sentSubject, string sentTo, string sentBody, string? sentCc = null)
     {
         var sb = new StringBuilder();
         sb.Append(FenceOpen).Append('\n');
@@ -86,6 +87,8 @@ public static partial class SentUpdatePrompt
         sb.Append("Subject: ").Append(CleanHeader(sentSubject)).Append('\n');
         if (CleanHeader(sentTo) is { Length: > 0 } to)
             sb.Append("To: ").Append(to).Append('\n');
+        if (CleanHeader(sentCc) is { Length: > 0 } cc)
+            sb.Append("Cc: ").Append(cc).Append('\n');
         sb.Append("Body:\n").Append(CleanBody(sentBody)).Append('\n');
         sb.Append(FenceClose);
         return new GenerationRequest(System, sb.ToString(), OutputGrammar, MaxTokens);

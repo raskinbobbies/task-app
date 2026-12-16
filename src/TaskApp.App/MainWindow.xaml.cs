@@ -44,6 +44,7 @@ public partial class MainWindow : Window
         AllTasksView.DataContext = allTasks;
         _week = week;
         WeekView.DataContext = week;
+        now.TaskChanged += () => _ = RefreshTodayAsync(); // Done, Tomorrow, Not for me...: Today's plan and Done today beside the card follow
         NowView.AllTasksRequested += () => _ = SwitchTo(Screen.AllTasks);
         NowView.AddTaskRequested += () => AddTaskRequested?.Invoke();
         NowView.SettingsRequested += () => SettingsRequested?.Invoke();
@@ -193,7 +194,6 @@ public partial class MainWindow : Window
         NowView.Wide = wide;
         TriageView.Wide = wide;
         WeekView.Wide = wide;
-        PlanView.Wide = wide;
 
         // Wide Now fills the raised workspace canvas so its ScrollViewer and centered 680 px column own their padding.
         NowView.VerticalAlignment = VerticalAlignment.Stretch;
@@ -203,7 +203,6 @@ public partial class MainWindow : Window
         // Triage, Ask Copilot and TaskDetailView are subviews under Now, so they keep ← Back visible.
         var backVisibility = wide ? Visibility.Collapsed : Visibility.Visible;
         AllTasksView.BackButton.Visibility = backVisibility;
-        PlanView.BackButton.Visibility = backVisibility;
         WeekView.BackButton.Visibility = backVisibility;
         ContactsView.BackButton.Visibility = backVisibility;
         TriageView.BackButton.Visibility = Visibility.Visible;
@@ -219,7 +218,7 @@ public partial class MainWindow : Window
         foreach (var back in new[]
         {
             DetailView.BackButton, AllTasksView.BackButton, TriageView.BackButton,
-            PlanView.BackButton, WeekView.BackButton, CopilotView.BackButton, ContactsView.BackButton,
+            WeekView.BackButton, CopilotView.BackButton, ContactsView.BackButton,
         })
             back.RenderTransform = new System.Windows.Media.TranslateTransform(-left, 0);
     }
@@ -232,9 +231,8 @@ public partial class MainWindow : Window
         RestoreFocus();
         await (Screen switch
         {
-            Screen.Now => _now.RefreshAsync(),
+            Screen.Now => Task.WhenAll(_now.RefreshAsync(), LoadTodayAsync()),
             Screen.AllTasks => Task.WhenAll(_allTasks.RefreshAsync(), _side && _detail is { } beside ? beside.RefreshAsync() : Task.CompletedTask),
-            Screen.Plan => _plan?.RefreshAsync(),
             Screen.Detail => _detail?.RefreshAsync(),
             Screen.Week => _week.RefreshAsync(),
             Screen.Copilot => _copilot?.LoadAsync(),
@@ -300,7 +298,7 @@ public partial class MainWindow : Window
     public void SetPlan(PlanViewModel plan)
     {
         _plan = plan;
-        PlanView.DataContext = plan;
+        NowView.SetPlan(plan);
     }
 
     /// <summary>From Copilot's view model; set once, before the window is shown. Its Back returns to Now.</summary>
@@ -462,6 +460,7 @@ public partial class MainWindow : Window
     {
         var focusWrapUp = screen == Screen.EndOfDay;
         if (focusWrapUp) screen = Screen.Plan;
+        if (screen == Screen.Plan) screen = Screen.Now; // Today lives on Now, beside the card
         if (screen == Screen.AllTasks && !(preloaded && Screen == Screen.Detail && _detailFrom == Screen.AllTasks)) AllTasksView.ForgetPlace(); // opened fresh, not Back
         if (screen == Screen.AllTasks && Screen != screen && Layout.IsWide) _detail?.Clear(); // never the last task while the list loads
         Screen = screen;
@@ -473,15 +472,25 @@ public partial class MainWindow : Window
             Screen.Triage => _triage.StartAsync(),
             Screen.AllTasks => preloaded ? Task.CompletedTask : _allTasks.OpenAsync(),
             Screen.Week => preloaded ? Task.CompletedTask : _week.LoadAsync(),
-            Screen.Plan => preloaded ? (_plan?.RefreshAsync() ?? Task.CompletedTask) : (_plan?.LoadAsync(focusWrapUp) ?? Task.CompletedTask),
             Screen.Copilot => _copilot?.OpenAsync() ?? Task.CompletedTask,
             Screen.Contacts => _contactsPage?.OpenAsync() ?? Task.CompletedTask,
             Screen.Detail => Task.CompletedTask, // ShowDetail has opened it
-            _ => _now.RefreshAsync(),
+            _ => Task.WhenAll(_now.RefreshAsync(), LoadTodayAsync(focusWrapUp)),
         });
         if (_side && _allTasks.SelectedId != _detail?.OpenId) _ = ShowBeside(_allTasks.SelectedId); // set up before it showed
-        FocusMainAction();
+        if (focusWrapUp && Screen == Screen.Now) NowView.FocusWrapUp();
+        else FocusMainAction();
     }
+
+    /// <summary>Wide Now shows Today's plan and Done today beside the card: made when Now comes up (the first time, after one
+    /// that failed, or for the end-of-day reminder), remade otherwise, so the page is never blanked while it reloads.</summary>
+    private Task LoadTodayAsync(bool wrapUp = false) =>
+        _plan is not { } plan || !Layout.IsWide ? Task.CompletedTask
+        : wrapUp || !plan.HasPlan && !plan.HasStatus ? plan.LoadAsync(wrapUp) : plan.RefreshAsync();
+
+    /// <summary>A task changed: remakes Today beside the card, only for a window someone sees on Now (no calendar read while hidden).</summary>
+    public Task RefreshTodayAsync() =>
+        _plan is { } plan && Screen == Screen.Now && IsSeen(IsVisible, WindowState) ? plan.RefreshAsync() : Task.CompletedTask;
 
     private void ShowViews()
     {
@@ -489,7 +498,6 @@ public partial class MainWindow : Window
         NowView.Visibility = Screen == Screen.Now ? Visibility.Visible : Visibility.Collapsed;
         TriageView.Visibility = Screen == Screen.Triage ? Visibility.Visible : Visibility.Collapsed;
         AllTasksView.Visibility = Screen == Screen.AllTasks ? Visibility.Visible : Visibility.Collapsed;
-        PlanView.Visibility = Screen == Screen.Plan ? Visibility.Visible : Visibility.Collapsed;
         WeekView.Visibility = Screen == Screen.Week ? Visibility.Visible : Visibility.Collapsed;
         CopilotView.Visibility = Screen == Screen.Copilot ? Visibility.Visible : Visibility.Collapsed;
         ContactsView.Visibility = Screen == Screen.Contacts ? Visibility.Visible : Visibility.Collapsed;
@@ -507,7 +515,6 @@ public partial class MainWindow : Window
     {
         Screen.Triage => TriageView.MainAction,
         Screen.AllTasks => AllTasksView.MainAction,
-        Screen.Plan or Screen.EndOfDay => PlanView.MainAction,
         Screen.Week => WeekView.MainAction,
         Screen.Copilot => CopilotView.MainAction,
         Screen.Contacts => ContactsView.MainAction,

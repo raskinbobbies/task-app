@@ -245,6 +245,30 @@ public class NowViewModelTests : IDisposable
     }
 
     [Fact]
+    public async Task Tomorrow_snoozes_to_tomorrow_morning_in_one_command_and_says_when_the_task_changed()
+    {
+        var t = _h.Add("Snooze me");
+        var vm = Vm();
+        await vm.RefreshAsync();
+        var changed = 0;
+        vm.TaskChanged += () => changed++;
+        Assert.True(vm.SnoozeTomorrowCommand.CanExecute(null));
+
+        await vm.SnoozeTomorrowCommand.ExecuteAsync();
+
+        var stored = _h.Service.Get(t.Id)!;
+        Assert.Equal(TaskState.Snoozed, stored.State);
+        Assert.Equal(new DateTimeOffset(2025, 12, 11, 9, 0, 0, TimeSpan.FromHours(1)), stored.SnoozedUntil);
+        Assert.True(vm.HasUndo);
+        Assert.Equal(1, changed);
+        Assert.False(vm.SnoozeTomorrowCommand.CanExecute(null)); // nothing on the card now
+
+        await vm.UndoCommand.ExecuteAsync();
+        Assert.Equal(2, changed);
+        Assert.Equal(TaskState.Active, _h.Service.Get(t.Id)!.State);
+    }
+
+    [Fact]
     public async Task Starting_focus_clears_asked_again_before_the_command_returns()
     {
         var t = _h.Add("Chased thing");

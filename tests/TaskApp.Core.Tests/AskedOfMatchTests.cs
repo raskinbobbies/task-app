@@ -30,4 +30,19 @@ public class AskedOfMatchTests
     {
         Assert.Null(AskedOfMatch.Recipient("Jose", ["José Ortega <jose@example.test>"], ["Jose Ortega"], []));
     }
+
+    [Fact]
+    public void Same_person_in_both_To_and_Cc_resolves_cleanly()
+    {
+        var to = new[] { "Priya Shah <priya.shah@example.test>", "Alice Park <alice.park@example.test>" };
+        var cc = new[] { "Priya Shah <PRIYA.SHAH@example.test>", "priya.shah@example.test" };
+        Assert.Equal("Priya Shah <priya.shah@example.test>",
+            AskedOfMatch.Recipient("Priya", to.Concat(cc), ["Alex Rivera"], ["alex@example.test"]));
+
+        // Name-only duplicate (no email) also deduplicates; two distinct people sharing a first name still return null.
+        Assert.Equal("Priya Shah", AskedOfMatch.Recipient("Priya", ["Priya Shah", "priya shah"], ["Alex Rivera"], []));
+        Assert.Null(AskedOfMatch.Recipient("Priya",
+            ["Priya Shah <priya.shah@example.test>", "Priya Nair <priya.nair@example.test>"],
+            ["Alex Rivera"], ["alex@example.test"]));
+    }
 }

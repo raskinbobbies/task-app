@@ -19,7 +19,7 @@ public enum FocusState
 }
 
 /// <summary>A small row under the Now card.</summary>
-public sealed record NextRow(Guid Id, string Summary, string Hint)
+public sealed record NextRow(Guid Id, string Summary, string Hint, TaskUrgency Urgency = TaskUrgency.None)
 {
     /// <summary>What a screen reader says for an Up next row.</summary>
     public string Spoken => Hint.Length == 0 ? Summary : $"{Summary}, {Hint}";
@@ -130,6 +130,7 @@ public sealed class NowViewModel : Observable
         OpenLatestWaitingCommand = new AsyncCommand(OpenLatestWaiting, () => !_acting && CanChase);
         StillWaitingCommand = new AsyncCommand(() => Act((s, id) => s.StillWaiting(id), "Still waiting", keepFocus: true), () => !_acting && ShowCard && IsWaiting);
         SnoozeCommand = new AsyncCommand(p => Snooze(p as SnoozeChoice), () => ShowCard && !IsWaiting);
+        SnoozeTomorrowCommand = new AsyncCommand(() => SnoozeToDay(FirstPickableDay), () => ShowCard && !IsWaiting);
         SetEffortCommand = new AsyncCommand(p => SetEffort(p as EffortChoice), () => ShowCard && !IsWaiting);
         OpenTriageCommand = new AsyncCommand(() => { TriageRequested?.Invoke(); return Task.CompletedTask; });
         UndoCommand = new AsyncCommand(Undo, () => _undo is not null);
@@ -322,6 +323,10 @@ public sealed class NowViewModel : Observable
     /// <summary>The 10 minutes are up. The app tells the owner quietly (balloon, taskbar flash); it never takes focus.</summary>
     public event Action? FocusEnded;
 
+    /// <summary>An action on the card (Done, Tomorrow, Not for me, Done for now, Undo, effort...) changed a task and the card has
+    /// refreshed: wide Now remakes Today's plan and Done today beside it.</summary>
+    public event Action? TaskChanged;
+
     /// <summary>A refresh finished; the app should refresh again at <see cref="NextRefreshAt"/>.</summary>
     public event Action? RefreshScheduled;
 
@@ -339,6 +344,9 @@ public sealed class NowViewModel : Observable
 
     /// <summary>Parameter: a <see cref="SnoozeChoice"/> from <see cref="SnoozeChoices"/>.</summary>
     public AsyncCommand SnoozeCommand { get; }
+
+    /// <summary>The card's own "Tomorrow": snoozes the task to tomorrow morning in one click (More's day picker keeps the other days).</summary>
+    public AsyncCommand SnoozeTomorrowCommand { get; }
 
     /// <summary>Parameter: an <see cref="EffortChoice"/> from <see cref="EffortChoices"/>.</summary>
     public AsyncCommand SetEffortCommand { get; }
@@ -373,7 +381,7 @@ public sealed class NowViewModel : Observable
     /// Draft a reply panel or Done for now strip is open either: Enter in its note box would start the timer (audit F1).</summary>
     public bool StartIsDefault => IsIdle && !IsWaiting && ReplyPanel is not { IsOpen: true } && !DoneForNow.IsOpen;
 
-    /// <summary>Enter on the Ended card starts 10 more min unless the Done for now strip is open.</summary>
+    /// <summary>Enter on the Ended card starts another focus session ("Keep going") unless the Done for now strip is open.</summary>
     public bool KeepGoingIsDefault => IsEnded && !DoneForNow.IsOpen;
 
     // Chase opens a sent mail, as "Show my reply" does, so it uses that opener (a fake-mail run's own records the id).
@@ -486,6 +494,9 @@ public sealed class NowViewModel : Observable
     public bool IsEmpty => _loaded && _loadError is null && _top is null;
     public Guid? TopId => _top?.Item.Id;
     public string Summary => _top?.Item.Summary ?? string.Empty;
+
+    /// <summary>Visual urgency of the current Now task based on due date or time elapsed since the ask.</summary>
+    public TaskUrgency Urgency => _top is { } top ? TaskUrgencyClassifier.Of(top.Item, _clock) : TaskUrgency.None;
 
     /// <summary>Why it's first. The requester weight ("×2") is left out when the nudge pill already speaks for it.</summary>
     public string Explanation => _top is null ? string.Empty
@@ -694,7 +705,7 @@ public sealed class NowViewModel : Observable
 
     /// <summary>
     /// What a plain letter does. Only while the window is active and no text box has focus, so typing elsewhere
-    /// (or in a box here) never acts on a task. F start / 10 more min, D done, S or M the More menu, N not for me,
+    /// (or in a box here) never acts on a task. F launch in Focus / keep going, D done, S or M the More menu, N not for me,
     /// Q quick wins first, T triage, U undo, R retry, O note, L all tasks. On a waiting card: C chase, W still waiting,
     /// D done, N drop (F and S/M, which start, snooze and set effort, do nothing there).
     /// </summary>
@@ -884,11 +895,11 @@ public sealed class NowViewModel : Observable
         if (top is not null) StartReplyOffer(top.Item); // every refresh: a miss is retried, a changed mail reloads
         Next.Clear();
         foreach (var r in ranked.Where(r => r != top).Take(2))
-            Next.Add(new NextRow(r.Item.Id, r.Item.Summary, ThenHint(TaskText.Card(r.Explanation, r.Item.Progress))));
+            Next.Add(new NextRow(r.Item.Id, r.Item.Summary, ThenHint(TaskText.Card(r.Explanation, r.Item.Progress)), TaskUrgencyClassifier.Of(r.Item, _clock)));
         // Wide Now's list: "Then" grown longer, in the same order, without the asks the owner waits on (their own tab).
         var upNext = ranked.Concat(rest).DistinctBy(r => r.Item.Id)
             .Where(r => r.Item.Id != top?.Item.Id && r.Item.Direction != TaskDirection.Waiting).Take(UpNextMax)
-            .Select(r => new NextRow(r.Item.Id, r.Item.Summary, ThenHint(TaskText.Card(r.Explanation, r.Item.Progress)))).ToList();
+            .Select(r => new NextRow(r.Item.Id, r.Item.Summary, ThenHint(TaskText.Card(r.Explanation, r.Item.Progress)), TaskUrgencyClassifier.Of(r.Item, _clock))).ToList();
         SyncUpNext(upNext);
 
         RaiseState();
@@ -964,7 +975,7 @@ public sealed class NowViewModel : Observable
         Raise(string.Empty);
         SyncPreview();
         DoneForNow.RaiseCanExecuteChanged();
-        foreach (var c in new[] { StartFocusCommand, KeepGoingCommand, DoneCommand, NotMineCommand, SnoozeCommand,
+        foreach (var c in new[] { StartFocusCommand, KeepGoingCommand, DoneCommand, NotMineCommand, SnoozeCommand, SnoozeTomorrowCommand,
                      SetEffortCommand, UndoCommand, RetryCommand, OpenInOutlookCommand, OpenLatestInThreadCommand, SetStatusCommand, OpenDetailCommand, OpenAskCopilotCommand,
                      NotYetCommand, ShowReplyCommand, ChaseCommand, OpenLatestWaitingCommand, StillWaitingCommand, OpenReplyPanelCommand })
             c.RaiseCanExecuteChanged();
@@ -1230,7 +1241,7 @@ public sealed class NowViewModel : Observable
             _acting = false;
             RaiseActing();
         }
-        try { await RefreshAsync(); }
+        try { await RefreshAsync(); TaskChanged?.Invoke(); }
         finally { _ownChanges--; }
     }
 
@@ -1266,7 +1277,7 @@ public sealed class NowViewModel : Observable
             _acting = false;
             RaiseActing();
         }
-        try { await RefreshAsync(); }
+        try { await RefreshAsync(); TaskChanged?.Invoke(); }
         finally { _ownChanges--; }
     }
 
@@ -1296,7 +1307,7 @@ public sealed class NowViewModel : Observable
             UiLog.Error("now undo", ex);
             SetActionError(SaveErrorText);
         }
-        try { await RefreshAsync(); }
+        try { await RefreshAsync(); TaskChanged?.Invoke(); }
         finally { _ownChanges--; }
     }
 

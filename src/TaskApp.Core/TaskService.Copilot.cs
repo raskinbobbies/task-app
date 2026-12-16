@@ -38,7 +38,7 @@ public sealed partial class TaskService
     {
         var now = UtcNow;
         store.PurgeProposals(now.AddDays(-CopilotKeepDays));
-        int created = 0, likeTasks = 0, inTask = 0, likeDismissed = 0, waiting = 0, dismissed = 0, unreadable = 0, joined = 0;
+        int created = 0, likeTasks = 0, likeClosed = 0, inTask = 0, likeDismissed = 0, waiting = 0, dismissed = 0, unreadable = 0, joined = 0;
         var ownerId = _contactStore.Owner()?.Id;
         var dismissedCards = store.Proposals(CopilotProposalStatus.Dismissed)
             .Where(p => p.Item is not null).Select(p => (Card: p, Who: WhoOf(p.Item!, ownerId))).ToList();
@@ -105,7 +105,8 @@ public sealed partial class TaskService
             var match = linked?.Task ?? Best(tasks, who, words, t => t.Who, t => t.Task.Summary, t => t.Task.AskedAt).Task;
             store.PutProposal(card with { MatchTaskId = match?.Id });
             if (match is null) created++;
-            else likeTasks++;
+            else if (match.IsOpen) likeTasks++;
+            else likeClosed++;
         }
 
         foreach (var line in answer.Unreadable)
@@ -115,7 +116,7 @@ public sealed partial class TaskService
             if (store.Proposal(key) is null)
                 store.PutProposal(new CopilotProposal(key, CopilotProposalStatus.Unreadable, null, pastedAt, Raw: line.Line));
         }
-        return new CopilotImportSummary(answer, created, likeTasks, inTask, likeDismissed, waiting, dismissed, unreadable, joined);
+        return new CopilotImportSummary(answer, created, likeTasks, inTask, likeDismissed, waiting, dismissed, unreadable, joined, likeClosed);
     });
 
     /// <summary>Proposals waiting for the owner, oldest first (the header row counts them).</summary>

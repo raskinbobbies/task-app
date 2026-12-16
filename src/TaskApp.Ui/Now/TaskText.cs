@@ -116,6 +116,19 @@ public static partial class TaskText
         return days == 0 ? "today" : days == 1 ? "1 day ago" : $"{days} days ago";
     }
 
+    /// <summary>"today", "yesterday", "2 days ago" (within 14 days), else "on Fri 4 Nov": when a task was closed.</summary>
+    public static string ClosedWhen(DateTimeOffset at, TimeProvider clock)
+    {
+        var days = clock.GetLocalNow().Date.Subtract(TimeZoneInfo.ConvertTime(at, clock.LocalTimeZone).Date).Days;
+        return days switch
+        {
+            0 => "today",
+            1 => "yesterday",
+            >= 2 and <= 14 => $"{days} days ago",
+            _ => $"on {Day(at, clock)}",
+        };
+    }
+
     /// <summary>"Asked again by Sam, today" (or "Asked again, today" with no requester): what a screen reader hears for the badge.</summary>
     public static string AskedAgainSpoken(TaskItem task, string? from, TimeProvider clock)
     {

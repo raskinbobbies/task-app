@@ -476,9 +476,10 @@ public sealed partial class TaskService(TaskStore store, CoreOptions options, Ti
     /// <summary>
     /// Records a mail the owner sent (<see cref="SourceKind.Sent"/>, from the pipeline's <c>OnRead</c>, repeats included)
     /// and matches it against the open tasks of its thread (docs/SENT-ITEMS.md, F6 rules 1 to 5): the winning task's
-    /// <see cref="TaskItem.RepliedAt"/> and <see cref="TaskItem.ReplyId"/> are set and nothing else changes (not the
-    /// state, rank or snooze, and no history line). Returns how many tasks it reached. Idempotent: an entry id already
-    /// kept does nothing. Mail that isn't the owner's reply is not kept: a forward (rule 3) or one from another sender
+    /// <see cref="TaskItem.RepliedAt"/> and <see cref="TaskItem.ReplyId"/> are set and a <see cref="TaskEventKind.Replied"/>
+    /// timeline line ("You replied") is appended, while nothing else on the task changes (not state, rank, snooze or
+    /// <see cref="TaskItem.LastTouchedAt"/>). Returns how many tasks it reached. Idempotent: an entry id already kept
+    /// does nothing. Mail that isn't the owner's reply is not kept: a forward (rule 3) or one from another sender
     /// (rule 4), one with no thread, one older than <see cref="ReplyRules.Keep"/>. Does nothing while
     /// <see cref="CoreOptions.OfferDoneOnReply"/> is off.
     /// </summary>
@@ -528,6 +529,7 @@ public sealed partial class TaskService(TaskStore store, CoreOptions options, Ti
         if (replies.Count == 0) return changed;
         var open = store.FindByConversation(conversationId, direction: null)
             .Where(t => t.IsOpen && t.SourceKind == SourceKind.Email && t.Direction == TaskDirection.Owed).ToList();
+        var matched = new List<(Guid TaskId, OwnerReply Reply)>();
         foreach (var reply in replies)
         {
             var target = open.Where(t => reply.SentAt >= t.AskedAt)
@@ -535,8 +537,35 @@ public sealed partial class TaskService(TaskStore store, CoreOptions options, Ti
             if (target is null || target.RepliedAt is { } had && had >= reply.SentAt) continue;
             open[open.FindIndex(t => t.Id == target.Id)] = target with { RepliedAt = reply.SentAt, ReplyId = reply.EntryId };
             changed.Add(target.Id);
+            matched.Add((target.Id, reply));
         }
         foreach (var id in changed) Save(open.Single(t => t.Id == id), TaskEventCause.Mail);
+        if (matched.Count > 0)
+        {
+            var seenByTask = new Dictionary<Guid, HashSet<string>>();
+            foreach (var (taskId, reply) in matched)
+            {
+                if (!seenByTask.TryGetValue(taskId, out var seen))
+                {
+                    seen = store.Events(taskId)
+                        .Where(e => e.Kind == TaskEventKind.Replied && e.SourceId is not null)
+                        .Select(e => e.SourceId!)
+                        .ToHashSet(StringComparer.Ordinal);
+                    seenByTask[taskId] = seen;
+                }
+                if (!seen.Add(reply.EntryId)) continue;
+                store.AppendEvent(new TaskEvent
+                {
+                    TaskId = taskId,
+                    At = UtcNow,
+                    Kind = TaskEventKind.Replied,
+                    Cause = TaskEventCause.Mail,
+                    SourceId = reply.EntryId,
+                    SourceAt = reply.SentAt,
+                    Text = reply.ToText,
+                });
+            }
+        }
         return changed;
     }
 
@@ -567,11 +596,11 @@ public sealed partial class TaskService(TaskStore store, CoreOptions options, Ti
     /// </summary>
     public TaskItem? FindSentUpdateTarget(SourceMessage sent)
     {
-        if (!Options.OfferDoneOnReply || sent.Kind != SourceKind.Sent) return null;
+        if ((!Options.OfferDoneOnReply && !Options.TrackWaiting) || sent.Kind != SourceKind.Sent) return null;
         if (string.IsNullOrWhiteSpace(sent.SourceId) || string.IsNullOrWhiteSpace(sent.Body) || string.IsNullOrWhiteSpace(sent.ConversationId))
             return null;
-        if (ReplyRules.IsForward(sent.Subject) || !ReplyRules.FromOwner(sent, Options)) return null;
-        if (Options.OfferDoneOnReplySince is { } since && sent.ReceivedAt < since) return null;
+        if (!ReplyRules.FromOwner(sent, Options)) return null;
+        if (!Options.TrackWaiting && Options.OfferDoneOnReplySince is { } since && sent.ReceivedAt < since) return null;
         if (store.HasSentUpdate(sent.SourceId)) return null;
 
         return store.FindByConversation(sent.ConversationId, TaskDirection.Owed)
@@ -606,6 +635,7 @@ public sealed partial class TaskService(TaskStore store, CoreOptions options, Ti
                 (TaskProgress.None, TaskProgress.InProgress) => TaskProgress.InProgress,
                 (TaskProgress.None, TaskProgress.Waiting) => TaskProgress.Waiting,
                 (TaskProgress.InProgress, TaskProgress.Waiting) => TaskProgress.Waiting,
+                (TaskProgress.Waiting, TaskProgress.InProgress) => TaskProgress.InProgress,
                 _ => (TaskProgress?)null,
             };
 

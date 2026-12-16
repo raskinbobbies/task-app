@@ -5,6 +5,7 @@
 -->
 <ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:core="clr-namespace:TaskApp.Core;assembly=TaskApp.Core"
                     xmlns:sys="clr-namespace:System;assembly=mscorlib">
 
     <!-- Color: cool Fluent neutrals, cobalt accent (aligned to Focus), amber only for "they asked again". Line is for
@@ -24,8 +25,14 @@
     <Color x:Key="Light.AccentSoft">#EBF2FF</Color>
     <Color x:Key="Light.Nudge">#8A5A12</Color>
     <Color x:Key="Light.NudgeSoft">#FEF5E4</Color>
+    <Color x:Key="Light.Done">#107C41</Color>
+    <Color x:Key="Light.DoneSoft">#EAF6EE</Color>
+    <Color x:Key="Light.Dropped">#8F4A54</Color>
+    <Color x:Key="Light.DroppedSoft">#F7ECEE</Color>
     <Color x:Key="Light.Focus">#2563EB</Color>
     <Color x:Key="Light.Error">#C42B1C</Color>
+    <Color x:Key="Light.UrgencyHigh">#C42B1C</Color>
+    <Color x:Key="Light.UrgencyMedium">#C27803</Color>
     <Color x:Key="Light.CaptionClose">#C42B1C</Color>
     <Color x:Key="Light.CaptionCloseInk">#FFFFFF</Color>
 
@@ -42,8 +49,14 @@
     <Color x:Key="Dark.AccentSoft">#1E2D45</Color>
     <Color x:Key="Dark.Nudge">#F2C166</Color>
     <Color x:Key="Dark.NudgeSoft">#33291A</Color>
+    <Color x:Key="Dark.Done">#6EE7A8</Color>
+    <Color x:Key="Dark.DoneSoft">#1A3326</Color>
+    <Color x:Key="Dark.Dropped">#E0A3AC</Color>
+    <Color x:Key="Dark.DroppedSoft">#332225</Color>
     <Color x:Key="Dark.Focus">#6EA0FF</Color>
     <Color x:Key="Dark.Error">#FF99A4</Color>
+    <Color x:Key="Dark.UrgencyHigh">#FF8A95</Color>
+    <Color x:Key="Dark.UrgencyMedium">#F2C166</Color>
     <Color x:Key="Dark.CaptionClose">#C42B1C</Color>
     <Color x:Key="Dark.CaptionCloseInk">#FFFFFF</Color>
 
@@ -158,5 +171,89 @@
         <Setter Property="BorderBrush" Value="{DynamicResource Brush.Line}"/>
         <Setter Property="BorderThickness" Value="0,1,0,0"/>
         <Setter Property="Padding" Value="2,9"/>
+    </Style>
+    <!-- Compact closed-state badge ("Done", "Dropped", "Not for me"): green or muted rose, never urgency red or amber. Bind Tag
+         to ClosedKind on the Border and on its Text.ClosedPill TextBlock; it stays collapsed for an open task. High contrast:
+         the soft fills are the window colour, so the border carries the colour. -->
+    <Style x:Key="Pill.Closed" TargetType="Border" BasedOn="{StaticResource Pill.Badge}">
+        <Setter Property="Visibility" Value="Collapsed"/>
+        <Setter Property="VerticalAlignment" Value="Center"/>
+        <Style.Triggers>
+            <DataTrigger Binding="{Binding Tag, RelativeSource={RelativeSource Self}}" Value="Done">
+                <Setter Property="Background" Value="{DynamicResource Brush.DoneSoft}"/>
+                <Setter Property="BorderBrush" Value="{DynamicResource Brush.DoneSoft}"/>
+                <Setter Property="Visibility" Value="Visible"/>
+            </DataTrigger>
+            <DataTrigger Binding="{Binding Tag, RelativeSource={RelativeSource Self}}" Value="Dropped">
+                <Setter Property="Background" Value="{DynamicResource Brush.DroppedSoft}"/>
+                <Setter Property="BorderBrush" Value="{DynamicResource Brush.DroppedSoft}"/>
+                <Setter Property="Visibility" Value="Visible"/>
+            </DataTrigger>
+            <MultiDataTrigger>
+                <MultiDataTrigger.Conditions>
+                    <Condition Binding="{Binding Path=(SystemParameters.HighContrast)}" Value="True"/>
+                    <Condition Binding="{Binding Tag, RelativeSource={RelativeSource Self}}" Value="Done"/>
+                </MultiDataTrigger.Conditions>
+                <Setter Property="BorderBrush" Value="{DynamicResource Brush.Done}"/>
+            </MultiDataTrigger>
+            <MultiDataTrigger>
+                <MultiDataTrigger.Conditions>
+                    <Condition Binding="{Binding Path=(SystemParameters.HighContrast)}" Value="True"/>
+                    <Condition Binding="{Binding Tag, RelativeSource={RelativeSource Self}}" Value="Dropped"/>
+                </MultiDataTrigger.Conditions>
+                <Setter Property="BorderBrush" Value="{DynamicResource Brush.Dropped}"/>
+            </MultiDataTrigger>
+        </Style.Triggers>
+    </Style>
+    <Style x:Key="Text.ClosedPill" TargetType="TextBlock">
+        <Setter Property="FontSize" Value="{DynamicResource Font.Caption}"/>
+        <Setter Property="LineHeight" Value="{DynamicResource Line.Caption}"/>
+        <Setter Property="FontWeight" Value="Medium"/>
+        <Setter Property="Foreground" Value="{DynamicResource Brush.Muted}"/>
+        <Style.Triggers>
+            <DataTrigger Binding="{Binding Tag, RelativeSource={RelativeSource Self}}" Value="Done">
+                <Setter Property="Foreground" Value="{DynamicResource Brush.Done}"/>
+            </DataTrigger>
+            <DataTrigger Binding="{Binding Tag, RelativeSource={RelativeSource Self}}" Value="Dropped">
+                <Setter Property="Foreground" Value="{DynamicResource Brush.Dropped}"/>
+            </DataTrigger>
+        </Style.Triggers>
+    </Style>    <!-- 3 px rounded left urgency accent bar: bind Tag to a TaskUrgency value. -->
+    <Style x:Key="UrgencyBar" TargetType="Border">
+        <Setter Property="Width" Value="3"/>
+        <Setter Property="CornerRadius" Value="1.5"/>
+        <Setter Property="VerticalAlignment" Value="Stretch"/>
+        <Setter Property="HorizontalAlignment" Value="Left"/>
+        <Setter Property="Background" Value="Transparent"/>
+        <Setter Property="Visibility" Value="Collapsed"/>
+        <Setter Property="IsHitTestVisible" Value="False"/>
+        <Setter Property="SnapsToDevicePixels" Value="True"/>
+        <Style.Triggers>
+            <DataTrigger Binding="{Binding Tag, RelativeSource={RelativeSource Self}}" Value="{x:Static core:TaskUrgency.Soon}">
+                <Setter Property="Background" Value="{DynamicResource Brush.UrgencyMedium}"/>
+                <Setter Property="Visibility" Value="Visible"/>
+                <Setter Property="AutomationProperties.Name" Value="Due soon"/>
+            </DataTrigger>
+            <DataTrigger Binding="{Binding Tag, RelativeSource={RelativeSource Self}}" Value="{x:Static core:TaskUrgency.Urgent}">
+                <Setter Property="Background" Value="{DynamicResource Brush.UrgencyHigh}"/>
+                <Setter Property="Visibility" Value="Visible"/>
+                <Setter Property="AutomationProperties.Name" Value="Urgent"/>
+            </DataTrigger>
+        </Style.Triggers>
+    </Style>
+    <!-- 3 px rounded left bar of a closed task, in the UrgencyBar's slot: bind Tag to a TaskRow's ClosedKind ("Done" or "Dropped"). -->
+    <Style x:Key="ClosedBar" TargetType="Border" BasedOn="{StaticResource UrgencyBar}">
+        <Style.Triggers>
+            <DataTrigger Binding="{Binding Tag, RelativeSource={RelativeSource Self}}" Value="Done">
+                <Setter Property="Background" Value="{DynamicResource Brush.Done}"/>
+                <Setter Property="Visibility" Value="Visible"/>
+                <Setter Property="AutomationProperties.Name" Value="Done"/>
+            </DataTrigger>
+            <DataTrigger Binding="{Binding Tag, RelativeSource={RelativeSource Self}}" Value="Dropped">
+                <Setter Property="Background" Value="{DynamicResource Brush.Dropped}"/>
+                <Setter Property="Visibility" Value="Visible"/>
+                <Setter Property="AutomationProperties.Name" Value="Dropped"/>
+            </DataTrigger>
+        </Style.Triggers>
     </Style>
 </ResourceDictionary>

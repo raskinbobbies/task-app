@@ -7,17 +7,18 @@
              xmlns:status="clr-namespace:TaskApp.App.Status"
              xmlns:sync="clr-namespace:TaskApp.Ui.Sync;assembly=TaskApp.Ui"
              xmlns:local="clr-namespace:TaskApp.App.Now"
+             xmlns:plan="clr-namespace:TaskApp.App.Plan"
              Focusable="False">
     <!--
       Keys (only while the window is active and no text box has focus; NowViewModel.MapKey decides):
-      Enter starts the focused button. F = start 10 min / 10 more min, D = done, S or M = More (snooze, effort, not for
-      me), N = not for me, Q = quick wins first, T = triage, L = all tasks, U = undo, R = try again, A = add a task (empty card).
+      Enter starts the focused button. F = launch in Focus / keep going, D = done, S or M = More (another day, effort, status, reply), N = not for me, Q = quick wins first, T = triage, L = all tasks, U = undo, R = try again, A = add a task (empty card).
       On a waiting card (F7): C = chase (opens the sent mail), W = still waiting, D = done, N = drop; F, S and M do nothing. Esc closes an
       open menu, else hides the window. Tab starts on the card's actions, then the status lines (StatusView), the header,
-      then the footer. Wide, the page fills a single raised workspace canvas with a centered 680 px column: a top bar
-      ("Now", Quick wins, Refresh, menu), the hero task block, and a borderless "Up next" list tucked underneath (one
-      Tab stop after the card's actions, arrows inside); the card's keys don't act while a row has focus. F5 checks for
-      new mail now (the header's Refresh).
+      then the footer. Wide, the page fills a single raised workspace canvas with a centered column under a top bar
+      ("Now", Quick wins, Refresh, menu): at the left the hero task block (Start, Done, Done for now, Tomorrow, Not for me, More),
+      with Done today and the wrap-up under it; at the right Today's plan (meetings, task slots, Won't fit, Copy day plan).
+      Those are PlanViews (one side each) on PlanViewModel: after the card's actions in the Tab order, and the card's keys
+      don't act while one has focus. F5 checks for new mail now (the header's Refresh).
     -->
     <UserControl.Resources>
         <BooleanToVisibilityConverter x:Key="Show"/>
@@ -120,7 +121,14 @@
         <Grid x:Name="WideHeaderHost" Visibility="Collapsed" KeyboardNavigation.TabIndex="3"/>
         <!-- Status lines (sync, the model): above the card, but Tab reaches them after its actions. -->
         <status:StatusView x:Name="StatusLines" KeyboardNavigation.TabIndex="2"/>
-        <StackPanel KeyboardNavigation.TabIndex="1" KeyboardNavigation.TabNavigation="Local">
+        <!-- Wide: the task at the left (55 %) with Done today and the wrap-up under it, Today's plan at the right (45 %). Narrow: one column. -->
+        <Grid x:Name="Columns" KeyboardNavigation.TabIndex="1" KeyboardNavigation.TabNavigation="Local">
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition x:Name="LeftColumn" Width="*"/>
+            <ColumnDefinition x:Name="GapColumn" Width="0"/>
+            <ColumnDefinition x:Name="RightColumn" Width="0"/>
+        </Grid.ColumnDefinitions>
+        <StackPanel x:Name="LeftStack" Grid.Column="0" KeyboardNavigation.TabNavigation="Local">
             <!-- An action's error (or a failed refresh while focusing). It stays until the next action. -->
             <TextBlock x:Name="StatusText" Style="{StaticResource Text.Error}" Text="{Binding Status}" Margin="0,0,0,8"
                        AutomationProperties.LiveSetting="Assertive"
@@ -165,7 +173,10 @@
             <Grid KeyboardNavigation.TabIndex="0" KeyboardNavigation.TabNavigation="Local" Visibility="{Binding ShowCard, Converter={StaticResource Show}}">
             <Border x:Name="CardShadow" Style="{StaticResource Card.Shadow}"/>
             <Border x:Name="Card" Style="{StaticResource Card}">
-                <StackPanel>
+                <DockPanel>
+                    <Border x:Name="HeroUrgencyBar" DockPanel.Dock="Left" Style="{StaticResource UrgencyBar}" Tag="{Binding Urgency}"
+                            Margin="0,4,12,4" AutomationProperties.AutomationId="Now.Urgency"/>
+                    <StackPanel>
                     <Border Style="{StaticResource Pill}" Margin="0,0,0,12" Visibility="{Binding ShowPlainNudge, Converter={StaticResource Show}}">
                         <TextBlock Text="{Binding NudgeText}" FontSize="{DynamicResource Font.Caption}" LineHeight="{DynamicResource Line.Caption}"
                                    Foreground="{DynamicResource Brush.Nudge}" TextWrapping="Wrap" TextTrimming="CharacterEllipsis" ui:TextLines.Max="2"/>
@@ -185,7 +196,7 @@
                     <WrapPanel Margin="0,0,0,12" Visibility="{Binding ShowReply, Converter={StaticResource Show}}">
                         <Border Style="{StaticResource Pill}" Margin="0,0,6,0" VerticalAlignment="Center">
                             <TextBlock Text="{Binding ReplyText}" AutomationProperties.AutomationId="Now.ReplyLine" FontSize="{DynamicResource Font.Caption}" LineHeight="{DynamicResource Line.Caption}"
-                                       Foreground="{DynamicResource Brush.Nudge}" TextWrapping="Wrap" TextTrimming="CharacterEllipsis" ui:TextLines.Max="2"/>
+                                       Foreground="{DynamicResource Brush.Nudge}" TextWrapping="Wrap"/>
                         </Border>
                         <!-- A waiting card's "Not yet" sits by the reply line: with the four buttons below it wrapped onto a line of its own at 440 px. -->
                         <Button Style="{StaticResource Button.Ghost.Small}" AutomationProperties.AutomationId="Now.WaitingNotYet" Content="Not yet"
@@ -248,14 +259,19 @@
                         <local:MailPreviewCard x:Name="PreviewCard" DataContext="{Binding Preview}" Margin="0,12,0,0"/>
                         <WrapPanel Margin="0,20,0,-6" Style="{StaticResource OwedActions}">
                             <Grid Margin="0,0,6,6">
-                                <Button x:Name="StartButton" AutomationProperties.AutomationId="Now.Start" Style="{StaticResource Start.Primary}" Content="Start 10 min" ui:ButtonIcon.Data="{StaticResource Icon.Play}" ToolTip="Start 10 min (F or Enter)"
+                                <Button x:Name="StartButton" AutomationProperties.AutomationId="Now.Start" Style="{StaticResource Start.Primary}" Content="Launch in Focus" ui:ButtonIcon.Data="{StaticResource Icon.Play}" ToolTip="Launch in Focus (F or Enter)"
                                         Command="{Binding StartFocusCommand}"/><!-- IsDefault: set by the view (StartIsDefault, held while the card is unseen) -->
-                                <Button AutomationProperties.AutomationId="Now.Start.WithReply" Style="{StaticResource Start.Secondary}" Content="Start 10 min" ToolTip="Start 10 min (F)"
+                                <Button AutomationProperties.AutomationId="Now.Start.WithReply" Style="{StaticResource Start.Secondary}" Content="Launch in Focus" ToolTip="Launch in Focus (F)"
                                         Command="{Binding StartFocusCommand}"/>
                             </Grid>
                             <Button Style="{StaticResource Button.Secondary}" AutomationProperties.AutomationId="Now.Done" Content="Done" ToolTip="Done (D)" Command="{Binding DoneCommand}" Margin="0,0,6,6"/>
                             <Button Style="{StaticResource Button.Secondary}" AutomationProperties.AutomationId="Now.DoneForNow" Content="Done for now" ToolTip="Save progress and shift this task" Command="{Binding DoneForNow.ToggleCommand}" Margin="0,0,6,6"/>
-                            <Button Style="{StaticResource Button.Secondary}" AutomationProperties.AutomationId="Now.More" ToolTip="Snooze, effort or not for me (S or M)" Click="OnMoreClick" Margin="0,0,6,6"
+                            <!-- One click, no menu: tomorrow morning, or not for me. More keeps the other days, effort, status and a reply. -->
+                            <Button Style="{StaticResource Button.Secondary}" AutomationProperties.AutomationId="Now.Tomorrow" Content="Tomorrow" ToolTip="Snooze to tomorrow morning"
+                                    Command="{Binding SnoozeTomorrowCommand}" Margin="0,0,6,6" AutomationProperties.Name="Tomorrow: snooze this task until tomorrow morning"/>
+                            <Button Style="{StaticResource Button.Quiet}" AutomationProperties.AutomationId="Now.NotForMe" Content="Not for me" ToolTip="Not for me (N)"
+                                    Command="{Binding NotMineCommand}" Margin="0,0,6,6"/>
+                            <Button Style="{StaticResource Button.Secondary}" AutomationProperties.AutomationId="Now.More" ToolTip="Another day, effort, status or a reply (S or M)" Click="OnMoreClick" Margin="0,0,6,6"
                                     Content="{StaticResource MoreContent}" AutomationProperties.Name="More actions"/>
                             <!-- Only with the reply line: the least likely action, so Ghost. An owner action: the line stays gone. -->
                             <Button Style="{StaticResource Button.Ghost}" AutomationProperties.AutomationId="Now.NotYet" Content="Not yet" ToolTip="Hide this: not done yet"
@@ -343,11 +359,15 @@
                         <TextBlock Style="{StaticResource Text.Muted}" Text="Ten minutes done. Keep going?" Margin="0,8,0,0"
                                    AutomationProperties.LiveSetting="Polite" ui:LiveRegion.When="{Binding IsEnded}"/>
                         <WrapPanel Margin="0,20,0,-6">
-                            <Button x:Name="KeepGoing" AutomationProperties.AutomationId="Now.KeepGoing" Style="{StaticResource Button.Primary}" Content="10 more min" ui:ButtonIcon.Data="{StaticResource Icon.Play}" ToolTip="10 more min (F or Enter)"
+                            <Button x:Name="KeepGoing" AutomationProperties.AutomationId="Now.KeepGoing" Style="{StaticResource Button.Primary}" Content="Keep going" ui:ButtonIcon.Data="{StaticResource Icon.Play}" ToolTip="Keep going (F or Enter)"
                                     Command="{Binding KeepGoingCommand}" IsDefault="{Binding KeepGoingIsDefault}" Margin="0,0,6,6"/>
                             <Button Style="{StaticResource Button.Secondary}" AutomationProperties.AutomationId="Now.EndedDone" Content="Done" ToolTip="Done (D)" Command="{Binding DoneCommand}" Margin="0,0,6,6"/>
                             <Button Style="{StaticResource Button.Secondary}" AutomationProperties.AutomationId="Now.EndedDoneForNow" Content="Done for now" ToolTip="Save progress and shift this task" Command="{Binding DoneForNow.ToggleCommand}" Margin="0,0,6,6"/>
-                            <Button Style="{StaticResource Button.Secondary}" AutomationProperties.AutomationId="Now.EndedMore" ToolTip="Snooze, effort or not for me (S or M)" Click="OnMoreClick" Margin="0,0,6,6"
+                            <Button Style="{StaticResource Button.Secondary}" AutomationProperties.AutomationId="Now.EndedTomorrow" Content="Tomorrow" ToolTip="Snooze to tomorrow morning"
+                                    Command="{Binding SnoozeTomorrowCommand}" Margin="0,0,6,6" AutomationProperties.Name="Tomorrow: snooze this task until tomorrow morning"/>
+                            <Button Style="{StaticResource Button.Quiet}" AutomationProperties.AutomationId="Now.EndedNotForMe" Content="Not for me" ToolTip="Not for me"
+                                    Command="{Binding NotMineCommand}" Margin="0,0,6,6"/>
+                            <Button Style="{StaticResource Button.Secondary}" AutomationProperties.AutomationId="Now.EndedMore" ToolTip="Another day, effort, status or a reply (S or M)" Click="OnMoreClick" Margin="0,0,6,6"
                                     Content="{StaticResource MoreContent}" AutomationProperties.Name="More actions"/>
                         </WrapPanel>
                     </StackPanel>
@@ -355,7 +375,8 @@
                     <!-- Inline "Done for now" strip for idle, running, and ended owed cards. -->
                     <local:DoneForNowStrip x:Name="DoneForNowStrip" DataContext="{Binding DoneForNow}" Margin="0,16,0,0"
                                            IsVisibleChanged="OnDoneForNowVisibleChanged"/>
-                </StackPanel>
+                    </StackPanel>
+                </DockPanel>
             </Border>
             </Grid>
 
@@ -374,6 +395,7 @@
                                 <DockPanel>
                                     <TextBlock DockPanel.Dock="Right" Style="{StaticResource Text.Hint}" Text="{Binding Hint}"
                                                VerticalAlignment="Center" Margin="12,0,0,0"/>
+                                    <Border DockPanel.Dock="Left" Style="{StaticResource UrgencyBar}" Tag="{Binding Urgency}" Margin="0,2,8,2"/>
                                     <TextBlock Text="{Binding Summary}" TextTrimming="CharacterEllipsis" ui:TextLines.ToolTipIfTrimmed="True"/>
                                 </DockPanel>
                             </Border>
@@ -382,70 +404,11 @@
                 </ItemsControl>
             </StackPanel>
             </Border>
-            <!-- Wide: compact, borderless "Up next" list tucked directly underneath the Hero Task (hidden while focusing). -->
-            <StackPanel x:Name="UpNextSection" Visibility="Collapsed" KeyboardNavigation.TabIndex="1"
-                        KeyboardNavigation.TabNavigation="Local">
-                <Border Height="1" Background="{DynamicResource Brush.Line}" Margin="0,28,0,16" SnapsToDevicePixels="True"/>
-                <TextBlock Style="{StaticResource Text.Section}" Text="Up next" Margin="2,0,0,8" AutomationProperties.HeadingLevel="Level2"/>
-                <TextBlock Style="{StaticResource Text.Muted}" Text="{x:Static now:NowViewModel.UpNextEmptyText}" AutomationProperties.AutomationId="Now.UpNext.Empty"
-                           Visibility="{Binding UpNextIsEmpty, Converter={StaticResource Show}}"/>
-                <!-- One Tab stop; Up and Down move between the rows, Enter or a click opens one. Nothing stays selected. -->
-                <ListBox x:Name="UpNextList" ItemsSource="{Binding UpNext}" AutomationProperties.Name="Up next" AutomationProperties.AutomationId="Now.UpNext"
-                         KeyboardNavigation.TabNavigation="Once" KeyboardNavigation.DirectionalNavigation="Contained" IsTabStop="False" IsTextSearchEnabled="False"
-                         Margin="-10,0" Background="Transparent" BorderThickness="0" PreviewKeyDown="OnUpNextKey">
-                    <ListBox.Template>
-                        <ControlTemplate TargetType="ListBox">
-                            <ItemsPresenter/>
-                        </ControlTemplate>
-                    </ListBox.Template>
-                    <ListBox.ItemContainerStyle>
-                        <Style TargetType="ListBoxItem">
-                            <Setter Property="AutomationProperties.Name" Value="{Binding Spoken}"/>
-                            <Setter Property="AutomationProperties.AutomationId" Value="Now.UpNext.Row"/>
-                            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
-                            <Setter Property="Foreground" Value="{DynamicResource Brush.Ink}"/>
-                            <Setter Property="Cursor" Value="Hand"/>
-                            <EventSetter Event="MouseLeftButtonUp" Handler="OnUpNextClick"/>
-                            <Setter Property="Template">
-                                <Setter.Value>
-                                    <ControlTemplate TargetType="ListBoxItem">
-                                        <Grid MinHeight="36" Background="Transparent" SnapsToDevicePixels="True">
-                                            <Border x:Name="Segment" CornerRadius="{StaticResource Radius.Small}" BorderBrush="Transparent" BorderThickness="1"/>
-                                            <Border x:Name="Wash" Background="{DynamicResource Brush.Ink}" Opacity="0" CornerRadius="{StaticResource Radius.Small}"/>
-                                            <DockPanel Margin="10,8">
-                                                <TextBlock DockPanel.Dock="Right" Style="{StaticResource Text.Hint}" Text="{Binding Hint}"
-                                                           VerticalAlignment="Center" Margin="16,0,0,0"/>
-                                                <TextBlock Text="{Binding Summary}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
-                                                           ui:TextLines.ToolTipIfTrimmed="True"/>
-                                            </DockPanel>
-                                            <Border x:Name="Ring" BorderBrush="{DynamicResource Brush.Focus}" BorderThickness="2" CornerRadius="{StaticResource Radius.Small}"
-                                                    Visibility="Collapsed" IsHitTestVisible="False"/>
-                                        </Grid>
-                                        <ControlTemplate.Triggers>
-                                            <Trigger Property="IsMouseOver" Value="True">
-                                                <Setter TargetName="Wash" Property="Opacity" Value="0.06"/>
-                                            </Trigger>
-                                            <MultiDataTrigger>
-                                                <MultiDataTrigger.Conditions>
-                                                    <Condition Binding="{Binding Path=(SystemParameters.HighContrast)}" Value="True"/>
-                                                    <Condition Binding="{Binding IsMouseOver, RelativeSource={RelativeSource Self}}" Value="True"/>
-                                                </MultiDataTrigger.Conditions>
-                                                <Setter TargetName="Wash" Property="Opacity" Value="0"/>
-                                                <Setter TargetName="Segment" Property="BorderBrush" Value="{DynamicResource Brush.Focus}"/>
-                                                <Setter TargetName="Segment" Property="BorderThickness" Value="2"/>
-                                            </MultiDataTrigger>
-                                            <Trigger Property="IsKeyboardFocused" Value="True">
-                                                <Setter TargetName="Ring" Property="Visibility" Value="Visible"/>
-                                            </Trigger>
-                                        </ControlTemplate.Triggers>
-                                    </ControlTemplate>
-                                </Setter.Value>
-                            </Setter>
-                        </Style>
-                    </ListBox.ItemContainerStyle>
-                </ListBox>
-            </StackPanel>
+            <!-- Wide: what is done today and the wrap-up, under the task so the column is never empty. -->
+            <plan:PlanView x:Name="DoneToday" Part="WrapUp" DataContext="{x:Null}" Margin="0,24,0,0" Visibility="Collapsed"/>
         </StackPanel>
+        <plan:PlanView x:Name="TodayPlan" Grid.Column="2" Part="Schedule" DataContext="{x:Null}" VerticalAlignment="Top" Visibility="Collapsed"/>
+        </Grid>
         </StackPanel>
         </ScrollViewer>
     </DockPanel>

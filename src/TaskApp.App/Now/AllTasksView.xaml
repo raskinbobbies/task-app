@@ -64,6 +64,8 @@
                             <ui:Icon Data="{StaticResource Icon.ExternalLink}" Size="16"/>
                         </Button>
                     </WrapPanel>
+                    <Border DockPanel.Dock="Left" Style="{StaticResource UrgencyBar}" Tag="{Binding Urgency}"
+                            Margin="0,2,8,2" AutomationProperties.AutomationId="AllTasks.Row.Urgency"/>
                     <StackPanel VerticalAlignment="Center">
                         <Border Style="{StaticResource Pill.Badge}" Margin="0,0,0,4"
                                 Visibility="{Binding IsAskedAgain, Converter={StaticResource Show}}"
@@ -203,6 +205,7 @@
             <Setter Property="AutomationProperties.AutomationId" Value="AllTasks.Row"/>
             <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
             <Setter Property="Foreground" Value="{DynamicResource Brush.Ink}"/>
+            <Setter Property="Cursor" Value="Hand"/>
             <Setter Property="IsTabStop" Value="False"/>
             <Setter Property="KeyboardNavigation.TabNavigation" Value="None"/>
             <Setter Property="Template">
@@ -215,6 +218,10 @@
                                 <Border x:Name="Line" BorderBrush="{DynamicResource Brush.Line}" BorderThickness="0,1,0,0" Margin="14,0"/>
                                 <Border x:Name="Chrome" Background="Transparent" CornerRadius="{StaticResource Radius.Control}"/>
                                 <Border x:Name="Wash" Background="{DynamicResource Brush.Ink}" CornerRadius="{StaticResource Radius.Control}" Opacity="0"/>
+                                <Border x:Name="UrgencyBar" Style="{StaticResource UrgencyBar}" Tag="{Binding Row.Urgency}"
+                                        Margin="4,8,0,8" AutomationProperties.AutomationId="AllTasks.Row.Urgency"/>
+                                <Border x:Name="ClosedMarker" Style="{StaticResource ClosedBar}" Tag="{Binding ClosedKind}"
+                                        Margin="4,8,0,8" AutomationProperties.AutomationId="AllTasks.Row.Closed"/>
                                 <StackPanel Margin="14,10,14,9">
                                     <Border Style="{StaticResource Pill.Badge}" Margin="0,0,0,4"
                                             Visibility="{Binding Row.IsAskedAgain, Converter={StaticResource Show}}"
@@ -225,7 +232,13 @@
                                     </Border>
                                     <TextBlock x:Name="Summary" LineHeight="{DynamicResource Line.Body}" Text="{Binding Row.Summary}" TextWrapping="Wrap" TextTrimming="CharacterEllipsis"
                                                ui:TextLines.Max="2" ui:TextLines.ToolTipIfTrimmed="True"/>
-                                    <TextBlock x:Name="Why" Style="{StaticResource Text.Hint}" Text="{Binding Row.Explanation}" TextWrapping="Wrap"/>
+                                    <DockPanel>
+                                        <Border DockPanel.Dock="Left" Style="{StaticResource Pill.Closed}" Tag="{Binding ClosedKind}" Margin="0,0,6,0"
+                                                AutomationProperties.AutomationId="AllTasks.Row.ClosedPill">
+                                            <TextBlock Style="{StaticResource Text.ClosedPill}" Tag="{Binding ClosedKind}" Text="{Binding ClosedLabel}"/>
+                                        </Border>
+                                        <TextBlock x:Name="Why" Style="{StaticResource Text.Hint}" Text="{Binding Row.Explanation}" TextWrapping="Wrap"/>
+                                    </DockPanel>
                                     <TextBlock x:Name="Reply" Style="{StaticResource Text.Hint}" Text="{Binding Row.ReplyLine}" TextWrapping="Wrap"
                                                Visibility="{Binding Row.HasReply, Converter={StaticResource Show}}"/>
                                 </StackPanel>
@@ -255,7 +268,17 @@
                                     <Condition Binding="{Binding IsMouseOver, RelativeSource={RelativeSource Self}}" Value="True"/>
                                     <Condition Binding="{Binding IsSelected, RelativeSource={RelativeSource Self}}" Value="False"/>
                                 </MultiDataTrigger.Conditions>
+                                <Setter TargetName="Chrome" Property="Background" Value="{DynamicResource Brush.ControlFill}"/>
                                 <Setter TargetName="Wash" Property="Opacity" Value="0.07"/>
+                            </MultiDataTrigger>
+                            <MultiDataTrigger>
+                                <MultiDataTrigger.Conditions>
+                                    <Condition Binding="{Binding Path=(SystemParameters.HighContrast)}" Value="True"/>
+                                    <Condition Binding="{Binding IsMouseOver, RelativeSource={RelativeSource Self}}" Value="True"/>
+                                    <Condition Binding="{Binding IsSelected, RelativeSource={RelativeSource Self}}" Value="False"/>
+                                </MultiDataTrigger.Conditions>
+                                <Setter TargetName="Chrome" Property="BorderBrush" Value="{DynamicResource Brush.Focus}"/>
+                                <Setter TargetName="Chrome" Property="BorderThickness" Value="2"/>
                             </MultiDataTrigger>
                             <Trigger Property="IsSelected" Value="True">
                                 <Setter Property="IsTabStop" Value="True"/>
@@ -274,6 +297,8 @@
                                     <Condition Binding="{Binding IsSelected, RelativeSource={RelativeSource Self}}" Value="True"/>
                                 </MultiDataTrigger.Conditions>
                                 <Setter TargetName="Chrome" Property="Background" Value="{DynamicResource Brush.Accent}"/>
+                                <Setter TargetName="UrgencyBar" Property="Background" Value="{DynamicResource Brush.AccentInk}"/>
+                                <Setter TargetName="ClosedMarker" Property="Background" Value="{DynamicResource Brush.AccentInk}"/>
                                 <Setter TargetName="Summary" Property="Foreground" Value="{DynamicResource Brush.AccentInk}"/>
                                 <Setter TargetName="Why" Property="Foreground" Value="{DynamicResource Brush.AccentInk}"/>
                                 <Setter TargetName="Reply" Property="Foreground" Value="{DynamicResource Brush.AccentInk}"/>
@@ -419,20 +444,24 @@
                         <ItemsControl.ItemTemplate>
                             <DataTemplate DataType="{x:Type now:TaskRow}">
                                 <Border Style="{StaticResource Row}">
-                                    <StackPanel KeyboardNavigation.TabNavigation="Local">
-                                        <TextBlock Text="{Binding Summary}" TextWrapping="Wrap" TextTrimming="CharacterEllipsis"
-                                                   ui:TextLines.Max="2" ui:TextLines.ToolTipIfTrimmed="True"/>
-                                        <TextBlock Style="{StaticResource Text.Hint}" Text="{Binding Explanation}" TextWrapping="Wrap"/>
-                                        <TextBlock Style="{StaticResource Text.Hint}" Text="{Binding ReplyLine}" TextWrapping="Wrap"
-                                                   AutomationProperties.AutomationId="AllTasks.Waiting.ReplyLine" Visibility="{Binding HasReply, Converter={StaticResource Show}}"/>
-                                        <Button Style="{StaticResource Button.Link}" Content="{Binding ShowReplyLabel}" ui:ButtonIcon.Data="{StaticResource Icon.ExternalLink}"
-                                                HorizontalAlignment="Left" Margin="-8,0,0,0"
-                                                Command="{Binding DataContext.ShowReplyCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
-                                                CommandParameter="{Binding}" Visibility="{Binding HasReplyMail, Converter={StaticResource Show}}"
-                                                AutomationProperties.Name="{Binding ShowReplyName}" AutomationProperties.AutomationId="AllTasks.Waiting.ShowReply"
-                                                Click="OnOpenInOutlookClick"/>
-                                        <ContentPresenter Content="{Binding}" ContentTemplate="{StaticResource WaitingButtons}"/>
-                                    </StackPanel>
+                                    <DockPanel>
+                                        <Border DockPanel.Dock="Left" Style="{StaticResource UrgencyBar}" Tag="{Binding Urgency}"
+                                                Margin="0,2,8,2" AutomationProperties.AutomationId="AllTasks.Waiting.Urgency"/>
+                                        <StackPanel KeyboardNavigation.TabNavigation="Local">
+                                            <TextBlock Text="{Binding Summary}" TextWrapping="Wrap" TextTrimming="CharacterEllipsis"
+                                                       ui:TextLines.Max="2" ui:TextLines.ToolTipIfTrimmed="True"/>
+                                            <TextBlock Style="{StaticResource Text.Hint}" Text="{Binding Explanation}" TextWrapping="Wrap"/>
+                                            <TextBlock Style="{StaticResource Text.Hint}" Text="{Binding ReplyLine}" TextWrapping="Wrap"
+                                                       AutomationProperties.AutomationId="AllTasks.Waiting.ReplyLine" Visibility="{Binding HasReply, Converter={StaticResource Show}}"/>
+                                            <Button Style="{StaticResource Button.Link}" Content="{Binding ShowReplyLabel}" ui:ButtonIcon.Data="{StaticResource Icon.ExternalLink}"
+                                                    HorizontalAlignment="Left" Margin="-8,0,0,0"
+                                                    Command="{Binding DataContext.ShowReplyCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                    CommandParameter="{Binding}" Visibility="{Binding HasReplyMail, Converter={StaticResource Show}}"
+                                                    AutomationProperties.Name="{Binding ShowReplyName}" AutomationProperties.AutomationId="AllTasks.Waiting.ShowReply"
+                                                    Click="OnOpenInOutlookClick"/>
+                                            <ContentPresenter Content="{Binding}" ContentTemplate="{StaticResource WaitingButtons}"/>
+                                        </StackPanel>
+                                    </DockPanel>
                                 </Border>
                             </DataTemplate>
                         </ItemsControl.ItemTemplate>
@@ -458,11 +487,19 @@
                                                 Command="{Binding DataContext.OpenDetailCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
                                                 CommandParameter="{Binding}" AutomationProperties.Name="{Binding DetailsName}"
                                                 AutomationProperties.AutomationId="AllTasks.History.Details"/>
+                                        <Border DockPanel.Dock="Left" Style="{StaticResource ClosedBar}" Tag="{Binding ClosedKind}"
+                                                Margin="0,2,8,2" AutomationProperties.AutomationId="AllTasks.History.Bar"/>
                                         <StackPanel VerticalAlignment="Center">
                                             <TextBlock Text="{Binding Summary}" TextWrapping="Wrap" TextTrimming="CharacterEllipsis"
                                                        Foreground="{DynamicResource Brush.Muted}"
                                                        ui:TextLines.Max="2" ui:TextLines.ToolTipIfTrimmed="True"/>
-                                            <TextBlock Style="{StaticResource Text.Hint}" Text="{Binding Explanation}" TextWrapping="Wrap"/>
+                                            <DockPanel>
+                                                <Border DockPanel.Dock="Left" Style="{StaticResource Pill.Closed}" Tag="{Binding ClosedKind}" Margin="0,0,6,0"
+                                                        AutomationProperties.AutomationId="AllTasks.History.Pill">
+                                                    <TextBlock Style="{StaticResource Text.ClosedPill}" Tag="{Binding ClosedKind}" Text="{Binding ClosedLabel}"/>
+                                                </Border>
+                                                <TextBlock Style="{StaticResource Text.Hint}" Text="{Binding Explanation}" TextWrapping="Wrap"/>
+                                            </DockPanel>
                                         </StackPanel>
                                     </DockPanel>
                                 </Border>

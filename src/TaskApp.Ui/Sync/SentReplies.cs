@@ -141,9 +141,8 @@ public sealed class SentReplies(CoreGateway core, bool enabled, Action<IngestPip
     // options update), so an item read in between is kept but not yet matched; the next sweep hands it over again.
     private void Record(SourceMessage message, Action<SourceMessage>? onSentUpdate)
     {
-        if (!_wanted) return;
-        if (core.Service.NoteOwnerReply(message) > 0) core.NotifyChanged();
-        if (onSentUpdate is not null && !string.IsNullOrWhiteSpace(message.Body))
+        if (_wanted && core.Service.NoteOwnerReply(message) > 0) core.NotifyChanged();
+        if ((_waiting || _wanted) && onSentUpdate is not null && !string.IsNullOrWhiteSpace(message.Body))
             onSentUpdate(message);
     }
 

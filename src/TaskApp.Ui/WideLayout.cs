@@ -12,8 +12,8 @@ public sealed class WideLayout : Observable
     /// <summary>The column below the breakpoint: the 440 px window less its padding.</summary>
     public const double Narrow = 392;
     public const double Column = 560;
-    /// <summary>Centered content column inside wide Now's raised workspace canvas.</summary>
-    public const double NowCanvas = 680;
+    /// <summary>Centered content inside wide Now's raised workspace canvas: the task card (55 %) and Today's plan (45 %) side by side.</summary>
+    public const double NowCanvas = 1080;
     public const double TaskPage = 680;
     /// <summary>Triage's card and mail together.</summary>
     public const double Triage = 1000;

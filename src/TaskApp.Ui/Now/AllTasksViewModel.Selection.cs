@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using TaskApp.Core;
 
 namespace TaskApp.Ui.Now;
 
@@ -14,8 +15,25 @@ public sealed class ListRow(TaskRow row) : Observable
     public TaskRow Row
     {
         get => _row;
-        internal set { if (Set(ref _row, value)) Raise(nameof(SpokenName)); }
+        internal set
+        {
+            if (!Set(ref _row, value)) return;
+            Raise(nameof(Urgency));
+            Raise(nameof(IsDone));
+            Raise(nameof(IsDropped));
+            Raise(nameof(ClosedLabel));
+            Raise(nameof(ClosedKind));
+            Raise(nameof(SpokenName));
+        }
     }
+
+    public TaskUrgency Urgency => _row.Urgency;
+
+    /// <summary>Done / dropped (incl. "Not for me") state of the row's task, for the closed bar and pill; both false while open.</summary>
+    public bool IsDone => _row.IsDone;
+    public bool IsDropped => _row.IsDropped;
+    public string? ClosedLabel => _row.ClosedLabel;
+    public string ClosedKind => _row.ClosedKind;
 
     /// <summary>The section that starts at this row ("Waiting on"); null inside one.</summary>
     public string? Header

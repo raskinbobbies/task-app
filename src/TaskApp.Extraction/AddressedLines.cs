@@ -237,13 +237,13 @@ public static partial class AddressedLines
         return new Addressee(written.Replace("@", ""), false, match);
     }
 
-    private static List<(int Index, int End, string Name)> Mentions(string line) =>
+    internal static List<(int Index, int End, string Name)> Mentions(string line) =>
         MentionAt().Matches(line).Select(m => (m.Index, Name: MentionName(line, m.Index + 1)))
             .Where(m => m.Name.Name.Length > 0).Select(m => (m.Index, m.Name.End, m.Name.Name)).ToList();
 
     /// <summary>Puts a line holding only mentions together with a next line that starts with one ("@Alex", "@Daniel
     /// please …"), so they are read as one group.</summary>
-    private static List<string> JoinMentionLines(string[] lines)
+    internal static List<string> JoinMentionLines(string[] lines)
     {
         var joined = new List<string>();
         foreach (var line in lines)
@@ -372,7 +372,7 @@ public static partial class AddressedLines
         Fold(name).Split([' ', ',', '.', '@'], StringSplitOptions.RemoveEmptyEntries).ToList();
 
     /// <summary>Lower case without accents, so "José" matches "Jose".</summary>
-    private static string Fold(string s)
+    internal static string Fold(string s)
     {
         var sb = new StringBuilder(s.Length);
         foreach (var c in s.Normalize(NormalizationForm.FormD))
@@ -382,17 +382,17 @@ public static partial class AddressedLines
     }
 
     /// <summary>Content words, folded, with a plural "s" dropped ("venues" matches "venue").</summary>
-    private static HashSet<string> Words(string text) =>
+    internal static HashSet<string> Words(string text) =>
         WordPattern().Matches(Fold(text)).Select(m => m.Value).Where(w => w.Length >= 3 && !SummaryStopWords.Contains(w))
             .Select(w => w.Length > 3 && w.EndsWith('s') && !w.EndsWith("ss") ? w[..^1] : w).ToHashSet();
 
     private static string Cut(string s) => s.Length <= 40 ? s : s[..40].TrimEnd();
 
-    private static readonly HashSet<string> Groups =
+    internal static readonly HashSet<string> Groups =
         ["all", "team", "everyone", "everybody", "here", "channel", "folks", "both", "guys", "people"];
 
     /// <summary>Capitalised words that start a line or follow an "@" but aren't a person ("Thanks, could you …").</summary>
-    private static readonly HashSet<string> NotAName =
+    internal static readonly HashSet<string> NotAName =
     [
         "thanks", "thank", "ok", "okay", "sorry", "also", "so", "and", "but", "yes", "no", "great", "sure", "perfect",
         "again", "then", "now", "otherwise", "finally", "meanwhile", "regards", "cheers", "well", "oh", "btw", "ps",
@@ -429,7 +429,7 @@ public static partial class AddressedLines
     private static partial Regex SentenceStart();
 
     [GeneratedRegex(@"^\s*[,:\-—–]?\s*(?i:could|can|would|please|pls|kindly)\b")]
-    private static partial Regex RequestAfter();
+    internal static partial Regex RequestAfter();
 
     /// <summary>"Daniel, could you …", "Ana Reyes: please …", "Alex — please …" at the start of a line or sentence.</summary>
     [GeneratedRegex(@"(?<=^\s*(?:(?i:hi|hello|hey|dear)\s+)?|[.;!?]\s+)(?<n>\p{Lu}[\p{L}\p{M}'’-]+(?:\s+\p{Lu}[\p{L}\p{M}'’-]+){0,2})\s*(?:[,:]|\s[-—–])\s*(?i:could|can|would|please|pls|kindly)\b")]
@@ -442,24 +442,24 @@ public static partial class AddressedLines
 
     /// <summary>All that may stand between two names of one group, a department in brackets included.</summary>
     [GeneratedRegex(@"^(?:[\s,;/&+]|\b(?i:and|or|und|oder|sowie)\b|\([^()@]{0,40}\))*$")]
-    private static partial Regex Connectors();
+    internal static partial Regex Connectors();
 
     // Not a name after a preposition mid-sentence: "I've sent the notes to Alex, and @Daniel, could you …" asks Daniel.
     // "for" isn't one of them: "Action for Alex and @Daniel: please …" asks both.
     [GeneratedRegex(@"(?:^\s*(?<n>\p{Lu}[\p{L}\p{M}'’-]+)\s*[,;]|(?<![\p{L}\p{M}'’@-])(?<![\p{L}\p{N},)]\s+(?i:to|with|from|by|an|mit|von)\s+(?:\p{Lu}[\p{L}\p{M}'’-]+\s+){0,2})(?<n>\p{Lu}[\p{L}\p{M}'’-]+),?\s*(?:[/&+]|\s(?i:and|or|und|oder|sowie)\s))\s*$")]
-    private static partial Regex NameBefore();
+    internal static partial Regex NameBefore();
 
     [GeneratedRegex(@"^\s*(?:\([^()@]{0,40}\)\s*)?(?:(?:[,;/&+]\s*|(?i:and|or|und|oder|sowie)\s+)+@?|@)(?<n>\p{Lu}[\p{L}\p{M}'’-]+)")]
-    private static partial Regex NameAfter();
+    internal static partial Regex NameAfter();
 
     [GeneratedRegex(@"^\s*(?:(?:[-*•·–—]|\d{1,2}[.)])\s*)?(?<n>\p{L}[\p{L}\p{M}'’-]*(?: \p{L}[\p{L}\p{M}'’-]*){0,2})(?<sep>\s*[,:]|\s+[-–—])?")]
     private static partial Regex LineOpener();
 
     [GeneratedRegex(@"[.!?]\s*$")]
-    private static partial Regex SentenceEnd();
+    internal static partial Regex SentenceEnd();
 
     [GeneratedRegex(@"^(-{2,}\s*Forwarded message|Begin forwarded message:)", RegexOptions.Multiline | RegexOptions.IgnoreCase)]
-    private static partial Regex ForwardStart();
+    internal static partial Regex ForwardStart();
 
     [GeneratedRegex(@"[\p{L}\p{N}']+")]
     private static partial Regex WordPattern();

@@ -104,9 +104,12 @@ public sealed class LlamaAskExtractor : IAskExtractor, IGeneratorSource, IExtrac
     {
         if (message.Kind == SourceKind.Sent)
         {
-            var sent = await GenerateAsync(options, max => ExtractionPrompt.Sent(message, options, max), message.Body, tally, cancellationToken).ConfigureAwait(false);
-            return sent.Failure is { } f ? f.Result(message)
-                : Completed(message, ExtractionParser.ParseSent(sent.Output!, message, dates, (options.OwnerAliases ?? []).Append(options.OwnerName), options.OwnerAddresses));
+            var sent = await GenerateAsync(options, max => SentAddressedLines.WithHint(ExtractionPrompt.Sent(message, options, max), message, options), message.Body, tally, cancellationToken).ConfigureAwait(false);
+            if (sent.Failure is { } f)
+                return f.Result(message);
+            var ownerNames = (options.OwnerAliases ?? []).Append(options.OwnerName).ToList();
+            var parsed = ExtractionParser.ParseSent(sent.Output!, message, dates, ownerNames, options.OwnerAddresses);
+            return Completed(message, SentAddressedLines.GroundAskedOf(parsed, message, ownerNames, options.OwnerAddresses));
         }
 
         if (message.Kind != SourceKind.TeamsDigest)

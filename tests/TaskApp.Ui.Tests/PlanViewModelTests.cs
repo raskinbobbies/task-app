@@ -834,4 +834,28 @@ public class PlanViewModelTests : IDisposable
         await vm.RefreshAsync();
         Assert.Equal(["First task", "Second task", "Third task"], vm.Lines.Select(l => l.Title));
     }
+
+    [Fact]
+    public async Task Unchanged_refresh_keeps_rows_in_place_without_collection_changes()
+    {
+        _h.Add("First task", due: At(15), effort: Effort.Medium);
+        _h.Add("Second task", effort: Effort.Large);
+        var meeting = WithPeople("Standup", 11, 12, "Sam Rivers");
+        var vm = Vm([meeting, Meeting("All afternoon", 12, 0, 17, 30)], copy: _ => true, recordMeetingActions: _ => Task.CompletedTask);
+        await vm.LoadAsync();
+        Assert.NotEmpty(vm.Lines);
+        Assert.NotEmpty(vm.WontFit);
+
+        var beforeLines = vm.Lines.ToList();
+        var beforeWontFit = vm.WontFit.ToList();
+        var changes = 0;
+        vm.Lines.CollectionChanged += (_, _) => changes++;
+        vm.WontFit.CollectionChanged += (_, _) => changes++;
+
+        await vm.RefreshAsync();
+
+        Assert.Equal(0, changes);
+        for (var i = 0; i < beforeLines.Count; i++) Assert.Same(beforeLines[i], vm.Lines[i]);
+        for (var i = 0; i < beforeWontFit.Count; i++) Assert.Same(beforeWontFit[i], vm.WontFit[i]);
+    }
 }

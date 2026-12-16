@@ -17,25 +17,44 @@ using TaskApp.Ui.Week;
 
 namespace TaskApp.App.Tests;
 
-/// <summary>Today (unified Plan my day + End of day) in narrow and wide modes. The real main window, off screen.</summary>
+/// <summary>Today (unified Plan my day + End of day), now part of Now: Today's plan at the right of the task card, Done today and
+/// the wrap-up under it. The real main window, off screen.</summary>
 public class WidePlanTests
 {
     [Theory]
     [InlineData(900, 600, 1)]
     [InlineData(1280, 672, 1)]
     [InlineData(1360, 672, 1.5)]
-    public void Today_shows_schedule_and_wrap_up_side_by_side_in_wide_mode_and_prompt_preview_collapsed_by_default(int width, int height, double textScale) => Run(textScale, async t =>
+    public void Now_shows_Todays_plan_beside_the_card_with_Done_today_under_it_and_prompt_preview_collapsed_by_default(int width, int height, double textScale) => Run(textScale, async t =>
     {
         await t.Show(width, height);
         Assert.True(t.Window.Layout.IsWide);
 
+        // The card and Done today share the left column (55 %); Today's plan is the right one (45 %), top level with it.
+        var left = t.Find<FrameworkElement>(null, "LeftStack");
+        var right = t.Find<FrameworkElement>(null, "TodayPlan");
+        var header = t.Find<FrameworkElement>(null, "PlanHeader");
+        var card = t.Find<FrameworkElement>(null, "Card");
         var day = t.Find<FrameworkElement>(null, "DaySide");
         var wrapUp = t.Find<FrameworkElement>(null, "WrapUpSide");
-        Assert.Equal(t.At(day).Y, t.At(wrapUp).Y, 1.5);
-        Assert.Equal(24, t.At(wrapUp).X - t.At(day).X - day.ActualWidth, 2.0);
-        Assert.Equal(Visibility.Collapsed, t.Window.PlanView.BackButton.Visibility);
+        Assert.Equal(1.15 / 0.85, left.ActualWidth / right.ActualWidth, 0.02);
+        Assert.Equal(32, t.At(right).X - t.At(left).X - left.ActualWidth, 1.5);
+        Assert.True(t.At(wrapUp).Y >= t.At(card).Y + card.ActualHeight - 0.5, "Done today is not under the card");
+        Assert.Equal(t.At(left).X, t.At(wrapUp).X, 1.5);
+        Assert.True(t.At(day).X >= t.At(wrapUp).X + wrapUp.ActualWidth, "Today's plan is not beside them");
+        Assert.Equal(t.At(left).Y, t.At(right).Y, 1.5);
+        Assert.Equal(t.At(right).Y, t.At(header).Y, 1.5);
+        Assert.True(t.At(day).Y >= t.At(header).Y + header.ActualHeight - 0.5, "Schedule is not under Today's plan header");
+        Assert.Equal(Visibility.Collapsed, t.Window.NowView.TodayPlan.BackButton.Visibility);
+        Assert.Null(t.FindOrNull<Button>("Plan.Back")); // neither side has its own Back, header or default button
+        Assert.False(t.Window.NowView.DoneToday.CarryButton.IsDefault);
 
-        Assert.Equal("Today", t.Find<TextBlock>("Plan.Title").Text);
+        // Healthy: the status band's own bindings still hide "Try again" and the calendar note (Part hides the band, not them).
+        Assert.Null(t.FindOrNull<Button>("Plan.Retry"));
+        Assert.Null(t.FindOrNull<TextBlock>("Plan.CalendarNote"));
+        Assert.Null(t.FindOrNull<TextBlock>("Plan.Error"));
+
+        Assert.Equal("Today's plan", t.Find<TextBlock>("Plan.Title").Text);
         Assert.Equal("1 done", t.Find<TextBlock>("Plan.Stats.Done").Text);
         Assert.Contains("open", t.Find<TextBlock>("Plan.Stats.Open").Text);
         Assert.Equal("ends 17:00", t.Find<TextBlock>("Plan.Stats.Ends").Text);
@@ -54,7 +73,7 @@ public class WidePlanTests
         await t.Settle();
         Assert.Equal(PlanViewModel.CopilotCopiedText, t.Find<TextBlock>("Plan.Copilot.Notice").Text);
 
-        foreach (var (name, said) in new[] { ("DaySide", "Remaining today"), ("WrapUpSide", "Done today and wrap up") })
+        foreach (var (name, said) in new[] { ("DaySide", "Today's plan"), ("WrapUpSide", "Done today and wrap up") })
         {
             var peer = UIElementAutomationPeer.CreatePeerForElement(t.Find<NamedSide>(null, name));
             Assert.Equal((said, true, AutomationControlType.Group), (peer.GetName(), peer.IsControlElement(), peer.GetAutomationControlType()));
@@ -83,10 +102,10 @@ public class WidePlanTests
         Assert.NotNull(t.FindOrNull<Button>("EndOfDay.Carry"));
         Assert.Null(t.FindOrNull<Button>("EndOfDay.Undo"));
 
-        // Opening via Screen.EndOfDay routes to Today with Wrap up first.
+        // Opening via Screen.EndOfDay routes to Now (wide: Today is there) with Wrap up first.
         await t.Window.SwitchTo(Screen.EndOfDay);
         await t.WaitForPlan();
-        Assert.Equal(Screen.Plan, t.Window.Screen);
+        Assert.Equal(Screen.Now, t.Window.Screen);
         Assert.True(t.Vm.WrapUpFirst);
     });
 
@@ -170,7 +189,7 @@ public class WidePlanTests
         await ((AsyncCommand)carry.Command).ExecuteAsync();
         await t.Settle();
         Assert.Null(t.FindOrNull<Button>("EndOfDay.Carry"));
-        Assert.True(t.Window.PlanView.IsKeyboardFocusWithin, "Focus dropped out of PlanView after Carry over");
+        Assert.True(t.Window.NowView.DoneToday.IsKeyboardFocusWithin, "Focus dropped out of Done today after Carry over");
 
         var focused = (UIElement)Keyboard.FocusedElement;
         focused.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(focused)!, 0, Key.U)
@@ -178,7 +197,7 @@ public class WidePlanTests
         await t.Settle();
         Assert.NotNull(t.FindOrNull<Button>("EndOfDay.Carry"));
         Assert.Null(t.FindOrNull<Button>("EndOfDay.Undo"));
-        Assert.True(t.Window.PlanView.IsKeyboardFocusWithin, "Focus dropped out of PlanView after Undo");
+        Assert.True(t.Window.NowView.DoneToday.IsKeyboardFocusWithin, "Focus dropped out of Done today after Undo");
     });
 
     [Fact]
@@ -267,6 +286,42 @@ public class WidePlanTests
         Assert.Equal(secondTask.TaskId, afterUp[1].TaskId);
     });
 
+    [Fact]
+    public void Done_on_the_card_shows_in_Done_today_beside_it_without_leaving_Now() => Run(1, async t =>
+    {
+        await t.Show(1280, 700);
+        var before = t.Vm.WrapUp.DoneCount;
+        var top = t.Now.TopId!.Value;
+
+        t.Find<Button>("Now.Done").Command.Execute(null);
+        await t.Until(() => t.Vm.WrapUp.DoneCount == before + 1 && t.Vm.Lines.All(l => l.TaskId != top));
+
+        Assert.Equal(Screen.Now, t.Window.Screen);
+        Assert.Contains(t.Vm.WrapUp.DoneItems, r => r.Id == top);
+        Assert.NotNull(t.FindOrNull<Button>(t.Vm.WrapUp.DoneItems.First(r => r.Id == top).AutomationId));
+    });
+
+    [Theory]
+    [InlineData(Key.D)]
+    [InlineData(Key.F)]
+    [InlineData(Key.N)]
+    [InlineData(Key.S)]
+    [InlineData(Key.M)]
+    public void A_focused_plan_row_keeps_the_cards_keys_from_acting(Key key) => Run(1, async t =>
+    {
+        await t.Show(1280, 700);
+        var top = t.Now.TopId;
+        var open = t.Find<Button>(t.Vm.Lines.First(l => !l.IsMeeting).OpenId);
+        Assert.Same(open, Keyboard.Focus(open));
+
+        await t.Key(key);
+
+        Assert.Equal(top, t.Now.TopId);
+        Assert.False(t.Now.IsRunning);
+        Assert.False(t.Now.HasUndo);
+        Assert.Same(open, Keyboard.FocusedElement);
+    });
+
     private sealed class Morning : TimeProvider
     {
         public static readonly DateTimeOffset Now = new(2026, 12, 14, 9, 0, 0, TimeSpan.Zero);
@@ -284,6 +339,7 @@ public class WidePlanTests
         ];
 
         public PlanViewModel Vm { get; private set; } = null!;
+        public NowViewModel Now { get; private set; } = null!;
         public MainWindow Window { get; private set; } = null!;
         public Guid DoneTaskId { get; private set; }
 
@@ -306,7 +362,8 @@ public class WidePlanTests
             }
             var core = new CoreGateway(service);
             Vm = new PlanViewModel(core, _ => Task.FromResult(Meetings), () => new TimeOnly(17, 0), new Morning(), copyToClipboard: _ => true);
-            Window = new MainWindow(new NowViewModel(core, new Morning()), new TriageViewModel(core), new EndOfDayViewModel(core, new Morning()),
+            Now = new NowViewModel(core, new Morning());
+            Window = new MainWindow(Now, new TriageViewModel(core), new EndOfDayViewModel(core, new Morning()),
                 new AllTasksViewModel(core), new WeekViewModel(core, new Morning(), TimeSpan.Zero), "Ctrl+Alt+Space", ViewLoadTests.Status())
             {
                 WindowStartupLocation = WindowStartupLocation.Manual, Left = -32000, Top = -32000,
@@ -315,7 +372,7 @@ public class WidePlanTests
             Window.SetPlan(Vm);
             Window.Show();
             (Window.Width, Window.Height) = (width, height);
-            await Window.SwitchTo(Screen.Plan);
+            await Window.SwitchTo(Screen.Now);
             await WaitForPlan();
         }
 
@@ -326,6 +383,30 @@ public class WidePlanTests
             {
                 Assert.True(DateTime.UtcNow < limit, "Still waiting for Today: it hangs.");
                 await Task.Delay(5);
+            }
+            await Settle();
+        }
+
+        public async Task Until(Func<bool> condition)
+        {
+            var limit = DateTime.UtcNow.AddSeconds(30);
+            while (!condition())
+            {
+                Assert.True(DateTime.UtcNow < limit, "Still waiting: it hangs.");
+                await Task.Delay(5);
+            }
+            await Settle();
+        }
+
+        /// <summary>The key as WPF routes it: the preview down the window, then the press itself if nothing took it.</summary>
+        public async Task Key(Key key)
+        {
+            var target = (UIElement)Keyboard.FocusedElement;
+            foreach (var routed in new[] { Keyboard.PreviewKeyDownEvent, Keyboard.KeyDownEvent })
+            {
+                var e = new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(target)!, 0, key) { RoutedEvent = routed };
+                target.RaiseEvent(e);
+                if (e.Handled) break;
             }
             await Settle();
         }

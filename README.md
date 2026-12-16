@@ -5,7 +5,7 @@
 Task reads your Outlook mail, Teams digests, and calendar meetings on your own computer, pulls out the things people asked you to do, and shows you **one task at a time**. No cloud AI, no accounts, and nothing ever leaves your PC.
 
 <p>
-  <img src="docs/screenshots/wide-now-light.png" alt="Task's Now screen with the 6-item left sidebar, one current task with a live email preview and Done for now button, and the Up next list below it" width="680">
+  <img src="docs/screenshots/wide-now-light.png" alt="Task's Now screen with the 5-item left sidebar, the current task hero card with urgency bar, live email preview, Launch in Focus, Done, Done for now, Tomorrow and Not for me, Done today and wrap-up below it, and Today's plan on the right" width="680">
 </p>
 
 ## Why Task?
@@ -33,33 +33,33 @@ Open triage right from **Now** using the **`N to triage`** / **Triage** button �
 </p>
 
 ### 2. Focus on one thing (`Now`)
-The **Now** screen keeps your attention on a single hero task with a live in-memory Outlook email preview right on the card. From there you have **Start 10 min**, **Done**, **Done for now** (an inline strip to jot a quick note, set **In progress** or **Waiting on someone**, and shift the task to **Later today**, **Tomorrow**, or **Next week**), and **More** (snooze, effort, status, or reply helper), along with **Open in Outlook**, **Latest in thread**, **Details**, and **Ask Copilot about this**. A tight 6-item sidebar (**Now**, **All tasks**, **Waiting on**, **Contacts** · **Today**, **This week**) keeps every view one click away, while an **Up next** list sits quietly below the current task.
+The **Now** screen pairs your single hero task on the left with **Today's plan** on the right. The hero card shows a live in-memory Outlook email preview, a red or amber left urgency bar when a task is due soon or aging, and one-click actions: **Launch in Focus**, **Done**, **Done for now** (an inline strip to jot a quick note, set **In progress** or **Waiting on someone**, and shift the task to **Later today**, **Tomorrow**, or **Next week**), revealed **Tomorrow** and **Not for me** buttons, and **More** (another day, effort, status, or reply helper), plus **Open in Outlook**, **Latest in thread**, **Details**, and **Ask Copilot about this**. Directly under the hero card sit **Done today** and the **end-of-day wrap-up**; beside it sits **Today's plan** (fixed calendar meetings, clickable reorderable task slots, and **Won't fit today**). A tight 5-item sidebar (**Now** with triage badge · **All tasks** · **Waiting on** · **Contacts** | **This week**) keeps every view one click away.
 
 ### 3. Everything in one place (`All tasks`, `Waiting on`, `Contacts`)
-Open **All tasks** whenever you want the full picture: search, filter by person, or click the **`Asked again (N)`** chip (chased tasks automatically float to the top). Every email task shows a live Outlook email preview right in the detail pane — including sent emails on **Waiting on** — along with **Start 10 min**, **Done**, **Done for now**, **Not for me**, and a running update timeline. Task also watches your **Sent Items** for replies you send on open tasks, adding automatic progress updates and offering a one-click **Done** confirmation when a reply sounds like you wrapped it up.
+Open **All tasks** whenever you want the full picture: search, filter by person, or click the **`Asked again (N)`** chip (chased tasks automatically float to the top). Red and amber left bars highlight open tasks by due date or elapsed age, while toggling **Include done and dropped** distinguishes closed work in emerald (**Done**) and muted rose (**Dropped** / **Not for me**). Every email task shows a live Outlook email preview right in the detail pane — including sent emails on **Waiting on** — along with **Launch in Focus**, **Done**, **Done for now**, **Not for me**, and a left-timestamp **vertical-rail timeline**. Task scans your **Sent Items** immediately when you send mail, logging **`You replied`** timeline entries (with **Open in Outlook**), adding automatic progress updates, and offering a one-click **Done** confirmation when a reply sounds like you wrapped it up.
 
-- **Waiting on** tracks things you asked *other people* for, with live previews of your sent email, **Open sent email**, **Latest in thread**, **Open reply** once they write back, and a nudge when it is time to follow up.
+- **Waiting on** tracks things you asked *other people* for — accurately grounded to the recipient you actually addressed — with live previews of your sent email, **Open sent email**, **Latest in thread**, **Open reply** once they write back, and a nudge when it is time to follow up.
 - **Contacts** gives you a dedicated page to set plain-English priority (**Low**, **Normal**, **High**, **Top**) for the people you work with, so asks from key stakeholders rise to the top automatically.
 
 <p>
-  <img src="docs/screenshots/wide-alltasks-light.png" alt="All tasks: 6-item sidebar, search with Everyone and Asked again filter chips, chased tasks at the top, and selected task detail with live email preview, Done for now, Not for me, and timeline" width="680">
+  <img src="docs/screenshots/wide-alltasks-light.png" alt="All tasks: 5-item sidebar, search with Everyone and Asked again filter chips, red and amber urgency bars, emerald Done and muted-rose Not for me history rows, and selected task detail with Launch in Focus, live email preview, and vertical-rail timeline showing You replied" width="680">
 </p>
 
 ### 4. Capture anything in two seconds
 - Press **`Ctrl+Alt+Space`** anywhere on Windows to type a quick task.
 - Press **`Ctrl+Alt+V`** to turn whatever you just copied into a task.
-- Record meeting follow-ups early right from **Today** using **Actions**, or let the **post-meeting popup** catch you after a calendar meeting ends. It auto-dismisses after 15 minutes if you're away, postpones while a focus timer is running, queues back-to-back meetings in sequence, and checks whether you attended tentative meetings first. You can type or speak follow-ups — voice transcription runs locally on your PC.
+- Record meeting follow-ups early right from **Today's plan** on **Now** using **Actions**, or let the **post-meeting popup** catch you after a calendar meeting ends. It auto-dismisses after 15 minutes if you're away, postpones while a focus timer is running, queues back-to-back meetings in sequence, and checks whether you attended tentative meetings first. You can type or speak follow-ups — voice transcription runs locally on your PC.
 
-### 5. Plan your day and wrap up your week (`Today` & `This week`)
-- **Today** brings your day plan and end-of-day wrap-up into one screen: it visually separates fixed calendar meetings from actionable tasks, lets you click into any task to view or update it, lets you reorder tasks around meetings with **`↑`/`↓`**, lets you record meeting **Actions** early, shows what you finished today, and carries open items over to tomorrow in one click.
+### 5. Plan your day and wrap up your week (`Now` & `This week`)
+- **Today** lives on **Now**: your day plan sits at the right of the current task and your done-today list and end-of-day wrap-up under it, so you see the next move and the day around it together: it visually separates fixed calendar meetings from actionable tasks, lets you click into any task to view or update it, lets you reorder tasks around meetings with **`↑`/`↓`**, lets you record meeting **Actions** early, shows what you finished today, and carries open items over to tomorrow in one click.
 - **This week** centers the displayed week between **`<`** and **`>`** buttons and shows what got done (with clickable completed tasks to open their details), what slipped, and why — without making you reconstruct your week from memory.
 
 <p>
-  <img src="docs/screenshots/wide-today-dark.png" alt="Today screen in dark theme: calendar meetings separated from reorderable tasks on the left, done today and carry-over wrap-up on the right" width="680">
+  <img src="docs/screenshots/wide-today-dark.png" alt="Now in dark theme: today's plan with calendar meetings separated from reorderable tasks, beside the current task with done today and the carry-over wrap-up under it" width="680">
 </p>
 
 ### 6. Ask Copilot
-If you use Microsoft 365 Copilot at work, **Ask Copilot** (now right inside Triage alongside **Email**) keeps the prompt always visible with a calendar date picker for **Since**. Copy the prompt into your company's Copilot, paste the answer back, and review each proposed task or update with clean **`x / N`** progress — nothing is added unless you approve it.
+If you use Microsoft 365 Copilot at work, **Ask Copilot** (now right inside Triage alongside **Email**) keeps the prompt always visible with a calendar date picker for **Since**. Copy the prompt into your company's Copilot, paste the answer back, and review each proposed task or update with clean **`x / N`** progress — nothing is added unless you approve it. If a pasted item matches a task you recently closed, Task flags it directly (**`Already done …`**, **`Already dropped …`**, or **`Marked not for me …`**) with **Skip** as the default action so finished work doesn't creep back in.
 
 <p>
   <img src="docs/screenshots/wide-copilot-dark.png" alt="Ask Copilot tab inside Triage showing a proposed Teams task with 1 / 3 progress and Keep or Dismiss buttons" width="520">
@@ -69,7 +69,7 @@ If you use Microsoft 365 Copilot at work, **Ask Copilot** (now right inside Tria
 
 ## Works with Focus
 
-Morning triage in Task; during the day, press **Start 10 min** in Task to open that task's workspace and email in [Focus](https://github.com/raskinbobbies/focus-app) over a local-only connection on your PC — optional and off by default in both apps. See [Using Focus and Task together](docs/FOCUS-AND-TASK.md).
+Morning triage in Task; during the day, press **Launch in Focus** in Task to open that task's workspace and email in [Focus](https://github.com/raskinbobbies/focus-app) over a local-only connection on your PC — optional and off by default in both apps. See [Using Focus and Task together](docs/FOCUS-AND-TASK.md).
 
 ---
 

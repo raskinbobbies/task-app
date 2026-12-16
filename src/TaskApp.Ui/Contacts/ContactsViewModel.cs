@@ -485,9 +485,10 @@ public sealed class ContactsViewModel : Observable
             .OrderBy(k => k.Kind).ThenBy(k => k.Value, StringComparer.CurrentCultureIgnoreCase)
             .Select(k => new KeyRow(k.Kind, k.Value, contact.IsOwner && k.Origin == ContactKeyOrigin.Owner))
             .ToList();
-        var tasks = service.RankActive(id).Select(r => new TaskRow(r.Item.Id, r.Item.Summary, r.Explanation)).ToList();
+        var tasks = service.RankActive(id)
+            .Select(r => new TaskRow(r.Item.Id, r.Item.Summary, r.Explanation) { Urgency = TaskUrgencyClassifier.Of(r.Item, _clock) }).ToList();
         var waiting = service.RankWaiting(id) // empty with waiting off
-            .Select(r => Waiting.Row(r.Item, r.Explanation, ReplyOffer.For(service, r.Item, _clock))).ToList();
+            .Select(r => Waiting.Row(r.Item, r.Explanation, ReplyOffer.For(service, r.Item, _clock), TaskUrgencyClassifier.Of(r.Item, _clock))).ToList();
         return new Page(rows, contact, names[id], keys, tasks, waiting, duplicates, sides);
     }
 

@@ -33,10 +33,11 @@ public sealed record CopilotProposal(
 
 /// <summary>What one paste did, for the page's summary line. <see cref="Waiting"/> items were already on a card waiting
 /// here (same key: its fields refreshed); <see cref="Joined"/> read as the same item as a waiting card (reworded, or one
-/// ask Copilot split) and joined it without changing its text; <see cref="Dismissed"/> were dismissed before.</summary>
+/// ask Copilot split) and joined it without changing its text; <see cref="LikeClosed"/> matched a recently closed task;
+/// <see cref="Dismissed"/> were dismissed before.</summary>
 public sealed record CopilotImportSummary(
     CopilotAnswer Answer, int New, int LikeTasks, int AlreadyInTask, int LikeDismissed, int Waiting, int Dismissed,
-    int Unreadable, int Joined = 0)
+    int Unreadable, int Joined = 0, int LikeClosed = 0)
 {
     public int Found => Answer.Items.Count;
 
@@ -47,6 +48,7 @@ public sealed record CopilotImportSummary(
         void Part(int n, string text) { if (n > 0) parts.Add($"{n} {text}"); }
         Part(New, "new");
         Part(LikeTasks, LikeTasks == 1 ? "looks like a task you have" : "look like tasks you have");
+        Part(LikeClosed, LikeClosed == 1 ? "looks like a closed task" : "look like closed tasks");
         Part(AlreadyInTask, "already in Task");
         Part(LikeDismissed, "like one you dismissed");
         Part(Waiting, "already waiting here");

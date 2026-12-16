@@ -4,7 +4,6 @@
         xmlns:ui="clr-namespace:TaskApp.App.Controls"
         xmlns:now="clr-namespace:TaskApp.App.Now"
         xmlns:rituals="clr-namespace:TaskApp.App.Rituals"
-        xmlns:plan="clr-namespace:TaskApp.App.Plan"
         xmlns:week="clr-namespace:TaskApp.App.Week"
         xmlns:copilot="clr-namespace:TaskApp.App.Copilot"
         xmlns:contacts="clr-namespace:TaskApp.App.Contacts"
@@ -159,13 +158,6 @@
                             </DockPanel>
                         </Button>
                         <Border Style="{StaticResource Nav.Divider}"/>
-                        <Button x:Name="NavPlan" Style="{StaticResource Nav.Item}" Click="OnNavPlan"
-                                AutomationProperties.AutomationId="Nav.Plan" AutomationProperties.Name="Today">
-                            <DockPanel>
-                                <ui:Icon DockPanel.Dock="Left" Data="{StaticResource Icon.Sun}" Size="16" Margin="0,0,10,0" VerticalAlignment="Center"/>
-                                <TextBlock Text="Today" VerticalAlignment="Center" TextWrapping="Wrap"/>
-                            </DockPanel>
-                        </Button>
                         <Button x:Name="NavWeek" Style="{StaticResource Nav.Item}" Click="OnNavWeek"
                                 AutomationProperties.AutomationId="Nav.Week" AutomationProperties.Name="This week">
                             <DockPanel>
@@ -204,7 +196,6 @@
                 <now:AllTasksView x:Name="AllTasksView" Visibility="Collapsed"/>
                 <now:TaskDetailView x:Name="DetailView" Visibility="Collapsed"/>
                 <rituals:TriageView x:Name="TriageView" Visibility="Collapsed"/>
-                <plan:PlanView x:Name="PlanView" Visibility="Collapsed"/>
                 <week:WeekView x:Name="WeekView" Visibility="Collapsed"/>
                 <copilot:CopilotView x:Name="CopilotView" Visibility="Collapsed"/>
                 <contacts:ContactsView x:Name="ContactsView" Visibility="Collapsed"/>

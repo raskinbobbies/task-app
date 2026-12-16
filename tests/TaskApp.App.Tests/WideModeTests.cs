@@ -168,7 +168,7 @@ public class WideModeTests
             Assert.Equal(392, stage.Column.ActualWidth);
             resources["TextScale"] = 1.0;
             await stage.Settle();
-            Assert.Equal(stage.Window.ActualWidth - WideLayout.Sidebar - 48, stage.Column.ActualWidth, 1); // Now's card and Up next, less sidebar and window padding
+            Assert.Equal(stage.Window.ActualWidth - WideLayout.Sidebar - 48, stage.Column.ActualWidth, 1); // Now's card and Today, less sidebar and window padding
         }
         finally { resources["TextScale"] = was ?? 1.0; }
     });

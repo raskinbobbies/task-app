@@ -247,12 +247,13 @@ public sealed class WaitingActions : Observable
 
     /// <summary>The row for a waiting task: "Waiting on Pat Lee · asked 4 days ago", with the reply line when the person
     /// wrote back. <paramref name="why"/> is the ranker's explanation, or the state line for a snoozed task a search found.</summary>
-    public TaskRow Row(TaskItem task, string why, ReplyOffer? offer) => new(
+    public TaskRow Row(TaskItem task, string why, ReplyOffer? offer, TaskUrgency urgency = TaskUrgency.None) => new(
         task.Id, task.Summary, TaskText.Card(offer is null ? why : ReplyOffer.WithoutExplanation(why), task.Progress))
     {
         IsWaiting = true,
         ChaseId = CanChase ? TaskMail.SentIdOf(task) : null,
         ReplyLine = offer?.Line,
         ReplyId = CanChase ? offer?.ReplyId : null,
+        Urgency = urgency,
     };
 }

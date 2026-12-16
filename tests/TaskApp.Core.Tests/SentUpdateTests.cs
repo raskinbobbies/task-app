@@ -63,16 +63,31 @@ public class SentUpdateTests : IDisposable
     {
         var task = Ask(at: T10);
 
-        // OfferDoneOnReply off
-        var offSvc = new TaskService(_store, new CoreOptions { OfferDoneOnReply = false }, _clock);
+        // Both OfferDoneOnReply and TrackWaiting off
+        var offSvc = new TaskService(_store, new CoreOptions { OfferDoneOnReply = false, TrackWaiting = false }, _clock);
         Assert.Null(offSvc.FindSentUpdateTarget(Sent()));
 
-        // Wrong kind, blank body, blank conversation, forward, wrong sender
+        // TrackWaiting on alone (OfferDoneOnReply off) still targets sent updates
+        var waitingOnlySvc = new TaskService(_store, new CoreOptions
+        {
+            OfferDoneOnReply = false,
+            TrackWaiting = true,
+            OwnerAddresses = ["owner@contoso.example"],
+        }, _clock);
+        Assert.Equal(task.Id, waitingOnlySvc.FindSentUpdateTarget(Sent())!.Id);
+
+        // Wrong kind, blank body, blank conversation, bare forward (no owner text), wrong sender
         Assert.Null(_svc.FindSentUpdateTarget(Sent(kind: SourceKind.Email)));
         Assert.Null(_svc.FindSentUpdateTarget(Sent(body: "   ")));
         Assert.Null(_svc.FindSentUpdateTarget(Sent(conversation: null)));
-        Assert.Null(_svc.FindSentUpdateTarget(Sent(subject: "FW: Quarterly deck")));
+        Assert.Null(_svc.FindSentUpdateTarget(Sent(subject: "FW: Quarterly deck", body: "   ")));
         Assert.Null(_svc.FindSentUpdateTarget(Sent(fromAddress: "other@contoso.example")));
+
+        // Forward with owner text above the forward header matches FindSentUpdateTarget without triggering NoteOwnerReply
+        var fwd = Sent(id: "sent-fwd", subject: "FW: Quarterly deck", body: "Sam, can you take this over?");
+        Assert.Equal(task.Id, _svc.FindSentUpdateTarget(fwd)!.Id);
+        Assert.Equal(0, _svc.NoteOwnerReply(fwd));
+        Assert.False(_svc.ReplyOffered(_store.Get(task.Id)!));
 
         // OfferDoneOnReplySince gate
         var sinceSvc = new TaskService(_store, new CoreOptions
@@ -165,7 +180,7 @@ public class SentUpdateTests : IDisposable
     }
 
     [Fact]
-    public void ApplySentUpdate_progress_transitions_only_advance_and_never_downgrade()
+    public void ApplySentUpdate_progress_transitions_allow_resuming_from_waiting_and_never_clear()
     {
         var t1 = Ask(conversation: "c-t1", at: T10);
         // None -> InProgress
@@ -180,17 +195,17 @@ public class SentUpdateTests : IDisposable
         Assert.True(_svc.ApplySentUpdate(t1.Id, Sent(id: "s3", conversation: "c-t1"), TaskProgress.Waiting, null));
         Assert.Equal(TaskProgress.Waiting, _store.Get(t1.Id)!.Progress);
 
-        // Waiting -> InProgress (never downgrade)
-        Assert.False(_svc.ApplySentUpdate(t1.Id, Sent(id: "s4", conversation: "c-t1"), TaskProgress.InProgress, null));
-        Assert.Equal(TaskProgress.Waiting, _store.Get(t1.Id)!.Progress);
+        // Waiting -> InProgress (owner resumes work)
+        Assert.True(_svc.ApplySentUpdate(t1.Id, Sent(id: "s4", conversation: "c-t1"), TaskProgress.InProgress, null));
+        Assert.Equal(TaskProgress.InProgress, _store.Get(t1.Id)!.Progress);
 
-        // Waiting -> None (never clear)
+        // InProgress -> None (never clear)
         Assert.False(_svc.ApplySentUpdate(t1.Id, Sent(id: "s5", conversation: "c-t1"), TaskProgress.None, null));
-        Assert.Equal(TaskProgress.Waiting, _store.Get(t1.Id)!.Progress);
+        Assert.Equal(TaskProgress.InProgress, _store.Get(t1.Id)!.Progress);
 
         // Null progress with summary still appends comment without changing progress
         Assert.True(_svc.ApplySentUpdate(t1.Id, Sent(id: "s6", conversation: "c-t1"), null, "Sent a follow-up"));
-        Assert.Equal(TaskProgress.Waiting, _store.Get(t1.Id)!.Progress);
+        Assert.Equal(TaskProgress.InProgress, _store.Get(t1.Id)!.Progress);
         Assert.Single(_svc.History(t1.Id), e => e.Kind == TaskEventKind.Comment);
     }
 

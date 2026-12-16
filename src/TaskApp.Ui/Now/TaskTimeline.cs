@@ -7,8 +7,12 @@ namespace TaskApp.Ui.Now;
 /// <summary>One line of the detail page's timeline: a comment, a system line, or the "History starts" marker.</summary>
 /// <param name="When">Empty for a line with no known time (an undated backfilled follow-up, the marker).</param>
 /// <param name="MailId">The mail behind the line, for "Open in Outlook"; null when there is none or it can't be opened.</param>
+/// <param name="IsFirst">True on the top line of a built timeline so the vertical rail does not extend above the first dot.</param>
+/// <param name="IsLast">True on the bottom line of a built timeline so the vertical rail does not extend below the last dot.</param>
+/// <param name="IsHighlight">True for comments and "You replied" so the timeline dot uses the accent brush.</param>
 public sealed record TimelineLine(
-    long Seq, string Text, string When, bool IsComment = false, bool IsMarker = false, string? MailId = null, bool ReadOnly = false)
+    long Seq, string Text, string When, bool IsComment = false, bool IsMarker = false, string? MailId = null, bool ReadOnly = false,
+    bool IsFirst = false, bool IsLast = false, bool IsHighlight = false)
 {
     public bool HasWhen => When.Length > 0;
     public bool HasMail => MailId is not null;
@@ -57,6 +61,11 @@ public static class TaskTimeline
             if (i == markerAt) lines.Add(Marker(newestFirst, clock));
             lines.Add(Line(task, newestFirst[i], clock, canOpenMail, wasSentBack: i < sentBack, readOnly));
         }
+        if (lines.Count > 0)
+        {
+            lines[0] = lines[0] with { IsFirst = true };
+            lines[^1] = lines[^1] with { IsLast = true };
+        }
         return lines;
     }
 
@@ -73,18 +82,22 @@ public static class TaskTimeline
         if (e.Kind == TaskEventKind.Comment)
         {
             var commentAt = e.Cause == TaskEventCause.Mail ? e.SourceAt ?? e.At : e.At;
-            return new TimelineLine(e.Seq, e.Text ?? string.Empty, TaskText.When(commentAt, clock), IsComment: true, ReadOnly: readOnly);
+            var commentMail = e.Cause == TaskEventCause.Mail && canOpenMail && task.SourceKind == SourceKind.Email
+                ? e.SourceId?.Split('#')[0] : null;
+            return new TimelineLine(e.Seq, e.Text ?? string.Empty, TaskText.When(commentAt, clock), IsComment: true,
+                MailId: commentMail is { Length: > 0 } ? commentMail : null, ReadOnly: readOnly, IsHighlight: true);
         }
 
         var text = Text(task, e, clock, wasSentBack);
         if (e.Cause == TaskEventCause.Undo) text = UndonePrefix + char.ToLowerInvariant(text[0]) + text[1..];
         // A mail line is dated by when the mail came; a rebuilt follow-up with no time says nothing rather than guess.
         var undated = e.Cause == TaskEventCause.Backfill && e.Kind == TaskEventKind.SourceAdded && e.SourceAt is null;
-        var byMail = e.Cause == TaskEventCause.Mail || e.Kind is TaskEventKind.Created or TaskEventKind.SourceAdded;
+        var byMail = e.Cause == TaskEventCause.Mail || e.Kind is TaskEventKind.Created or TaskEventKind.SourceAdded or TaskEventKind.Replied;
         var at = byMail ? e.SourceAt ?? e.At : e.At;
-        var mail = canOpenMail && task.SourceKind == SourceKind.Email && e.Kind is TaskEventKind.Created or TaskEventKind.SourceAdded
+        var mail = canOpenMail && task.SourceKind == SourceKind.Email && e.Kind is TaskEventKind.Created or TaskEventKind.SourceAdded or TaskEventKind.Replied
             ? e.SourceId?.Split('#')[0] : null;
-        return new TimelineLine(e.Seq, text, undated ? string.Empty : TaskText.When(at, clock), MailId: mail is { Length: > 0 } ? mail : null, ReadOnly: readOnly);
+        return new TimelineLine(e.Seq, text, undated ? string.Empty : TaskText.When(at, clock),
+            MailId: mail is { Length: > 0 } ? mail : null, ReadOnly: readOnly, IsHighlight: e.Kind == TaskEventKind.Replied);
     }
 
     private static string Text(TaskItem task, TaskEvent e, TimeProvider clock, bool wasSentBack) => e.Kind switch
@@ -133,6 +146,7 @@ public static class TaskTimeline
             _ => $"Chased {e.New} times with no reply",
         },
         TaskEventKind.Answered => e.New is null ? "Asked again; earlier reply set aside" : "New reply on this thread",
+        TaskEventKind.Replied => "You replied",
         _ => e.Kind.ToString(),
     };
 

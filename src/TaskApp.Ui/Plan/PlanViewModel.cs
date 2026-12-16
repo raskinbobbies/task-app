@@ -9,7 +9,8 @@ namespace TaskApp.Ui.Plan;
 /// <summary>One line on the plan screen: the time, the title, and a few words of why (or what it needs).</summary>
 public sealed record PlanRow(string AutomationId, string Time, string Title, string? Detail, bool IsMeeting,
     MeetingPrepBox? Prep = null, AsyncCommand? RecordActionsCommand = null,
-    Guid? TaskId = null, bool CanMoveUp = false, bool CanMoveDown = false)
+    Guid? TaskId = null, bool CanMoveUp = false, bool CanMoveDown = false,
+    TaskUrgency Urgency = TaskUrgency.None)
 {
     public bool HasDetail => !string.IsNullOrEmpty(Detail);
     public bool HasPrep => Prep is not null;
@@ -119,6 +120,7 @@ public sealed class PlanViewModel : Observable
     private readonly Func<string, bool>? _copy;
     private readonly Func<CalendarMeeting, Task>? _recordMeetingActions;
     private List<MeetingPrepBox> _boxes = [];
+    private Dictionary<(string RowId, CalendarMeeting Meeting), AsyncCommand> _actionCommands = [];
     private string? _copilotPrompt, _copilotNotice;
     private bool _promptPreviewOpen;
     private bool _openedForWrapUp;
@@ -370,8 +372,10 @@ public sealed class PlanViewModel : Observable
         var end = Clock(plan.DayEnd);
         var oldBoxes = _boxes;
         _boxes = [];
-        Lines.Clear();
-        WontFit.Clear();
+        var oldActions = _actionCommands;
+        _actionCommands = [];
+        var nextLines = new List<PlanRow>(plan.Lines.Count);
+        var nextWontFit = new List<PlanRow>(Math.Min(plan.WontFit.Count, WontFitShown));
         var taskOrder = plan.Lines.Where(l => l.Task is not null).Select(l => l.Task!.Item.Id)
             .Concat(plan.WontFit.Select(t => t.Item.Id)).ToList();
         var totalTasks = taskOrder.Count;
@@ -379,24 +383,28 @@ public sealed class PlanViewModel : Observable
         foreach (var line in plan.Lines)
         {
             var time = $"{Clock(line.Start)}–{Clock(line.End)}";
-            var id = $"Plan.Line.{Lines.Count + 1}";
+            var id = $"Plan.Line.{nextLines.Count + 1}";
             if (line.Meeting is { } m)
-                Lines.Add(new PlanRow(id, time, m.Title, m.Start <= now ? "Under way now" : null, true,
-                    PrepFor(id, m, ranked, meetings, oldBoxes), ActionsFor(m, meetings)));
+                nextLines.Add(new PlanRow(id, time, m.Title, m.Start <= now ? "Under way now" : null, true,
+                    PrepFor(id, m, ranked, meetings, oldBoxes), ActionsFor(id, m, meetings, oldActions)));
             else
             {
                 var idx = taskIndex++;
-                Lines.Add(new PlanRow(id, time, line.Task!.Item.Summary, WhyText(line.Task), false,
-                    TaskId: line.Task.Item.Id, CanMoveUp: idx > 0, CanMoveDown: idx < totalTasks - 1));
+                nextLines.Add(new PlanRow(id, time, line.Task!.Item.Summary, WhyText(line.Task), false,
+                    TaskId: line.Task.Item.Id, CanMoveUp: idx > 0, CanMoveDown: idx < totalTasks - 1,
+                    Urgency: TaskUrgencyClassifier.Of(line.Task.Item, _clock)));
             }
         }
         foreach (var task in plan.WontFit.Take(WontFitShown))
         {
             var idx = taskIndex++;
-            WontFit.Add(new PlanRow($"Plan.WontFit.{WontFit.Count + 1}", Length(DayPlanner.LengthOf(task.Item.Effort)),
+            nextWontFit.Add(new PlanRow($"Plan.WontFit.{nextWontFit.Count + 1}", Length(DayPlanner.LengthOf(task.Item.Effort)),
                 task.Item.Summary, WhyText(task), false,
-                TaskId: task.Item.Id, CanMoveUp: idx > 0, CanMoveDown: idx < totalTasks - 1));
+                TaskId: task.Item.Id, CanMoveUp: idx > 0, CanMoveDown: idx < totalTasks - 1,
+                Urgency: TaskUrgencyClassifier.Of(task.Item, _clock)));
         }
+        SyncRows(Lines, nextLines);
+        SyncRows(WontFit, nextWontFit);
         _lastPlan = (now, ranked, note, meetings, taskOrder);
 
         var placed = plan.Lines.Count(l => l.Task is not null);
@@ -447,12 +455,19 @@ public sealed class PlanViewModel : Observable
             ranked.Select(r => r.Item), // the owner organising is not "someone else in the meeting": their own tasks aren't "from" them
             organiser is null || source.Attendance == MeetingAttendance.Organizer ? [] : [organiser]);
         var key = $"{busy.Title}|{busy.Start:O}";
+        if (old.FirstOrDefault(b => b.Key == key && b.ToggleId == rowId + ".Prep" && b.ToggleName == $"Prep for Copilot: {busy.Title}" && b.Prompt == prompt) is { } same)
+        {
+            old.Remove(same);
+            _boxes.Add(same);
+            return same;
+        }
         var box = new MeetingPrepBox(key, rowId, busy.Title, prompt, _copy, opened =>
         {
             foreach (var other in _boxes.Where(b => b != opened && b.IsOpen)) other.IsOpen = false; // one open at a time
         });
         if (old.FirstOrDefault(b => b.Key == key && b.IsOpen && b.Prompt == prompt) is { } was)
         {
+            old.Remove(was);
             box.IsOpen = true;
             box.Notice = was.Notice;
         }
@@ -462,15 +477,35 @@ public sealed class PlanViewModel : Observable
 
     /// <summary>The "Actions" command for a non-skipped meeting row, or null when no callback is wired or the meeting is
     /// skipped (solo block, shorter than 10 min, etc.).</summary>
-    private AsyncCommand? ActionsFor(BusyInterval busy, Dictionary<BusyInterval, CalendarMeeting> meetings)
+    private AsyncCommand? ActionsFor(string rowId, BusyInterval busy, Dictionary<BusyInterval, CalendarMeeting> meetings,
+        Dictionary<(string RowId, CalendarMeeting Meeting), AsyncCommand> oldActions)
     {
         if (_recordMeetingActions is null) return null;
         if (!meetings.TryGetValue(busy, out var source) || MeetingEndScheduler.SkipReason(source) is not null) return null;
-        return new AsyncCommand(async () =>
+        var key = (rowId, source);
+        var command = oldActions.TryGetValue(key, out var existing)
+            ? existing
+            : new AsyncCommand(async () =>
+            {
+                try { await _recordMeetingActions(source); }
+                catch (Exception ex) { UiLog.Error("plan meeting actions", ex); }
+            });
+        _actionCommands[key] = command;
+        return command;
+    }
+
+    private static void SyncRows(ObservableCollection<PlanRow> target, List<PlanRow> next)
+    {
+        // Update in place so an unchanged refresh (e.g. the window coming forward) keeps every row's control and focus.
+        for (var i = 0; i < next.Count; i++)
         {
-            try { await _recordMeetingActions(source); }
-            catch (Exception ex) { UiLog.Error("plan meeting actions", ex); }
-        });
+            if (i < target.Count)
+            {
+                if (target[i] != next[i]) target[i] = next[i];
+            }
+            else target.Add(next[i]);
+        }
+        while (target.Count > next.Count) target.RemoveAt(target.Count - 1);
     }
 
     private DateOnly LocalDate(DateTimeOffset at) =>

@@ -58,33 +58,153 @@
                 </MultiDataTrigger>
             </Style.Triggers>
         </Style>
+        <!-- Timeline rail & item styles: left timestamp column, vertical connecting rail with dot, right event/comment content. -->
+        <Style x:Key="Timeline.When" TargetType="TextBlock" BasedOn="{StaticResource Text.Hint}">
+            <Setter Property="HorizontalAlignment" Value="Right"/>
+            <Setter Property="TextAlignment" Value="Right"/>
+            <Setter Property="VerticalAlignment" Value="Top"/>
+            <Setter Property="Margin" Value="0,8,8,8"/>
+            <Setter Property="Typography.NumeralAlignment" Value="Tabular"/>
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding IsComment}" Value="True">
+                    <Setter Property="Margin" Value="0,14,8,8"/>
+                </DataTrigger>
+                <DataTrigger Binding="{Binding HasWhen}" Value="False">
+                    <Setter Property="Visibility" Value="Collapsed"/>
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+        <Style x:Key="Timeline.RailTop" TargetType="Border">
+            <Setter Property="Width" Value="1.5"/>
+            <Setter Property="Height" Value="16"/>
+            <Setter Property="HorizontalAlignment" Value="Center"/>
+            <Setter Property="VerticalAlignment" Value="Top"/>
+            <Setter Property="Background" Value="{DynamicResource Brush.Line}"/>
+            <Setter Property="SnapsToDevicePixels" Value="True"/>
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding IsComment}" Value="True">
+                    <Setter Property="Height" Value="22"/>
+                </DataTrigger>
+                <DataTrigger Binding="{Binding IsMarker}" Value="True">
+                    <Setter Property="Height" Value="11"/>
+                </DataTrigger>
+                <DataTrigger Binding="{Binding IsFirst}" Value="True">
+                    <Setter Property="Visibility" Value="Collapsed"/>
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+        <Style x:Key="Timeline.RailBottom" TargetType="Border">
+            <Setter Property="Width" Value="1.5"/>
+            <Setter Property="HorizontalAlignment" Value="Center"/>
+            <Setter Property="VerticalAlignment" Value="Stretch"/>
+            <Setter Property="Margin" Value="0,16,0,0"/>
+            <Setter Property="Background" Value="{DynamicResource Brush.Line}"/>
+            <Setter Property="SnapsToDevicePixels" Value="True"/>
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding IsComment}" Value="True">
+                    <Setter Property="Margin" Value="0,22,0,0"/>
+                </DataTrigger>
+                <DataTrigger Binding="{Binding IsMarker}" Value="True">
+                    <Setter Property="Margin" Value="0,21,0,0"/>
+                </DataTrigger>
+                <DataTrigger Binding="{Binding IsLast}" Value="True">
+                    <Setter Property="Visibility" Value="Collapsed"/>
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+        <Style x:Key="Timeline.Dot" TargetType="Ellipse">
+            <Setter Property="Width" Value="8"/>
+            <Setter Property="Height" Value="8"/>
+            <Setter Property="HorizontalAlignment" Value="Center"/>
+            <Setter Property="VerticalAlignment" Value="Top"/>
+            <Setter Property="Margin" Value="0,12,0,0"/>
+            <Setter Property="Fill" Value="{DynamicResource Brush.Card}"/>
+            <Setter Property="Stroke" Value="{DynamicResource Brush.Stroke}"/>
+            <Setter Property="StrokeThickness" Value="1.5"/>
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding IsComment}" Value="True">
+                    <Setter Property="Margin" Value="0,18,0,0"/>
+                </DataTrigger>
+                <DataTrigger Binding="{Binding IsHighlight}" Value="True">
+                    <Setter Property="Fill" Value="{DynamicResource Brush.Accent}"/>
+                    <Setter Property="Stroke" Value="{DynamicResource Brush.Accent}"/>
+                </DataTrigger>
+                <DataTrigger Binding="{Binding IsMarker}" Value="True">
+                    <Setter Property="Visibility" Value="Collapsed"/>
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+        <Style x:Key="Timeline.CommentCard" TargetType="Border">
+            <Setter Property="Background" Value="{DynamicResource Brush.ControlFill}"/>
+            <Setter Property="BorderBrush" Value="Transparent"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="CornerRadius" Value="{StaticResource Radius.Small}"/>
+            <Setter Property="Padding" Value="10,7,4,7"/>
+            <Setter Property="Margin" Value="8,4,0,6"/>
+            <Setter Property="Visibility" Value="Collapsed"/>
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding IsComment}" Value="True">
+                    <Setter Property="Visibility" Value="Visible"/>
+                </DataTrigger>
+                <DataTrigger Binding="{Binding Path=(SystemParameters.HighContrast)}" Value="True">
+                    <Setter Property="BorderBrush" Value="{DynamicResource Brush.Stroke}"/>
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+        <Style x:Key="Timeline.SystemText" TargetType="TextBlock" BasedOn="{StaticResource Text.Hint}">
+            <Setter Property="TextWrapping" Value="Wrap"/>
+            <Setter Property="VerticalAlignment" Value="Top"/>
+            <Setter Property="Margin" Value="8,8,0,8"/>
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding IsHighlight}" Value="True">
+                    <Setter Property="Foreground" Value="{DynamicResource Brush.Ink}"/>
+                    <Setter Property="FontWeight" Value="Medium"/>
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
         <DataTemplate x:Key="TimelineLineTemplate" DataType="{x:Type now:TimelineLine}">
-            <Border Style="{StaticResource Row}">
-                <Grid>
-                    <!-- A comment: body text, its time beneath, a delete icon (hidden on read-only earlier-task lines). -->
-                    <DockPanel>
-                        <DockPanel.Style>
-                            <Style TargetType="DockPanel">
-                                <Setter Property="Visibility" Value="Collapsed"/>
-                                <Style.Triggers>
-                                    <DataTrigger Binding="{Binding IsComment}" Value="True">
-                                        <Setter Property="Visibility" Value="Visible"/>
-                                    </DataTrigger>
-                                </Style.Triggers>
-                            </Style>
-                        </DockPanel.Style>
-                        <Button DockPanel.Dock="Right" Style="{StaticResource Button.Icon}" ToolTip="Delete this comment" VerticalAlignment="Top"
-                                Margin="4,-6,-6,-6" ui:ButtonIcon.Data="{StaticResource Icon.Trash}"
-                                Visibility="{Binding CanDelete, Converter={StaticResource Show}}"
-                                Command="{Binding DataContext.DeleteCommentCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
-                                CommandParameter="{Binding}" AutomationProperties.Name="{Binding DeleteName}"
-                                AutomationProperties.AutomationId="Detail.DeleteComment"/>
-                        <StackPanel>
-                            <TextBlock Text="{Binding Text}" TextWrapping="Wrap"/>
-                            <TextBlock Style="{StaticResource Text.Hint}" Text="{Binding When}"/>
-                        </StackPanel>
-                    </DockPanel>
-                    <!-- A system line: smaller, with the time after it; mail lines have Open in Outlook. -->
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <!-- 90 px min, shared across rows so the vertical rail stays straight at every text scale. -->
+                    <ColumnDefinition Width="Auto" MinWidth="90" SharedSizeGroup="TimelineWhen"/>
+                    <ColumnDefinition Width="20"/>
+                    <ColumnDefinition Width="*"/>
+                </Grid.ColumnDefinitions>
+
+                <!-- Left column: formatted date/time; blank when HasWhen is false. -->
+                <TextBlock Grid.Column="0" Style="{StaticResource Timeline.When}" Text="{Binding When}"/>
+
+                <!-- Middle column: continuous vertical connecting rail and circular dot (or horizontal marker tick). -->
+                <Grid Grid.Column="1" IsHitTestVisible="False">
+                    <Border Style="{StaticResource Timeline.RailTop}"/>
+                    <Border Style="{StaticResource Timeline.RailBottom}"/>
+                    <Ellipse Style="{StaticResource Timeline.Dot}"/>
+                    <Border Width="10" Height="1.5" HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,15,0,0"
+                            Background="{DynamicResource Brush.Line}" SnapsToDevicePixels="True"
+                            Visibility="{Binding IsMarker, Converter={StaticResource Show}}"/>
+                </Grid>
+
+                <!-- Right column: comment card, system event line, or history-starts marker. -->
+                <Grid Grid.Column="2">
+                    <!-- A comment: subtle surface card with body text, optional Open in Outlook (mail-sourced) and a delete icon. -->
+                    <Border Style="{StaticResource Timeline.CommentCard}">
+                        <DockPanel>
+                            <Button DockPanel.Dock="Right" Style="{StaticResource Button.Icon}" ToolTip="Delete this comment" VerticalAlignment="Top"
+                                    Margin="2,-6,0,-6" ui:ButtonIcon.Data="{StaticResource Icon.Trash}"
+                                    Visibility="{Binding CanDelete, Converter={StaticResource Show}}"
+                                    Command="{Binding DataContext.DeleteCommentCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                    CommandParameter="{Binding}" AutomationProperties.Name="{Binding DeleteName}"
+                                    AutomationProperties.AutomationId="Detail.DeleteComment"/>
+                            <Button DockPanel.Dock="Right" Style="{StaticResource Button.Icon}" ToolTip="Open in Outlook" VerticalAlignment="Top"
+                                    Margin="2,-6,0,-6" ui:ButtonIcon.Data="{StaticResource Icon.ExternalLink}"
+                                    Visibility="{Binding HasMail, Converter={StaticResource Show}}"
+                                    Command="{Binding DataContext.OpenInOutlookCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                    CommandParameter="{Binding}" AutomationProperties.Name="{Binding OpenName}"
+                                    AutomationProperties.AutomationId="Detail.OpenInOutlook"/>
+                            <TextBlock Style="{StaticResource Text.Body}" Text="{Binding Text}" AutomationProperties.Name="{Binding Display}"/>
+                        </DockPanel>
+                    </Border>
+                    <!-- A system line: quiet caption text ("You replied" highlighted in Ink) with optional Open in Outlook. -->
                     <DockPanel>
                         <DockPanel.Style>
                             <Style TargetType="DockPanel">
@@ -99,19 +219,23 @@
                                 </Style.Triggers>
                             </Style>
                         </DockPanel.Style>
-                        <Button DockPanel.Dock="Right" Style="{StaticResource Button.Icon}" ToolTip="Open in Outlook" VerticalAlignment="Center"
-                                Margin="4,-6,-6,-6" ui:ButtonIcon.Data="{StaticResource Icon.ExternalLink}"
+                        <Button DockPanel.Dock="Right" Style="{StaticResource Button.Icon}" ToolTip="Open in Outlook" VerticalAlignment="Top"
+                                Margin="4,0,4,0" ui:ButtonIcon.Data="{StaticResource Icon.ExternalLink}"
                                 Visibility="{Binding HasMail, Converter={StaticResource Show}}"
                                 Command="{Binding DataContext.OpenInOutlookCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
                                 CommandParameter="{Binding}" AutomationProperties.Name="{Binding OpenName}"
                                 AutomationProperties.AutomationId="Detail.OpenInOutlook"/>
-                        <TextBlock Style="{StaticResource Text.Hint}" Text="{Binding Display}" TextWrapping="Wrap" VerticalAlignment="Center"/>
+                        <TextBlock Style="{StaticResource Timeline.SystemText}" Text="{Binding Text}" AutomationProperties.Name="{Binding Display}"/>
                     </DockPanel>
-                    <!-- "History starts Mon 8 Dec": above the lines rebuilt from what Task kept. -->
-                    <TextBlock Style="{StaticResource Text.Hint}" Text="{Binding Text}" TextWrapping="Wrap"
-                               Visibility="{Binding IsMarker, Converter={StaticResource Show}}"/>
+                    <!-- "History starts Mon 8 Dec": subtle horizontal divider cleanly interrupting the rail. -->
+                    <DockPanel Margin="8,8,0,8" Visibility="{Binding IsMarker, Converter={StaticResource Show}}">
+                        <TextBlock DockPanel.Dock="Left" Style="{StaticResource Text.Hint}" Text="{Binding Text}" TextWrapping="Wrap"
+                                   AutomationProperties.Name="{Binding Display}"/>
+                        <Border Height="1" Background="{DynamicResource Brush.Line}" VerticalAlignment="Center" Margin="8,1,0,0"
+                                SnapsToDevicePixels="True"/>
+                    </DockPanel>
                 </Grid>
-            </Border>
+            </Grid>
         </DataTemplate>
     </UserControl.Resources>
     <DockPanel KeyboardNavigation.TabNavigation="Local">
@@ -142,6 +266,12 @@
                     <TextBlock Style="{StaticResource Text.Hint}" Text="{Binding AskedAgainDetail}" VerticalAlignment="Center"
                                TextWrapping="Wrap" AutomationProperties.AutomationId="Detail.AskedAgainDetail"/>
                 </WrapPanel>
+                <!-- A closed task: its state in colour (green Done, muted rose Dropped / Not for me); collapsed while open. -->
+                <Border Style="{StaticResource Pill.Closed}" Tag="{Binding ClosedKind}" Margin="0,4,0,2" HorizontalAlignment="Left"
+                        AutomationProperties.AutomationId="Detail.ClosedPill">
+                    <TextBlock Style="{StaticResource Text.ClosedPill}" Tag="{Binding ClosedKind}" Text="{Binding ClosedLabel}"
+                               AutomationProperties.Name="{Binding ClosedLabel, StringFormat='Task is {0}'}"/>
+                </Border>
                 <TextBlock Style="{StaticResource Text.Title}" Text="{Binding Summary}" AutomationProperties.HeadingLevel="Level1"
                            AutomationProperties.AutomationId="Detail.Summary" TextTrimming="CharacterEllipsis"
                            ui:TextLines.Max="3" ui:TextLines.ToolTipIfTrimmed="True" Margin="0,4,0,0"/>
@@ -187,10 +317,10 @@
                         <Button Style="{StaticResource Button.Secondary}" Content="Still waiting" Margin="0,0,6,6" ToolTip="Ask again in two working days" Click="OnRowActionClick"
                                 Command="{Binding StillWaitingCommand}" Visibility="{Binding IsOpenAsk, Converter={StaticResource Show}}"
                                 AutomationProperties.Name="{Binding Row.StillWaitingName}" AutomationProperties.AutomationId="Detail.StillWaiting"/>
-                        <Button x:Name="StartButton" Style="{StaticResource Button.Secondary}" Content="Start 10 min" Margin="0,0,6,6"
-                                ui:ButtonIcon.Data="{StaticResource Icon.Play}" ToolTip="Start a 10-minute focus on this task"
+                        <Button x:Name="StartButton" Style="{StaticResource Button.Secondary}" Content="Launch in Focus" Margin="0,0,6,6"
+                                ui:ButtonIcon.Data="{StaticResource Icon.Play}" ToolTip="Launch this task in Focus"
                                 Command="{Binding StartCommand}" Visibility="{Binding CanStart, Converter={StaticResource Show}}"
-                                AutomationProperties.Name="Start 10 min" AutomationProperties.AutomationId="Detail.Start"/>
+                                AutomationProperties.Name="Launch in Focus" AutomationProperties.AutomationId="Detail.Start"/>
                         <Button Style="{StaticResource Button.Secondary}" Content="Done" Margin="0,0,6,6" PreviewMouseLeftButtonDown="OnDoneMouseDown"
                                 Command="{Binding DoneCommand}" Visibility="{Binding CanDone, Converter={StaticResource Show}}"
                                 ToolTip="Mark this task done" AutomationProperties.Name="{Binding DoneName}"
@@ -365,11 +495,13 @@
                                         Command="{Binding OpenEarlierCommand}" ToolTip="{Binding EarlierSummary}"
                                         AutomationProperties.Name="{Binding OpenEarlierName}" AutomationProperties.AutomationId="Detail.Earlier.Open"/>
                                 <ItemsControl ItemsSource="{Binding EarlierLines}" ItemTemplate="{StaticResource TimelineLineTemplate}" Focusable="False"
+                                              Grid.IsSharedSizeScope="True"
                                               AutomationProperties.Name="Earlier task history, newest first" AutomationProperties.AutomationId="Detail.Earlier.Lines"/>
                             </StackPanel>
                         </Border>
                     </StackPanel>
                     <ItemsControl ItemsSource="{Binding Lines}" ItemTemplate="{StaticResource TimelineLineTemplate}" Focusable="False"
+                                  Grid.IsSharedSizeScope="True"
                                   AutomationProperties.Name="Timeline, newest first" AutomationProperties.AutomationId="Detail.Timeline"/>
                 </StackPanel>
             </StackPanel>

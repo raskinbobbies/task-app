@@ -14,7 +14,7 @@ public sealed record DoneRow(Guid Id, string Summary)
 }
 
 /// <summary>One slipped task: its summary and why it slipped ("Due Tue 9 Dec · snoozed 4 times").</summary>
-public sealed record SlippedRow(Guid Id, string Summary, string Detail);
+public sealed record SlippedRow(Guid Id, string Summary, string Detail, TaskUrgency Urgency = TaskUrgency.None);
 
 /// <summary>One contact the owner owes: the name (<see cref="FullName"/> adds the address), "3 open · oldest 5 days",
 /// and what a screen reader says.</summary>
@@ -272,7 +272,7 @@ public sealed class WeekViewModel : Observable
             _slippedCount = review.Slipped.Count;
             Replace(Done, review.Done.Take(Shown).Select(t => new DoneRow(t.Id, t.Summary)));
             ShowDays(review);
-            Replace(Slipped, review.Slipped.Take(Shown).Select(s => new SlippedRow(s.Task.Id, s.Task.Summary, Reason(s))));
+            Replace(Slipped, review.Slipped.Take(Shown).Select(s => new SlippedRow(s.Task.Id, s.Task.Summary, Reason(s), TaskUrgencyClassifier.Of(s.Task, _clock))));
             Replace(Owed, review.Owed.Select(o => OwedRowFor(o, names, contacts)));
             (_maxBack, _loaded) = (review.MaxWeeksBack, true);
             Status = null;

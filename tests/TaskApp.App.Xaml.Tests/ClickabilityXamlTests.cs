@@ -1,0 +1,82 @@
+using System.Runtime.CompilerServices;
+using System.Xml.Linq;
+
+namespace TaskApp.App.Xaml.Tests;
+
+/// <summary>Static XAML checks for button clickability surfaces and clickable task-row affordances.</summary>
+public class ClickabilityXamlTests
+{
+    private const string P = "http://schemas.microsoft.com/winfx/2006/xaml/presentation";
+    private const string X = "http://schemas.microsoft.com/winfx/2006/xaml";
+    private static readonly XName Key = XName.Get("Key", X);
+    private static readonly XName Name = XName.Get("Name", X);
+
+    private static string AppDir([CallerFilePath] string here = "") =>
+        Path.GetFullPath(Path.Combine(Path.GetDirectoryName(here)!, "..", "..", "src", "TaskApp.App"));
+
+    private static XDocument Load(string rel) => XDocument.Load(Path.Combine(AppDir(), rel));
+    private static XElement Style(XDocument doc, string key) => doc.Descendants(XName.Get("Style", P)).Single(s => (string?)s.Attribute(Key) == key);
+    private static Dictionary<string, string?> Setters(XElement style) =>
+        style.Elements(XName.Get("Setter", P)).ToDictionary(s => (string)s.Attribute("Property")!, s => (string?)s.Attribute("Value"));
+
+    [Theory]
+    [InlineData("Button.Ghost")]
+    [InlineData("Button.Ghost.Small")]
+    public void Ghost_buttons_have_resting_surface_hairline_border_and_hover_stroke(string key)
+    {
+        var style = Style(Load("Styles/Controls.xaml"), key);
+        var setters = Setters(style);
+        Assert.Equal("{DynamicResource Brush.ControlFill}", setters["Background"]);
+        Assert.Equal("{DynamicResource Brush.Line}", setters["BorderBrush"]);
+        Assert.Equal("{DynamicResource Brush.Ink}", setters["Foreground"]);
+        Assert.Contains(style.Descendants(XName.Get("Setter", P)),
+            s => (string?)s.Attribute("Property") == "BorderBrush" && (string?)s.Attribute("Value") == "{DynamicResource Brush.Stroke}");
+    }
+
+    [Fact]
+    public void Derived_link_and_caption_styles_keep_expected_hierarchy_and_surfaces()
+    {
+        var doc = Load("Styles/Controls.xaml");
+        Assert.Equal("{StaticResource Button.Ghost}", (string?)Style(doc, "Button.Quiet").Attribute("BasedOn"));
+        Assert.Equal("{StaticResource Button.Ghost}", (string?)Style(doc, "Button.Icon").Attribute("BasedOn"));
+        Assert.Equal("{StaticResource Button.Ghost.Small}", (string?)Style(doc, "Button.Back").Attribute("BasedOn"));
+
+        var link = Style(doc, "Button.Link");
+        var linkSetters = Setters(link);
+        Assert.Equal("{StaticResource Button.Secondary}", (string?)link.Attribute("BasedOn"));
+        Assert.Equal("{DynamicResource Brush.Accent}", linkSetters["Foreground"]);
+        Assert.Equal("Transparent", linkSetters["Background"]);
+        Assert.Equal("Transparent", linkSetters["BorderBrush"]);
+        Assert.Contains(link.Descendants(XName.Get("Setter", P)),
+            s => (string?)s.Attribute("Property") == "Background" && (string?)s.Attribute("Value") == "{DynamicResource Brush.AccentSoft}");
+
+        foreach (var key in new[] { "Button.Caption", "Button.Caption.Close" })
+        {
+            var setters = Setters(Style(doc, key));
+            Assert.DoesNotContain("Background", setters.Keys);
+            Assert.DoesNotContain("BorderBrush", setters.Keys);
+        }
+    }
+
+    [Fact]
+    public void Clickable_task_rows_have_hand_cursor_hover_surface_and_chevrons()
+    {
+        var plan = Load("Plan/PlanView.xaml");
+        Assert.Equal("{StaticResource Button.Row}", (string?)Style(plan, "TaskRowButton").Attribute("BasedOn"));
+        var row = plan.Descendants(XName.Get("DataTemplate", P)).Single(t => (string?)t.Attribute(Key) == "Row");
+        var meeting = row.Descendants(XName.Get("StackPanel", P)).Single(p => (string?)p.Attribute("Style") == "{StaticResource MeetingRowContent}");
+        var task = row.Descendants(XName.Get("Button", P)).Single(b => (string?)b.Attribute("Style") == "{StaticResource TaskRowButton}");
+        Assert.DoesNotContain(meeting.Descendants(), e => (string?)e.Attribute(Name) == "TaskChevron");
+        Assert.Contains(task.Descendants(), e => (string?)e.Attribute(Name) == "TaskChevron");
+
+        var wideRow = Style(Load("Now/AllTasksView.xaml"), "WideRow");
+        Assert.Equal("Hand", Setters(wideRow)["Cursor"]);
+        Assert.Contains(wideRow.Descendants(XName.Get("Setter", P)),
+            s => (string?)s.Attribute("TargetName") == "Chrome" && (string?)s.Attribute("Property") == "Background" && (string?)s.Attribute("Value") == "{DynamicResource Brush.ControlFill}");
+
+        var weekButtons = Load("Week/WeekView.xaml").Descendants(XName.Get("Button", P))
+            .Where(b => ((string?)b.Attribute("Command"))?.Contains("OpenTaskCommand") == true).ToList();
+        Assert.Equal(2, weekButtons.Count);
+        Assert.All(weekButtons, b => Assert.Equal("{StaticResource Button.Row}", (string?)b.Attribute("Style")));
+    }
+}

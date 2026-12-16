@@ -10,7 +10,7 @@ public class TaskStoreTests
     public void New_store_is_at_latest_schema_version()
     {
         using var store = TaskStore.InMemory();
-        Assert.Equal(15, TaskStore.LatestVersion);
+        Assert.Equal(16, TaskStore.LatestVersion);
         Assert.Equal(TaskStore.LatestVersion, store.SchemaVersion);
     }
 
@@ -721,6 +721,46 @@ public class TaskStoreTests
             Assert.False(store.MarkSentUpdate("sent-15", old.Id, Fx.Wed10am.AddMinutes(5)));
         }
         Assert.Equal(1L, file.Scalar("SELECT COUNT(*) FROM sent_updates;"));
+    }
+
+    [Fact]
+    public void Migrating_a_v15_file_to_v16_keeps_history_and_takes_replied_events()
+    {
+        using var file = new TempDb();
+        file.Run(string.Join('\n', MigrationSteps().Take(15)) + OldRow + $"""
+            INSERT INTO task_events (task_id, at, kind, cause, source_id, source_at, old, new, text) VALUES
+              ('{OldId}', '2025-12-01T08:00:00.0000000+00:00', 'state', 'owner', 'm1', '2025-12-01T07:00:00.0000000+00:00', 'new', 'active', NULL),
+              ('{OldId}', '2025-12-01T09:00:00.0000000+00:00', 'comment', 'owner', NULL, NULL, NULL, NULL, 'Deleted later');
+            DELETE FROM task_events WHERE seq = 2;
+            PRAGMA user_version = 15;
+            """);
+
+        using (var store = TaskStore.Open(file.Path))
+        {
+            Assert.Equal(TaskStore.LatestVersion, store.SchemaVersion);
+            Assert.StartsWith($"schema v15 -> v{TaskStore.LatestVersion} in ", store.MigrationNote);
+            Assert.True(File.Exists($"{file.Path}.v15.bak"));
+            var old = store.Get(Guid.Parse(OldId))!;
+            var repliedAt = new DateTimeOffset(2025, 12, 1, 10, 30, 0, TimeSpan.Zero);
+            var seq = store.Atomic(() => store.AppendEvent(new TaskEvent
+            {
+                TaskId = old.Id,
+                At = repliedAt.AddMinutes(1),
+                Kind = TaskEventKind.Replied,
+                Cause = TaskEventCause.Mail,
+                SourceId = "sent-16",
+                SourceAt = repliedAt,
+                Text = "Sam Rivers",
+            }));
+            Assert.True(seq > 2); // the deleted comment's seq stays unused
+            var replied = Assert.Single(store.Events(old.Id), e => e.Kind == TaskEventKind.Replied);
+            Assert.Equal((TaskEventCause.Mail, "sent-16", (DateTimeOffset?)repliedAt, "Sam Rivers"),
+                (replied.Cause, replied.SourceId, replied.SourceAt, replied.Text));
+        }
+
+        Assert.Equal(1L, file.Scalar("SELECT COUNT(*) FROM sqlite_master WHERE name = 'ix_task_events_task';"));
+        Assert.Equal(0L, file.Scalar("SELECT COUNT(*) FROM sqlite_master WHERE name = 'task_events_v16';"));
+        Assert.Equal(0L, file.Scalar("SELECT COUNT(*) FROM sqlite_sequence WHERE name = 'task_events_v16';"));
     }
 
     [Fact]

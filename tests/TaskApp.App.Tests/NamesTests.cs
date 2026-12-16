@@ -25,9 +25,16 @@ public class NamesTests
         Assert.Equal(["More actions", "More actions"], Buttons(t, "Now.More").Concat(Buttons(t, "Now.EndedMore"))
             .Select(AutomationProperties.GetName));
         Assert.Equal("Stop for now", One(t, "Copilot.Card.DoneForNow").Content);
+        Assert.Equal("Launch in Focus", One(t, "Now.Start").Content);
+        Assert.Equal("Launch in Focus", One(t, "Now.Start.WithReply").Content);
+        Assert.Equal("Keep going", One(t, "Now.KeepGoing").Content);
+        Assert.Equal("Launch in Focus", One(t, "Detail.Start").Content);
+        Assert.Equal("Launch in Focus", AutomationProperties.GetName(One(t, "Detail.Start")));
 
         foreach (var (id, tip) in new[]
         {
+            ("Now.Start", "Launch in Focus (F or Enter)"), ("Now.Start.WithReply", "Launch in Focus (F)"),
+            ("Now.KeepGoing", "Keep going (F or Enter)"), ("Detail.Start", "Launch this task in Focus"),
             ("Triage.Undo", "Undo (U)"), ("Triage.OpenInOutlook", "Open in Outlook (O)"), ("Triage.Keep", "Keep (K or Enter)"),
             ("Triage.Snooze", "Snooze till tomorrow (S)"), ("Triage.NotForMe", "Not for me (N)"), ("Triage.Done", "Already done (D)"),
             ("Triage.KeepGoing", "Keep going (G)"), ("EndOfDay.Carry", "Carry over (C or Enter)"), ("EndOfDay.Undo", "Undo (U)"),

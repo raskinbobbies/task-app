@@ -28,6 +28,15 @@ public sealed class OutlookConnection : IDisposable
     private readonly Thread _thread;
     private readonly bool _launchIfNotRunning;
     private object? _app;
+    private Action<dynamic>? _onAttached;
+    private Action? _onDetaching;
+
+    /// <summary>Registers STA-thread lifecycle hooks invoked when Outlook attaches/reconnects and before detaching/disposing.</summary>
+    internal void OnConnectionLifecycle(Action<dynamic> onAttached, Action onDetaching)
+    {
+        _onAttached += onAttached;
+        _onDetaching += onDetaching;
+    }
 
     public OutlookConnection(bool launchIfNotRunning = false, TimeProvider? clock = null)
     {
@@ -187,8 +196,7 @@ public sealed class OutlookConnection : IDisposable
     private void Loop()
     {
         _queue.Run();
-        Com.Release(_app);
-        _app = null;
+        ResetApp();
     }
 
     private object App()
@@ -204,7 +212,10 @@ public sealed class OutlookConnection : IDisposable
             throw new OutlookUnavailableException(OutlookStatus.Failed,
                 "Couldn't attach to Outlook. Outlook and this app may be running at different privilege levels (one as administrator).", e);
         }
-        return _app ?? throw new OutlookUnavailableException(OutlookStatus.Failed, "Outlook returned no application object.");
+        if (_app is null) throw new OutlookUnavailableException(OutlookStatus.Failed, "Outlook returned no application object.");
+        try { _onAttached?.Invoke(_app); }
+        catch (Exception e) { Trace.TraceWarning($"Outlook attach hook failed: {e.Message}"); }
+        return _app;
     }
 
     private Exception Translate(Exception e)
@@ -248,6 +259,8 @@ public sealed class OutlookConnection : IDisposable
 
     private void ResetApp()
     {
+        try { _onDetaching?.Invoke(); }
+        catch (Exception e) { Trace.TraceWarning($"Outlook detach hook failed: {e.Message}"); }
         Com.Release(_app);
         _app = null;
     }

@@ -262,7 +262,9 @@ public class CopilotImportViewModelTests : IDisposable
         var vm = await Pasted(Deck);
 
         Assert.Equal("Copilot found 1: 1 looks like a task you have", vm.SummaryLine);
-        Assert.True(vm.Current!.HasSameAs);
+        Assert.False(vm.Current!.IsClosedMatch);
+        Assert.Null(vm.Current.ClosedMatchNote);
+        Assert.True(vm.Current.HasSameAs);
         Assert.Equal("\"Send the deck to the finance team\"", vm.Current.SameAsText);
         Assert.True(vm.SameAsCommand.CanExecute(null));
 
@@ -271,6 +273,91 @@ public class CopilotImportViewModelTests : IDisposable
         Assert.Null(vm.Current);
         Assert.DoesNotContain(_h.Service.RankActive(false), r => r.Item.Id != mine.Id);
         Assert.Contains(_h.Service.History(mine.Id), e => e.Kind == TaskEventKind.Comment && e.Text!.StartsWith("From Copilot: "));
+    }
+
+    [Fact]
+    public async Task A_card_matching_a_recently_done_task_shows_Already_done_and_offers_Skip_or_Add_anyway()
+    {
+        var done = _h.Add("Send the deck to the finance team", requester: "Avery Quinn");
+        _h.Service.Done(done.Id);
+        var doneToo = _h.Add("Book the budget review room", requester: "Robin Hale");
+        _h.Service.Done(doneToo.Id);
+        _h.Clock.Advance(TimeSpan.FromDays(2));
+
+        var vm = await Pasted(Deck, Budget);
+
+        Assert.Equal("Copilot found 2: 2 look like closed tasks", vm.SummaryLine);
+        Assert.True(vm.Current!.IsClosedMatch);
+        Assert.Equal("Already done 2 days ago — \"Send the deck to the finance team\"", vm.Current.ClosedMatchNote);
+        Assert.False(vm.Current.HasSameAs);
+        Assert.False(vm.SameAsCommand.CanExecute(null));
+
+        await vm.DismissCommand.ExecuteAsync(); // Skip the first closed match
+        Assert.Empty(_h.Service.RankActive(false));
+
+        // Add anyway on the second closed match creates a new active task while keeping the done one closed.
+        Assert.True(vm.Current!.IsClosedMatch);
+        Assert.Equal("Already done 2 days ago — \"Book the budget review room\"", vm.Current.ClosedMatchNote);
+        await vm.KeepCommand.ExecuteAsync();
+
+        Assert.Null(vm.Current);
+        var added = Assert.Single(_h.Service.RankActive(false)).Item;
+        Assert.NotEqual(doneToo.Id, added.Id);
+        Assert.Equal(TaskState.Done, _h.Service.Get(doneToo.Id)!.State);
+    }
+
+    [Fact]
+    public async Task A_card_matching_a_task_done_today_or_yesterday_formats_the_day_naturally()
+    {
+        var yesterday = _h.Add("Book the budget review room", requester: "Robin Hale");
+        _h.Service.Done(yesterday.Id);
+        _h.Clock.Advance(TimeSpan.FromDays(1));
+        var today = _h.Add("Send the deck to the finance team", requester: "Avery Quinn");
+        _h.Service.Done(today.Id);
+
+        var vm = await Pasted(Deck, Budget);
+
+        Assert.Equal("Already done today — \"Send the deck to the finance team\"", vm.Current!.ClosedMatchNote);
+        await vm.DismissCommand.ExecuteAsync();
+        Assert.Equal("Already done yesterday — \"Book the budget review room\"", vm.Current!.ClosedMatchNote);
+    }
+
+    [Fact]
+    public async Task A_card_matching_a_recently_dropped_or_not_mine_task_shows_the_matching_closed_label()
+    {
+        var dropped = _h.Add("Send the deck to the finance team", requester: "Avery Quinn");
+        _h.Service.Drop(dropped.Id);
+        var notMine = _h.Add("Book the budget review room", requester: "Robin Hale");
+        _h.Service.NotMine(notMine.Id);
+        _h.Clock.Advance(TimeSpan.FromDays(2));
+
+        var vm = await Pasted(Deck, Budget);
+
+        Assert.True(vm.Current!.IsClosedMatch);
+        Assert.False(vm.Current.HasSameAs);
+        Assert.Equal("Already dropped 2 days ago — \"Send the deck to the finance team\"", vm.Current.ClosedMatchNote);
+        await vm.DismissCommand.ExecuteAsync();
+
+        Assert.True(vm.Current!.IsClosedMatch);
+        Assert.False(vm.Current.HasSameAs);
+        Assert.Equal("Marked not for me 2 days ago — \"Book the budget review room\"", vm.Current.ClosedMatchNote);
+    }
+
+    [Fact]
+    public async Task Exact_link_match_against_a_closed_task_still_auto_skips_without_a_card()
+    {
+        var vm = await Pasted(WithLink(TeamsLink));
+        await vm.KeepCommand.ExecuteAsync();
+        var task = Assert.Single(_h.Service.RankActive(false)).Item;
+        _h.Service.Done(task.Id);
+        _h.Clock.Advance(TimeSpan.FromDays(2));
+
+        _host.Clipboard = Answer(WithLink("https://teams.microsoft.com/l/message/19%3Aabc/123?tenantId=z"));
+        await vm.PasteCommand.ExecuteAsync();
+
+        Assert.Equal("Copilot found 1: 1 already in Task", vm.SummaryLine);
+        Assert.Null(vm.Current);
+        Assert.Empty(_h.Service.PendingProposals());
     }
 
     [Fact]

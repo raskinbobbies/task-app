@@ -41,8 +41,11 @@ public class WideSidebarTests
 
         Assert.Equal("Active", t.Nav("Nav.Now").Tag);
 
-        // Tighter 6-item sidebar: Triage and Ask Copilot are subviews under Now, not sidebar items.
-        Assert.DoesNotContain(Descendants(t.Window).OfType<Button>(), b => AutomationProperties.GetAutomationId(b) is "Nav.Triage" or "Nav.Copilot" or "Nav.AskedAgain");
+        // Five items, no Today: it is the right half of Now. Triage and Ask Copilot are subviews under Now, not sidebar items.
+        Assert.DoesNotContain(Descendants(t.Window).OfType<Button>(), b => AutomationProperties.GetAutomationId(b) is "Nav.Triage" or "Nav.Copilot" or "Nav.AskedAgain" or "Nav.Plan");
+        Assert.Equal(["Nav.Now", "Nav.AllTasks", "Nav.Waiting", "Nav.Contacts", "Nav.Week"],
+            Descendants((DependencyObject)t.Window.FindName("Sidebar")).OfType<Button>()
+                .Select(AutomationProperties.GetAutomationId).Where(id => id.StartsWith("Nav.") && id is not ("Nav.AddTask" or "Nav.Settings")));
 
         // While on Triage or Ask Copilot, Now stays Active in the sidebar and switching via the segmented tabs works.
         await t.Window.SwitchTo(Screen.Triage);
@@ -79,16 +82,16 @@ public class WideSidebarTests
         Assert.Equal(Screen.Week, t.Window.Screen);
         Assert.Equal("Active", t.Nav("Nav.Week").Tag);
 
-        await t.Click("Nav.Plan");
-        Assert.Equal(Screen.Plan, t.Window.Screen);
-        Assert.Equal("Active", t.Nav("Nav.Plan").Tag);
-        Assert.Equal("Today", AutomationProperties.GetName(t.Nav("Nav.Plan")));
+        // Today and End of day are on Now (wide): asking for either shows Now, and Now is the active item.
+        foreach (var today in new[] { Screen.Plan, Screen.EndOfDay })
+        {
+            await t.Window.SwitchTo(today);
+            await t.Settle();
+            Assert.Equal(Screen.Now, t.Window.Screen);
+            Assert.Equal("Active", t.Nav("Nav.Now").Tag);
+        }
 
-        await t.Window.SwitchTo(Screen.EndOfDay);
-        await t.Settle();
-        Assert.Equal(Screen.Plan, t.Window.Screen);
-        Assert.Equal("Active", t.Nav("Nav.Plan").Tag);
-
+        await t.Click("Nav.Week");
         await t.Click("Nav.Now");
         Assert.Equal(Screen.Now, t.Window.Screen);
         Assert.Equal("Active", t.Nav("Nav.Now").Tag);

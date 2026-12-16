@@ -153,20 +153,18 @@ public class FocusAfterActionsTests
     });
 
     [SkippableFact]
-    public void Esc_on_Plan_closes_the_prep_box_first_and_gives_focus_to_its_icon() => Run(async t =>
+    public void Esc_on_Today_beside_the_card_closes_the_prep_box_and_gives_focus_to_its_icon() => Run(async t =>
     {
         var closed = false;
         t.Plan.Closed += () => closed = true;
-        await t.Open(Screen.Plan);
+        await t.Open(Screen.Now);
         await t.PressFirst(id => id.EndsWith(".Prep", StringComparison.Ordinal));
         await t.FocusFirst(id => id.EndsWith(".Prep.Prompt", StringComparison.Ordinal));
 
         await t.Key(Key.Escape);
         Assert.False(closed);
         await t.Until(() => t.FocusedId.EndsWith(".Prep", StringComparison.Ordinal));
-
-        await t.Key(Key.Escape);
-        Assert.True(closed);
+        Assert.Equal(Screen.Now, t.Window.Screen); // Esc was the prep box's: Now does not hide the window for it
     });
 
     [SkippableFact]

@@ -59,6 +59,30 @@ public sealed record TaskRow(Guid Id, string Summary, string Explanation)
 
     /// <summary>What a screen reader hears for the badge ("Asked again by Sam, today").</summary>
     public string? AskedAgainSpoken { get; init; }
+
+    /// <summary>Visual urgency level based on due date or time elapsed since the ask.</summary>
+    public TaskUrgency Urgency { get; init; }
+
+    /// <summary>A done task (history rows): green bar and "Done" pill, muted text. False for open rows.</summary>
+    public bool IsDone { get; init; }
+
+    /// <summary>A dropped or "Not for me" task (history rows): muted rose bar and pill, muted text. False for open rows.</summary>
+    public bool IsDropped { get; init; }
+
+    /// <summary>The pill: "Done", "Dropped" or "Not for me"; null for an open row.</summary>
+    public string? ClosedLabel { get; init; }
+
+    public bool IsClosedRow => IsDone || IsDropped;
+
+    /// <summary>What the left bar's style reads: "Done", "Dropped", or "" (open row: the urgency bar shows instead).</summary>
+    public string ClosedKind => IsDone ? "Done" : IsDropped ? "Dropped" : string.Empty;
+
+    /// <summary>Marks the row with a closed task's state.</summary>
+    internal TaskRow Closed(TaskItem task)
+    {
+        var mark = ClosedMark.Of(task);
+        return this with { IsDone = mark.IsDone, IsDropped = mark.IsDropped, ClosedLabel = mark.Label };
+    }
 }
 
 /// <summary>One contact in the filter menu.</summary>
@@ -544,6 +568,7 @@ public sealed partial class AllTasksViewModel : Observable
                     ReplyId = _replyOpener is null ? null : offer?.ReplyId,
                     IsAskedAgain = chased,
                     AskedAgainSpoken = chased ? TaskText.AskedAgainSpoken(h.Item, TaskText.RequesterOf(h.Item, contactsById), _clock) : null,
+                    Urgency = TaskUrgencyClassifier.Of(h.Item, _clock),
                 };
             }
             // "Asked again": open tasks asked again since the owner's last action, newest first.
@@ -561,9 +586,10 @@ public sealed partial class AllTasksViewModel : Observable
             Fill(Rows, _askedAgainOnly ? [.. AskedAgainRows] : _openRows);
             Fill(OwnWaitingRows, ranked.Where(h => h.Item.Progress == TaskProgress.Waiting).Select(OwedRow).ToList());
             Fill(WaitingRows, waiting.Select(w =>
-                Waiting.Row(w.Item, w.Explanation ?? OpenState(w.Item), offers.GetValueOrDefault(w.Item.Id))).ToList());
+                Waiting.Row(w.Item, w.Explanation ?? OpenState(w.Item), offers.GetValueOrDefault(w.Item.Id),
+                    TaskUrgencyClassifier.Of(w.Item, _clock))).ToList());
             Waiting.Prune();
-            Fill(HistoryRows, closed?.Items.Select(t => new TaskRow(t.Id, t.Summary, ClosedState(t))).ToList() ?? []);
+            Fill(HistoryRows, closed?.Items.Select(t => new TaskRow(t.Id, t.Summary, ClosedState(t)).Closed(t)).ToList() ?? []);
             _historyMore = closed?.HasMore ?? false;
             FillListRows((contactId, text, _askedAgainOnly));
         }

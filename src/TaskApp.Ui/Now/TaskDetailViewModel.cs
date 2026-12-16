@@ -67,7 +67,7 @@ public sealed class TaskDetailViewModel : Observable
     /// <summary>"Back": the view returns to where it came from.</summary>
     public event Action? Closed;
 
-    /// <summary>"Start 10 min": pins this task on Now, starts the 10-minute focus timer, and switches to Now.</summary>
+    /// <summary>"Launch in Focus": pins this task on Now, starts the focus timer, and switches to Now.</summary>
     public event Action<Guid>? StartRequested;
 
     /// <summary>Wires "Open in Outlook" on mail lines (null: no buttons). Set before <see cref="OpenAsync"/>.</summary>
@@ -170,6 +170,9 @@ public sealed class TaskDetailViewModel : Observable
     public string Summary => _task?.Summary ?? string.Empty;
     public bool HasTask => _task is not null;
 
+    /// <summary>Visual urgency of the shown task based on due date or time elapsed since the ask.</summary>
+    public TaskUrgency Urgency => _task is { } task ? TaskUrgencyClassifier.Of(task, _clock) : TaskUrgency.None;
+
     /// <summary>True when the shown open task was chased since the owner last acted: shows the amber "Asked again" pill.</summary>
     public bool ShowAskedAgain => _task is { IsOpen: true, AskedAgain: true };
 
@@ -228,7 +231,18 @@ public sealed class TaskDetailViewModel : Observable
     public string? Note => _error is null ? _note : null;
     public bool HasNote => Note is not null;
 
-    private static string ClosedText(TaskItem t) => t.State == TaskState.Done ? "Done" : t.NotMine ? "Not for me" : "Dropped";
+    private static string ClosedText(TaskItem t) => ClosedMark.Of(t).Label ?? string.Empty;
+
+    /// <summary>The shown task is closed: its header carries a green "Done" or muted rose "Dropped" / "Not for me" pill.</summary>
+    public bool IsDone => _task is { } t && ClosedMark.Of(t).IsDone;
+    public bool IsDropped => _task is { } t && ClosedMark.Of(t).IsDropped;
+    public bool IsClosedTask => IsDone || IsDropped;
+
+    /// <summary>What the pill's style reads: "Done", "Dropped" or "" (open task).</summary>
+    public string ClosedKind => IsDone ? "Done" : IsDropped ? "Dropped" : string.Empty;
+
+    /// <summary>The header pill's text: "Done", "Dropped" or "Not for me"; null for an open task.</summary>
+    public string? ClosedLabel => _task is { } t ? ClosedMark.Of(t).Label : null;
 
     /// <summary>Shows a task's page, with the update left unsaved on it and no error left from another task.</summary>
     public Task OpenAsync(Guid id)

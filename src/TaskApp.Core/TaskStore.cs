@@ -265,6 +265,34 @@ public sealed partial class TaskStore : IDisposable
             processed_at TEXT NOT NULL
         );
         """,
+        // v16: history for owner replies on open owed email tasks ('replied' event kind). SQLite can't alter a CHECK,
+        // so task_events is rebuilt preserving every row's seq and AUTOINCREMENT's high-water mark (like v11).
+        """
+        CREATE TABLE task_events_v16 (
+            seq       INTEGER PRIMARY KEY AUTOINCREMENT,
+            task_id   TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+            at        TEXT NOT NULL,
+            kind      TEXT NOT NULL CHECK (kind IN ('created', 'source_added', 'reopened', 'state', 'due', 'snooze',
+                                                    'effort', 'summary', 'requester', 'notes', 'progress', 'comment',
+                                                    'direction', 'chase', 'chases', 'answered', 'replied')),
+            cause     TEXT NOT NULL CHECK (cause IN ('owner', 'mail', 'sweep', 'undo', 'backfill')),
+            source_id TEXT,
+            source_at TEXT,
+            old       TEXT,
+            new       TEXT,
+            text      TEXT
+        );
+        INSERT INTO task_events_v16 (seq, task_id, at, kind, cause, source_id, source_at, old, new, text)
+        SELECT seq, task_id, at, kind, cause, source_id, source_at, old, new, text FROM task_events ORDER BY seq;
+        INSERT INTO sqlite_sequence (name, seq)
+        SELECT 'task_events_v16', seq FROM sqlite_sequence WHERE name = 'task_events'
+            AND NOT EXISTS (SELECT 1 FROM sqlite_sequence WHERE name = 'task_events_v16');
+        UPDATE sqlite_sequence SET seq = (SELECT MAX(seq) FROM sqlite_sequence WHERE name IN ('task_events', 'task_events_v16'))
+        WHERE name = 'task_events_v16';
+        DROP TABLE task_events;
+        ALTER TABLE task_events_v16 RENAME TO task_events;
+        CREATE INDEX ix_task_events_task ON task_events(task_id, seq);
+        """,
     ];
 
     public static int LatestVersion => Migrations.Length;

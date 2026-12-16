@@ -52,17 +52,17 @@ public class ReadmeScreenshotsTests
 
     private static void CaptureWideNowLight(string path) => Run(dark: false, async s =>
     {
-        s.SeedNowTasks();
-        await s.Show(1120, 680, Screen.Now);
-        await s.Until(() => s.Now.Preview.HasPreview);
+        var plan = s.SeedTodayPlan();
+        await s.Show(1320, 760, Screen.Now, plan: plan);
+        await s.Until(() => s.Now.Preview.HasPreview && plan.HasPlan);
         s.SavePng(path);
     });
 
     private static void CaptureWideTodayDark(string path) => Run(dark: true, async s =>
     {
         var plan = s.SeedTodayPlan();
-        await s.Show(1200, 680, Screen.Plan, plan: plan);
-        await s.Until(() => plan.HasPlan);
+        await s.Show(1320, 760, Screen.Now, plan: plan);
+        await s.Until(() => s.Now.Preview.HasPreview && plan.HasPlan);
         s.SavePng(path);
     });
 
@@ -77,8 +77,9 @@ public class ReadmeScreenshotsTests
     private static void CaptureWideAllTasksLight(string path) => Run(dark: false, async s =>
     {
         var topId = s.SeedAllTasksWithTimeline();
-        await s.Show(1400, 720, Screen.AllTasks);
-        await s.Until(() => s.Detail.TaskId == topId && s.Detail.Preview.HasPreview);
+        await s.Show(1480, 920, Screen.AllTasks);
+        await s.AllTasks.SetHistoryAsync(true);
+        await s.Until(() => s.Detail.TaskId == topId && s.Detail.Preview.HasPreview && s.AllTasks.HasHistoryRows);
         s.SavePng(path);
     });
 
@@ -133,7 +134,7 @@ public class ReadmeScreenshotsTests
         public Stage()
         {
             Clock = new FixedClock(_now);
-            Service = new TaskService(Store, new CoreOptions { TrackWaiting = true }, Clock);
+            Service = new TaskService(Store, new CoreOptions { TrackWaiting = true, OfferDoneOnReply = true }, Clock);
             Core = new CoreGateway(Service);
             Now = new NowViewModel(Core, Clock);
             Now.UseMailOpener(new NoOpMailOpener());
@@ -184,10 +185,10 @@ public class ReadmeScreenshotsTests
                 }, TaskEventCause.Mail, at);
             }
 
-            // Top card: due tomorrow, waiting 4 days, chased today.
+            // Top card: due today (red urgency bar), waiting 4 days, chased today.
             var askedFourDaysAgo = _now.AddDays(-4).Date.AddHours(9).AddMinutes(15);
             var askedFourOffset = new DateTimeOffset(askedFourDaysAgo, _now.Offset);
-            var dueTomorrow = new DateTimeOffset(_now.AddDays(1).Date.AddHours(23).AddMinutes(59).AddSeconds(59), _now.Offset);
+            var dueToday = new DateTimeOffset(_now.Date.AddHours(23).AddMinutes(59).AddSeconds(59), _now.Offset);
             Store.Save(new TaskItem
             {
                 Id = Guid.NewGuid(),
@@ -201,18 +202,18 @@ public class ReadmeScreenshotsTests
                 AskedAt = askedFourOffset,
                 LastTouchedAt = askedFourOffset,
                 ChasedAt = _now.AddHours(-1),
-                DueAt = dueTomorrow,
+                DueAt = dueToday,
                 Effort = Effort.Medium,
                 State = TaskState.Active,
             }, TaskEventCause.Owner, askedFourOffset);
 
-            // Up next items.
+            // Other active tasks (mix of amber Soon and neutral urgency for Today's plan).
             AddActive("Review Priya's onboarding checklist", "Priya Nair", "priya.nair@example.com",
-                askedDaysAgo: 2, dueInDays: 2, Effort.Quick, "mail-onboarding");
+                askedDaysAgo: 2, dueInDays: 1, Effort.Quick, "mail-onboarding");
             AddActive("Book the room for the design review", "Alex Chen", "alex.chen@example.com",
                 askedDaysAgo: 2, dueInDays: null, Effort.Quick, "mail-room");
             AddActive("Approve the vendor invoice for the March offsite", "Jordan Lee", "jordan.lee@example.com",
-                askedDaysAgo: 1, dueInDays: 3, Effort.Medium, "mail-invoice");
+                askedDaysAgo: 1, dueInDays: 2, Effort.Medium, "mail-invoice");
             AddActive("Share Q4 launch notes with the product group", "Maya Lin", "maya.lin@example.com",
                 askedDaysAgo: 3, dueInDays: 4, Effort.Medium, "mail-launch");
             AddActive("Order the new badge printer", "Jonas Berg", "jonas.berg@example.com",
@@ -225,8 +226,8 @@ public class ReadmeScreenshotsTests
 
             var staffingPreview = new MailPreview("Sam Patel", _now.AddHours(-1),
             [
-                "Hi Alex, quick follow-up on the revised Q1 staffing numbers — could you send the regional split before tomorrow's review?",
-                "Finance is locking the headcount sheet at 5 p.m. and Priya has last quarter's baseline if you need it.",
+                "Hi Alex, quick follow-up on the revised Q1 staffing numbers — could you send the regional split before today's 5 p.m. review?",
+                "Finance is locking the headcount sheet this afternoon and Priya has last quarter's baseline if you need it.",
             ]);
             Now.UsePreview(new StaticPreview(new Dictionary<string, MailPreview>
             {
@@ -294,6 +295,31 @@ public class ReadmeScreenshotsTests
             Clock.Now = _now;
         }
 
+        private void AddDroppedToday(string summary, string requester, string address, int droppedHour, int droppedMinute, string sourceId)
+        {
+            var askedAt = new DateTimeOffset(_now.AddDays(-1).Date.AddHours(14), _now.Offset);
+            var droppedAt = new DateTimeOffset(_now.Date.AddHours(droppedHour).AddMinutes(droppedMinute), _now.Offset);
+            var id = Guid.NewGuid();
+            Store.Save(new TaskItem
+            {
+                Id = id,
+                Summary = summary,
+                Requester = requester,
+                RequesterAddress = address,
+                SourceKind = SourceKind.Email,
+                SourceIds = [sourceId],
+                CreatedAt = askedAt,
+                AskedAt = askedAt,
+                LastTouchedAt = askedAt,
+                Effort = Effort.Quick,
+                State = TaskState.Active,
+            }, TaskEventCause.Owner, askedAt, sourceId);
+
+            Clock.Now = droppedAt;
+            Service.NotMine(id);
+            Clock.Now = _now;
+        }
+
         public void SeedTriageTasks()
         {
             var received = new DateTimeOffset(_now.Date.AddHours(7).AddMinutes(42), _now.Offset);
@@ -343,7 +369,7 @@ public class ReadmeScreenshotsTests
         public Guid SeedAllTasksWithTimeline()
         {
             var created = new DateTimeOffset(2026, 12, 10, 8, 15, 0, _now.Offset);
-            var dueTomorrow = new DateTimeOffset(_now.AddDays(1).Date.AddHours(23).AddMinutes(59).AddSeconds(59), _now.Offset);
+            var dueToday = new DateTimeOffset(_now.Date.AddHours(23).AddMinutes(59).AddSeconds(59), _now.Offset);
             var topId = Guid.NewGuid();
 
             Store.Save(new TaskItem
@@ -359,14 +385,22 @@ public class ReadmeScreenshotsTests
                 AskedAt = created,
                 LastTouchedAt = created,
                 ChasedAt = _now.AddMinutes(-30),
-                DueAt = dueTomorrow,
+                DueAt = dueToday,
                 Effort = Effort.Medium,
                 State = TaskState.Active,
             }, TaskEventCause.Mail, created, "mail-staffing-1");
 
-            // Add realistic timeline entries in chronological order using real TaskService actions.
+            // Add realistic timeline entries in chronological order using real TaskService actions,
+            // including a Sent Items reply ("You replied" with Open in Outlook).
             Clock.Now = new DateTimeOffset(2026, 12, 11, 16, 12, 0, _now.Offset);
             Service.AddComment(topId, "Sent the draft to Priya for a check");
+
+            var repliedAt = new DateTimeOffset(2026, 12, 14, 14, 20, 0, _now.Offset);
+            Clock.Now = repliedAt;
+            Service.NoteOwnerReply(new SourceMessage(
+                "sent-staffing-reply", SourceKind.Sent, "Alex Chen", "alex.chen@example.com",
+                ["Sam Patel <sam.patel@example.com>"], [], "Re: Revised Q1 staffing numbers",
+                "Sent over the preliminary numbers — finalizing the regional split next.", repliedAt, "conv-staffing"));
 
             Clock.Now = new DateTimeOffset(2026, 12, 15, 9, 38, 0, _now.Offset);
             Service.SetProgress(topId, TaskProgress.InProgress);
@@ -376,15 +410,17 @@ public class ReadmeScreenshotsTests
 
             Clock.Now = _now;
 
-            // Other active tasks on the Tasks tab.
+            // Other active tasks on the Tasks tab (mix of red Urgent, amber Soon, and neutral urgency bars).
             AddActive("Approve the vendor invoice for the March offsite", "Priya Nair", "priya.nair@example.com",
-                askedDaysAgo: 1, dueInDays: 3, Effort.Quick, "mail-invoice");
+                askedDaysAgo: 1, dueInDays: 1, Effort.Quick, "mail-invoice");
             AddActive("Book the room for the design review", "Sam Patel", "sam.patel@example.com",
                 askedDaysAgo: 2, dueInDays: null, Effort.Quick, "mail-room", chasedAt: _now.AddHours(-1));
-            AddActive("Reply about the Tuesday architecture call", "Jonas Berg", "jonas.berg@example.com",
-                askedDaysAgo: 0, dueInDays: null, Effort.Quick, "mail-tuesday");
             AddActive("Order the new badge printer", "Jonas Berg", "jonas.berg@example.com",
                 askedDaysAgo: 5, dueInDays: null, Effort.Medium, "mail-printer");
+
+            // One Done and one Not-for-me task so "Include done and dropped" shows emerald and muted-rose closed states.
+            AddDoneToday("Confirm the travel budget line with finance", "Maya Lin", "maya.lin@example.com", doneHour: 9, doneMinute: 10, "mail-done-budget");
+            AddDroppedToday("Join the regional IT procurement working group", "Jonas Berg", "jonas.berg@example.com", droppedHour: 8, droppedMinute: 35, "mail-dropped-it");
 
             // Waiting on (3) tasks so the second tab shows "Waiting on (3)".
             AddWaiting("Send me the vendor quote for the March offsite", "Sam Patel", "sam.patel@example.com", askedDaysAgo: 7, "sent-1");
@@ -396,7 +432,7 @@ public class ReadmeScreenshotsTests
                 ["mail-staffing-1"] = new("Sam Patel", created,
                 [
                     "Hi Alex,",
-                    "Could you send over the revised Q1 staffing numbers with the regional split before Wednesday's review?",
+                    "Could you send over the revised Q1 staffing numbers with the regional split before today's 5 p.m. review?",
                     "Priya has last quarter's breakdown if that helps as a starting point.",
                 ]),
             }));

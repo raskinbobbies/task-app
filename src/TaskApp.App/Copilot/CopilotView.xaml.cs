@@ -50,7 +50,7 @@ public partial class CopilotView : UserControl
     private void OnVmChanged(object? sender, PropertyChangedEventArgs e)
     {
         if (e.PropertyName is nameof(CopilotImportViewModel.ShowImport) or nameof(CopilotImportViewModel.ShowCard)
-            or nameof(CopilotImportViewModel.UnreadableTitle)) RepairFocus();
+            or nameof(CopilotImportViewModel.Current) or nameof(CopilotImportViewModel.UnreadableTitle)) RepairFocus();
     }
 
     /// <summary>Every action disables the buttons while it runs, which takes focus off the one pressed, even if it stays.</summary>
@@ -78,6 +78,7 @@ public partial class CopilotView : UserControl
 
     public IInputElement MainAction =>
         Vm is { ShowImport: true } ? CopyButton
+        : Vm is { ShowCard: true, Current.IsClosedMatch: true } ? SkipButton
         : Vm is { ShowCard: true } ? KeepButton
         : BackButton;
 

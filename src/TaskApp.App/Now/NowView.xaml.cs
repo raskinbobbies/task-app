@@ -8,6 +8,7 @@ using System.Windows.Threading;
 using TaskApp.App.Controls;
 using TaskApp.Ui;
 using TaskApp.Ui.Now;
+using TaskApp.Ui.Plan;
 using TaskApp.Ui.Sync;
 
 namespace TaskApp.App.Now;
@@ -51,7 +52,7 @@ public partial class NowView : UserControl
             if (e.OldValue is NowViewModel old) { old.PropertyChanged -= OnVmChanged; old.CardSwapped -= OnCardSwapped; }
             if (e.NewValue is NowViewModel vm) { vm.PropertyChanged += OnVmChanged; vm.CardSwapped += OnCardSwapped; }
         };
-        DataContextChanged += (_, _) => { UpdateDefault(); ShowUpNext(); UpdateContextPreview(); };
+        DataContextChanged += (_, _) => { UpdateDefault(); UpdateContextPreview(); };
         // The timer can fire a few ms before the tick count says the time is up: it then keeps running.
         _settle.Tick += (_, _) => { if (Settled()) _settle.Stop(); UpdateDefault(); };
         IsVisibleChanged += (_, e) =>
@@ -79,10 +80,10 @@ public partial class NowView : UserControl
 
     private bool _wide;
 
-    /// <summary>The wide layout (docs/ui/WIDE-MODE.md): one raised workspace canvas with a centered 680 px column, top bar
-    /// ("Now", Quick wins, Refresh, menu), borderless hero task block, and compact "Up next" tucked underneath. The same
-    /// elements either way, so focus on the card's buttons stays; a row's focus, lost as the list hides, goes to the card's
-    /// main action (MainWindow repairs it after crossing).</summary>
+    /// <summary>The wide layout (docs/ui/WIDE-MODE.md): one raised workspace canvas with a centered column of two sides
+    /// under a top bar ("Now", Quick wins, Refresh, menu): the borderless hero task block (55 %) with Done today and the
+    /// wrap-up under it, and Today's plan (45 %). The same elements either way, so focus on the card's buttons stays
+    /// (MainWindow repairs focus after crossing).</summary>
     public bool Wide
     {
         get => _wide;
@@ -127,8 +128,11 @@ public partial class NowView : UserControl
             }
             Summary.Style = (Style)FindResource(value ? "Text.Hero" : "Text.Title");
             ThenHost.Visibility = value ? Visibility.Collapsed : Visibility.Visible;
+            (LeftColumn.Width, GapColumn.Width, RightColumn.Width) = value
+                ? (new GridLength(1.15, GridUnitType.Star), new GridLength(32), new GridLength(0.85, GridUnitType.Star))
+                : (new GridLength(1, GridUnitType.Star), new GridLength(0), new GridLength(0));
+            ShowPlan();
             UpdateContextPreview();
-            ShowUpNext();
             if (keepFocus && focused is not null) Keyboard.Focus(focused);
         }
     }
@@ -144,30 +148,27 @@ public partial class NowView : UserControl
         else target.Children.Add(element);
     }
 
-    /// <summary>Up next shows while wide, except under a running focus or an error (as "Then").</summary>
-    private void ShowUpNext() =>
-        UpNextSection.Visibility = _wide && Vm?.ShowUpNext == true ? Visibility.Visible : Visibility.Collapsed;
-
     /// <summary>Quiet 1–2 line context preview under the hero metadata (wide mode only).</summary>
     private void UpdateContextPreview() =>
         ContextPreviewText.Visibility = _wide && Vm?.HasContextPreview == true ? Visibility.Visible : Visibility.Collapsed;
 
-    /// <summary>Whether a row of Up next has keyboard focus: the card's keys don't act then.</summary>
-    internal bool UpNextHasFocus => UpNextList.IsKeyboardFocusWithin;
-
-    /// <summary>Enter on a row opens that task's page (Start is the default button, so Enter must stop here).</summary>
-    private void OnUpNextKey(object sender, KeyEventArgs e)
+    /// <summary>Today's plan and Done today share one <see cref="PlanViewModel"/> (the two sides of one view model).</summary>
+    public void SetPlan(PlanViewModel plan)
     {
-        if (e.Key != Key.Enter) return;
-        if (Keyboard.Modifiers == ModifierKeys.None && Keyboard.FocusedElement is ListBoxItem { DataContext: NextRow row })
-            Vm?.OpenUpNext(row.Id);
-        e.Handled = true;
+        TodayPlan.DataContext = DoneToday.DataContext = plan;
+        ShowPlan();
     }
 
-    private void OnUpNextClick(object sender, MouseButtonEventArgs e)
-    {
-        if (sender is ListBoxItem { DataContext: NextRow row }) Vm?.OpenUpNext(row.Id);
-    }
+    /// <summary>Wide, with a plan to show (a window without one has no Today beside the card).</summary>
+    private void ShowPlan() =>
+        DoneToday.Visibility = TodayPlan.Visibility = _wide && TodayPlan.DataContext is not null ? Visibility.Visible : Visibility.Collapsed;
+
+    /// <summary>Whether focus is in Today's plan or the wrap-up: the card's keys don't act there (the owner is looking at
+    /// other tasks), and U, C and Esc belong to those views.</summary>
+    internal bool PlanHasFocus => TodayPlan.IsKeyboardFocusWithin || DoneToday.IsKeyboardFocusWithin;
+
+    /// <summary>The end-of-day reminder: focus goes to Carry over (or the wrap-up's heading).</summary>
+    public void FocusWrapUp() => DoneToday.FocusMainAction();
 
     /// <summary>"Add a task" (the empty card, the header menu, the A key): the app opens quick capture.</summary>
     public event Action? AddTaskRequested;
@@ -268,7 +269,6 @@ public partial class NowView : UserControl
     {
         var vm = Vm!;
         if (e.PropertyName is nameof(NowViewModel.StartIsDefault) or "") UpdateDefault();
-        if (e.PropertyName is nameof(NowViewModel.ShowUpNext) or "") ShowUpNext();
         if (e.PropertyName is nameof(NowViewModel.HasContextPreview) or nameof(NowViewModel.ContextPreview) or "") UpdateContextPreview();
         if (e.PropertyName is nameof(NowViewModel.Focus) or nameof(NowViewModel.HasUndo) or "")
         {
@@ -385,6 +385,7 @@ public partial class NowView : UserControl
             else if (_picker?.IsOpen == true) _picker.IsOpen = false;
             else if (vm.DoneForNow.IsOpen) vm.DoneForNow.Close();
             else if (vm.ReplyPanel is { IsOpen: true } panel && ReplyPanelRoot.IsKeyboardFocusWithin) panel.Close();
+            else if (PlanHasFocus && (TodayPlan.CloseOpenBoxes() || DoneToday.CloseOpenBoxes())) { }
             else Window.GetWindow(this)?.Close(); // hides; the app stays in the tray
             e.Handled = true;
             return;
@@ -401,9 +402,11 @@ public partial class NowView : UserControl
         var key = vm.MapKey((char)('A' + (e.Key - Key.A)), Window.GetWindow(this)?.IsActive == true,
             Keyboard.FocusedElement is TextBoxBase or PasswordBox);
         // Keys that act on the card wait until the owner has had a moment to see it; the key is used up, not passed on.
-        // Nor while a row of Up next has focus: they act on the card, and the owner is looking at another task.
+        // Nor while Today's plan or the wrap-up has focus: they act on the card, and the owner is looking at another task.
+        // There U (undo the carry-over) and C (carry over) are the plan's own, so they pass on to it.
+        if (PlanHasFocus && key is NowKey.Undo or NowKey.Chase) return;
         if (key is NowKey.Start or NowKey.Done or NowKey.More or NowKey.NotForMe or NowKey.Chase or NowKey.StillWaiting
-            && (!Settled() || UpNextHasFocus))
+            && (!Settled() || PlanHasFocus))
         {
             e.Handled = true;
             return;

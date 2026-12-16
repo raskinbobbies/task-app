@@ -21,7 +21,7 @@ public class NowCardTests
         var task = session.LaunchWithTasks(First, Second);
         var top = session.CardSummary(task)!;
         Assert.Contains(top, new[] { First, Second });
-        foreach (var name in new[] { "Start 10 min", "Done", "More actions", "Then", "All tasks" })
+        foreach (var name in new[] { "Launch in Focus", "Done", "More actions", "Then", "All tasks" })
             Assert.Contains(name, session.Texts(task));
 
         session.Click(task, "Now.Done");

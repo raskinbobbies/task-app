@@ -44,9 +44,11 @@ public enum CardLink { None, Open, AskTenant, Plain }
 /// (<c>Uri.AbsoluteUri</c>), not the pasted text.</summary>
 public sealed record CopilotCard(
     string Key, string Summary, string Meta, string? DueNote, string? MailNote, string? LikeNote, string? AlsoSaid,
-    string? SameAsText, Guid? SameAsTaskId, CardLink Link, string? LinkText, string? LinkHost, string? Address)
+    string? SameAsText, Guid? SameAsTaskId, CardLink Link, string? LinkText, string? LinkHost, string? Address,
+    string? ClosedMatchNote = null)
 {
     public bool HasSameAs => SameAsTaskId is not null;
+    public bool IsClosedMatch => ClosedMatchNote is not null;
     public string SpokenSameAs => SameAsText is null ? "" : "Same as " + SameAsText;
     public bool HasLink => Link != CardLink.None;
     /// <summary>The button: "Open in Teams", "Open in Outlook" or "Open" (<c>docs/COPILOT.md</c>); null unless the link may
@@ -363,10 +365,22 @@ public sealed class CopilotImportViewModel : Observable
         }.Where(x => x is not null));
         string? same = null;
         Guid? sameId = null;
+        string? closedMatch = null;
         if (p.MatchTaskId is { } id && _matches.TryGetValue(id, out var task) && task is not null)
         {
-            sameId = id;
-            same = $"\"{task.Summary}\"" + (task.IsOpen ? "" : $" (closed {Day(DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(task.ClosedAt ?? task.LastTouchedAt, _clock.LocalTimeZone).DateTime))})");
+            if (task.IsOpen)
+            {
+                sameId = id;
+                same = $"\"{task.Summary}\"";
+            }
+            else
+            {
+                var when = TaskText.ClosedWhen(task.ClosedAt ?? task.LastTouchedAt, _clock);
+                var label = task.State == TaskState.Done ? "Already done"
+                    : task.NotMine ? "Marked not for me"
+                    : "Already dropped";
+                closedMatch = $"{label} {when} — \"{task.Summary}\"";
+            }
         }
         var (link, text, host) = LinkOf(i.Link);
         return new CopilotCard(p.Key, i.What, meta,
@@ -376,7 +390,7 @@ public sealed class CopilotImportViewModel : Observable
                 ? $"Like one you dismissed{(p.LikeDismissedAt is { } at ? " " + Day(DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(at, _clock.LocalTimeZone).DateTime)) : "")}: \"{like}\""
                 : null,
             p.AlsoSaid.Count > 0 ? "Copilot also said: " + string.Join("; ", p.AlsoSaid) : null,
-            same, sameId, link, text, host, i.FromAddress);
+            same, sameId, link, text, host, i.FromAddress, closedMatch);
     }
 
     /// <summary>What a link allows. The text and host come from the parsed uri, never the pasted text; a refused link

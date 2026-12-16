@@ -13,12 +13,19 @@ public sealed class SentUpdateRunner : IAsyncDisposable
 {
     public const int DefaultCapacity = 64;
     public const int DefaultMaxFailuresPerMessage = 2;
+    public static readonly IReadOnlyList<TimeSpan> DefaultBusyBackoffs =
+    [
+        TimeSpan.FromSeconds(3),
+        TimeSpan.FromSeconds(6),
+        TimeSpan.FromSeconds(12),
+    ];
 
     private readonly CoreGateway _core;
     private readonly ISentUpdateClassifier _classifier;
     private readonly IRunPolicy _policy;
     private readonly int _capacity;
     private readonly int _maxFailures;
+    private readonly IReadOnlyList<TimeSpan> _busyBackoffs;
     private readonly object _gate = new();
     private readonly Queue<SourceMessage> _queue = new();
     private readonly HashSet<string> _pending = new(StringComparer.Ordinal);
@@ -33,7 +40,8 @@ public sealed class SentUpdateRunner : IAsyncDisposable
         ISentUpdateClassifier classifier,
         IRunPolicy policy,
         int capacity = DefaultCapacity,
-        int maxFailuresPerMessage = DefaultMaxFailuresPerMessage)
+        int maxFailuresPerMessage = DefaultMaxFailuresPerMessage,
+        IReadOnlyList<TimeSpan>? busyBackoffs = null)
     {
         if (capacity <= 0) throw new ArgumentOutOfRangeException(nameof(capacity));
         if (maxFailuresPerMessage <= 0) throw new ArgumentOutOfRangeException(nameof(maxFailuresPerMessage));
@@ -42,6 +50,7 @@ public sealed class SentUpdateRunner : IAsyncDisposable
         _policy = policy;
         _capacity = capacity;
         _maxFailures = maxFailuresPerMessage;
+        _busyBackoffs = busyBackoffs ?? DefaultBusyBackoffs;
     }
 
     /// <summary>Starts the single background worker loop. Safe to call more than once; no-op after <see cref="StopAsync"/>.</summary>
@@ -151,44 +160,59 @@ public sealed class SentUpdateRunner : IAsyncDisposable
         if (target is null)
             return;
 
-        ct.ThrowIfCancellationRequested();
-
         var sentTo = sent.To is { Count: > 0 } ? string.Join("; ", sent.To) : string.Empty;
-        var result = await _classifier
-            .ClassifyAsync(target.Summary, sent.Subject, sentTo, sent.Body, ct)
-            .ConfigureAwait(false);
+        var sentCc = sent.Cc is { Count: > 0 } ? string.Join("; ", sent.Cc) : string.Empty;
+        var isForward = ReplyRules.IsForward(sent.Subject);
 
-        if (ct.IsCancellationRequested)
-            return;
-
-        switch (result.Outcome)
+        for (var attempt = 0; ; attempt++)
         {
-            case SentUpdateOutcome.Ok:
-                var nextProgress = result.Status switch
-                {
-                    SentUpdateStatus.InProgress => TaskProgress.InProgress,
-                    SentUpdateStatus.Waiting => TaskProgress.Waiting,
-                    // Done stays a one-click offer ("You replied ... · Done?"); never auto-close silently.
-                    SentUpdateStatus.DoneCandidate => (TaskProgress?)null,
-                    SentUpdateStatus.None => (TaskProgress?)null,
-                    _ => (TaskProgress?)null,
-                };
-                var changed = await _core
-                    .RunAsync(s => s.ApplySentUpdate(target.Id, sent, nextProgress, result.Summary))
-                    .ConfigureAwait(false);
-                if (changed)
-                    _core.NotifyChanged();
-                break;
+            if (!_policy.Evaluate().Allowed)
+                return;
 
-            case SentUpdateOutcome.Busy:
-            case SentUpdateOutcome.ModelUnavailable:
-                // Leave sent_updates unmarked so the next overlap or late sweep retries once the model is ready.
-                break;
+            ct.ThrowIfCancellationRequested();
 
-            case SentUpdateOutcome.Invalid:
-                RecordFailure(sent.SourceId);
-                UiLog.Error("sent update", new InvalidOperationException("Sent update classifier returned invalid output."));
-                break;
+            var result = await _classifier
+                .ClassifyAsync(target.Summary, sent.Subject, sentTo, sent.Body, sentCc, ct)
+                .ConfigureAwait(false);
+
+            if (ct.IsCancellationRequested)
+                return;
+
+            switch (result.Outcome)
+            {
+                case SentUpdateOutcome.Ok:
+                    var nextProgress = result.Status switch
+                    {
+                        SentUpdateStatus.InProgress when !isForward => TaskProgress.InProgress,
+                        SentUpdateStatus.Waiting => TaskProgress.Waiting,
+                        // Done stays a one-click offer ("You replied ... · Done?"); never auto-close silently.
+                        SentUpdateStatus.DoneCandidate => (TaskProgress?)null,
+                        SentUpdateStatus.None => (TaskProgress?)null,
+                        _ => (TaskProgress?)null,
+                    };
+                    var summary = isForward && result.Status != SentUpdateStatus.Waiting ? null : result.Summary;
+                    var changed = await _core
+                        .RunAsync(s => s.ApplySentUpdate(target.Id, sent, nextProgress, summary))
+                        .ConfigureAwait(false);
+                    if (changed)
+                        _core.NotifyChanged();
+                    return;
+
+                case SentUpdateOutcome.Busy:
+                    if (attempt >= _busyBackoffs.Count)
+                        return;
+                    await Task.Delay(_busyBackoffs[attempt], ct).ConfigureAwait(false);
+                    continue;
+
+                case SentUpdateOutcome.ModelUnavailable:
+                    // Leave sent_updates unmarked so the next overlap or late sweep retries once the model is ready.
+                    return;
+
+                case SentUpdateOutcome.Invalid:
+                    RecordFailure(sent.SourceId);
+                    UiLog.Error("sent update", new InvalidOperationException("Sent update classifier returned invalid output."));
+                    return;
+            }
         }
     }
 

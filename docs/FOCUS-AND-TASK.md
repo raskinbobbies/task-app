@@ -9,7 +9,7 @@ They are two separate local-first Windows apps — each works fully on its own, 
 ## The daily rhythm
 
 1. **Morning — triage in Task.** Sort new asks from Outlook and Teams one by one (Keep, Snooze, Not for me, Already done).
-2. **During the day — launch from Task.** Press **Start 10 min** on Task's **Now** card. The focus timer starts immediately, and Task asks Focus to open that task's workspace:
+2. **During the day — launch from Task.** Press **Launch in Focus** on Task's **Now** card. The focus timer starts immediately, and Task asks Focus to open that task's workspace:
    - **First time for a task:** Focus shows a small prompt — **New view** (Enter), **Use an existing view**, or **Not now** (Esc). If the task's email is already open in a Focus view, Focus picks that view for you. Creating a new view names it after the task and opens the original Outlook email inside it as a tab (if the task came from email).
    - **Next time you press Start:** Focus jumps straight to that task's view (and resumes it if it was parked).
    - **Several tasks can share one view** — for example, a single "Client X" view can hold all of your Client X tasks and files.

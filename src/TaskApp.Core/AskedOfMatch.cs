@@ -28,9 +28,15 @@ public static class AskedOfMatch
             .Where(r => !string.IsNullOrWhiteSpace(r))
             .Where(r => !ownerMail.Contains(Address(r)) && !owner.Any(o => o.SetEquals(NameTokens(DisplayName(r)))))
             .Where(r => NameTokens(r) is { Count: > 0 } words && asked.All(words.Contains))
+            .DistinctBy(RecipientKey, StringComparer.Ordinal)
             .Take(2).ToList();
         return matches.Count == 1 ? matches[0] : null;
     }
+
+    private static string RecipientKey(string r) =>
+        Address(r) is { Length: > 0 } addr
+            ? "a:" + addr
+            : "n:" + string.Join(' ', NameTokens(r).Order(StringComparer.Ordinal));
 
     /// <summary>The display name of "Name &lt;a@b&gt;"; empty for a bare address.</summary>
     public static string DisplayName(string s)

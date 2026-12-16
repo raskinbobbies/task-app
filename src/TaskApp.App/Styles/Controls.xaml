@@ -112,20 +112,61 @@
         <Setter Property="FontWeight" Value="SemiBold"/>
         <Setter Property="Padding" Value="14,8,14,8"/>
     </Style>
-    <!-- Text only: the least likely action ("Not mine", "Close"). -->
+    <!-- Quiet action button ("Not mine", "Close", "Ask Copilot about this"): subtle resting surface and hairline border,
+         quieter than Secondary's Stroke edge yet unmistakably clickable. -->
     <Style x:Key="Button.Ghost" TargetType="ButtonBase" BasedOn="{StaticResource Button.Secondary}">
-        <Setter Property="Foreground" Value="{DynamicResource Brush.Muted}"/>
-        <Setter Property="Background" Value="Transparent"/>
-        <Setter Property="BorderBrush" Value="Transparent"/>
+        <Setter Property="Foreground" Value="{DynamicResource Brush.Ink}"/>
+        <Setter Property="Background" Value="{DynamicResource Brush.ControlFill}"/>
+        <Setter Property="BorderBrush" Value="{DynamicResource Brush.Line}"/>
+        <Style.Triggers>
+            <MultiDataTrigger>
+                <MultiDataTrigger.Conditions>
+                    <Condition Binding="{Binding Path=(SystemParameters.HighContrast)}" Value="False"/>
+                    <Condition Binding="{Binding IsMouseOver, RelativeSource={RelativeSource Self}}" Value="True"/>
+                </MultiDataTrigger.Conditions>
+                <Setter Property="BorderBrush" Value="{DynamicResource Brush.Stroke}"/>
+            </MultiDataTrigger>
+        </Style.Triggers>
     </Style>
     <Style x:Key="Button.Quiet" TargetType="ButtonBase" BasedOn="{StaticResource Button.Ghost}"/>
-    <!-- Counts in a header ("4 to triage"). -->
-    <Style x:Key="Button.Link" TargetType="ButtonBase" BasedOn="{StaticResource Button.Ghost}">
+    <!-- Link-style actions ("4 to triage", "Details", "Ask Copilot about this", "View tasks"). -->
+    <Style x:Key="Button.Link" TargetType="ButtonBase" BasedOn="{StaticResource Button.Secondary}">
+        <Setter Property="Foreground" Value="{DynamicResource Brush.Accent}"/>
+        <Setter Property="Background" Value="Transparent"/>
+        <Setter Property="BorderBrush" Value="Transparent"/>
         <Setter Property="Padding" Value="8,4"/>
         <Setter Property="MinHeight" Value="0"/>
         <Setter Property="FontSize" Value="{DynamicResource Font.Small}"/>
         <Setter Property="ui:ButtonIcon.CornerRadius" Value="{StaticResource Radius.Small}"/>
         <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRing.Small}"/>
+        <Style.Triggers>
+            <MultiDataTrigger>
+                <MultiDataTrigger.Conditions>
+                    <Condition Binding="{Binding Path=(SystemParameters.HighContrast)}" Value="False"/>
+                    <Condition Binding="{Binding IsMouseOver, RelativeSource={RelativeSource Self}}" Value="True"/>
+                </MultiDataTrigger.Conditions>
+                <Setter Property="Background" Value="{DynamicResource Brush.AccentSoft}"/>
+            </MultiDataTrigger>
+        </Style.Triggers>
+    </Style>
+    <!-- Clickable list/task row: transparent at rest so rows stay unboxed, with a subtle rounded hover surface and Hand cursor. -->
+    <Style x:Key="Button.Row" TargetType="ButtonBase" BasedOn="{StaticResource Button.Secondary}">
+        <Setter Property="Foreground" Value="{DynamicResource Brush.Ink}"/>
+        <Setter Property="Background" Value="Transparent"/>
+        <Setter Property="BorderBrush" Value="Transparent"/>
+        <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+        <Setter Property="MinHeight" Value="0"/>
+        <Setter Property="ui:ButtonIcon.CornerRadius" Value="{StaticResource Radius.Small}"/>
+        <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRing.Small}"/>
+        <Style.Triggers>
+            <MultiDataTrigger>
+                <MultiDataTrigger.Conditions>
+                    <Condition Binding="{Binding Path=(SystemParameters.HighContrast)}" Value="False"/>
+                    <Condition Binding="{Binding IsMouseOver, RelativeSource={RelativeSource Self}}" Value="True"/>
+                </MultiDataTrigger.Conditions>
+                <Setter Property="Background" Value="{DynamicResource Brush.ControlFill}"/>
+            </MultiDataTrigger>
+        </Style.Triggers>
     </Style>
     <!-- Icon only (a "more" menu, calendar arrows). Always give it AutomationProperties.Name and a ToolTip. -->
     <Style x:Key="Button.Icon" TargetType="ButtonBase" BasedOn="{StaticResource Button.Ghost}">
@@ -158,9 +199,18 @@
         </Style.Triggers>
     </Style>
     <Style x:Key="Button.Ghost.Small" TargetType="ButtonBase" BasedOn="{StaticResource Button.Small}">
-        <Setter Property="Foreground" Value="{DynamicResource Brush.Muted}"/>
-        <Setter Property="Background" Value="Transparent"/>
-        <Setter Property="BorderBrush" Value="Transparent"/>
+        <Setter Property="Foreground" Value="{DynamicResource Brush.Ink}"/>
+        <Setter Property="Background" Value="{DynamicResource Brush.ControlFill}"/>
+        <Setter Property="BorderBrush" Value="{DynamicResource Brush.Line}"/>
+        <Style.Triggers>
+            <MultiDataTrigger>
+                <MultiDataTrigger.Conditions>
+                    <Condition Binding="{Binding Path=(SystemParameters.HighContrast)}" Value="False"/>
+                    <Condition Binding="{Binding IsMouseOver, RelativeSource={RelativeSource Self}}" Value="True"/>
+                </MultiDataTrigger.Conditions>
+                <Setter Property="BorderBrush" Value="{DynamicResource Brush.Stroke}"/>
+            </MultiDataTrigger>
+        </Style.Triggers>
     </Style>
     <!-- The one Back, top left of a screen's content: "← Back", first child of the screen's DockPanel (Dock Top).
          The -8 left margin lines the arrow up with the content edge. It sits inside the content margin, below the 40 px

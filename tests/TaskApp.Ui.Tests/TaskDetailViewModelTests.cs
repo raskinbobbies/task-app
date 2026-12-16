@@ -91,6 +91,7 @@ public class TaskTimelineTests
     [InlineData(TaskEventKind.Chases, TaskEventCause.Owner, "2", "0", "Chase count reset")]
     [InlineData(TaskEventKind.Answered, TaskEventCause.Mail, null, "2025-12-10T09:40:00.0000000+00:00", "New reply on this thread")]
     [InlineData(TaskEventKind.Answered, TaskEventCause.Owner, "2025-12-10T09:40:00.0000000+00:00", null, "Asked again; earlier reply set aside")]
+    [InlineData(TaskEventKind.Replied, TaskEventCause.Mail, null, null, "You replied")]
     [InlineData(TaskEventKind.Chases, TaskEventCause.Undo, "2", "1", "Undone: chase count back to 1")]
     [InlineData(TaskEventKind.Chases, TaskEventCause.Undo, "1", "0", "Undone: chase count reset")]
     public void Each_kind_and_cause_has_its_own_words(TaskEventKind kind, TaskEventCause cause, string? old, string? @new, string expected) =>
@@ -154,15 +155,40 @@ public class TaskTimelineTests
     }
 
     [Fact]
-    public void A_mail_sourced_comment_uses_source_at_and_stays_deletable()
+    public void A_mail_sourced_comment_uses_source_at_gets_mail_id_and_stays_deletable()
     {
         var e = Ev(TaskEventKind.Comment, TaskEventCause.Mail, text: "Shared draft with Sam", seq: 7,
-            at: Local(10, 9, 30), sourceAt: Local(9, 10, 2), sourceId: "sent-7");
+            at: Local(10, 9, 30), sourceAt: Local(9, 10, 2), sourceId: "sent-7#1");
         var line = TaskTimeline.Build(Task(), [e], Clock, true).Single();
-        Assert.Equal(("Shared draft with Sam", "Yesterday 10:02", true, true), (line.Text, line.When, line.IsComment, line.CanDelete));
+        Assert.Equal(("Shared draft with Sam", "Yesterday 10:02", true, true, "sent-7"),
+            (line.Text, line.When, line.IsComment, line.CanDelete, line.MailId));
+
+        var noMail = TaskTimeline.Build(Task(), [e], Clock, false).Single();
+        Assert.Null(noMail.MailId);
+
+        var ownerComment = TaskTimeline.Build(Task(), [Ev(TaskEventKind.Comment, TaskEventCause.Owner, text: "Called Sam", sourceId: "sent-7")], Clock, true).Single();
+        Assert.Null(ownerComment.MailId);
 
         var readOnlyLine = TaskTimeline.Build(Task(), [e], Clock, true, readOnly: true).Single();
-        Assert.Equal((true, false), (readOnlyLine.IsComment, readOnlyLine.CanDelete));
+        Assert.Equal((true, false, "sent-7"), (readOnlyLine.IsComment, readOnlyLine.CanDelete, readOnlyLine.MailId));
+    }
+
+    [Fact]
+    public void A_replied_event_renders_as_you_replied_with_sent_time_and_mail_id()
+    {
+        var e = Ev(TaskEventKind.Replied, TaskEventCause.Mail, seq: 8,
+            at: Local(10, 9, 30), sourceAt: Local(9, 14, 15), sourceId: "sent-8#0");
+
+        var openable = TaskTimeline.Build(Task(), [e], Clock, canOpenMail: true).Single();
+        Assert.Equal(("You replied", "Yesterday 14:15", "sent-8", true, false),
+            (openable.Text, openable.When, openable.MailId, openable.HasMail, openable.IsComment));
+
+        var cannotOpen = TaskTimeline.Build(Task(), [e], Clock, canOpenMail: false).Single();
+        Assert.Equal(("You replied", "Yesterday 14:15", (string?)null, false),
+            (cannotOpen.Text, cannotOpen.When, cannotOpen.MailId, cannotOpen.HasMail));
+
+        var nonEmail = TaskTimeline.Build(Task(SourceKind.TeamsDigest), [e], Clock, canOpenMail: true).Single();
+        Assert.Null(nonEmail.MailId);
     }
 
     [Fact]
@@ -258,6 +284,46 @@ public class TaskTimelineTests
         Assert.Equal("Follow-up from Sam · Tue 10:02", new TimelineLine(1, "Follow-up from Sam", "Tue 10:02").Display);
         Assert.Equal("History starts Tue 9 Dec", new TimelineLine(0, "History starts Tue 9 Dec", "", IsMarker: true).Display);
         Assert.Equal("Details for Send the deck", new TaskRow(Guid.NewGuid(), "Send the deck", "").DetailsName);
+    }
+
+    [Fact]
+    public void Rail_endpoints_mark_first_and_last_for_single_multi_and_marker_timelines()
+    {
+        Assert.Empty(TaskTimeline.Build(Task(), [], Clock, false));
+
+        var single = TaskTimeline.Build(Task(), [Ev(TaskEventKind.Created, TaskEventCause.Mail, seq: 1)], Clock, false).Single();
+        Assert.Equal((true, true, false), (single.IsFirst, single.IsLast, single.IsHighlight));
+
+        var multi = TaskTimeline.Build(Task(), [
+            Ev(TaskEventKind.Comment, TaskEventCause.Owner, text: "Called Sam", seq: 4, at: Local(10, 9, 30)),
+            Ev(TaskEventKind.Replied, TaskEventCause.Mail, seq: 3, at: Local(10, 9, 0), sourceAt: Local(10, 8, 45), sourceId: "sent-3"),
+            Ev(TaskEventKind.State, TaskEventCause.Owner, "new", "active", seq: 2, at: Local(9, 15, 0)),
+            Ev(TaskEventKind.Created, TaskEventCause.Backfill, seq: 1, at: Local(2, 9, 0)),
+        ], Clock, true);
+        // [0] comment, [1] You replied, [2] Kept in triage, [3] History starts marker, [4] Created from mail
+        Assert.Equal(5, multi.Count);
+        Assert.Equal([true, false, false, false, false], multi.Select(l => l.IsFirst));
+        Assert.Equal([false, false, false, false, true], multi.Select(l => l.IsLast));
+        Assert.Equal([true, true, false, false, false], multi.Select(l => l.IsHighlight));
+        Assert.True(multi[3].IsMarker);
+
+        var backfillOnly = TaskTimeline.Build(Task(), [Ev(TaskEventKind.Created, TaskEventCause.Backfill, seq: 1)], Clock, false);
+        Assert.Equal([(true, false, false), (false, true, false)], backfillOnly.Select(l => (l.IsFirst, l.IsLast, l.IsHighlight)));
+    }
+
+    [Fact]
+    public void Highlight_covers_owner_and_mail_comments_and_replies_not_system_events_or_markers()
+    {
+        var lines = TaskTimeline.Build(Task(), [
+            Ev(TaskEventKind.Comment, TaskEventCause.Owner, text: "Owner note", seq: 5),
+            Ev(TaskEventKind.Comment, TaskEventCause.Mail, text: "Auto mail note", seq: 4, sourceId: "sent-4"),
+            Ev(TaskEventKind.Replied, TaskEventCause.Mail, seq: 3, sourceId: "sent-3"),
+            Ev(TaskEventKind.SourceAdded, TaskEventCause.Mail, seq: 2, sourceId: "m-2"),
+            Ev(TaskEventKind.Progress, TaskEventCause.Owner, "none", "in_progress", seq: 1),
+        ], Clock, canOpenMail: true);
+
+        Assert.Equal([true, true, true, false, false], lines.Select(l => l.IsHighlight));
+        Assert.All(lines, l => Assert.Equal($"{l.Text} · {l.When}", l.Display));
     }
 
     [Fact]

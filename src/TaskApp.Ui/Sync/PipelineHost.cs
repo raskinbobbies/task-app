@@ -11,6 +11,8 @@ namespace TaskApp.Ui.Sync;
 /// </summary>
 public sealed class PipelineHost : IAsyncDisposable
 {
+    public static readonly TimeSpan DefaultSentDebounce = TimeSpan.FromSeconds(2);
+
     private readonly CoreGateway _core;
     private readonly InboxStore _inbox;
     private readonly ModelSlot _model = new();
@@ -21,6 +23,8 @@ public sealed class PipelineHost : IAsyncDisposable
     private bool _disposed;
     private readonly ReflectScheduler? _learn;
     private readonly SentUpdateRunner? _sentUpdates;
+    private readonly TimeSpan _sentDebounce;
+    private CancellationTokenSource? _sentDebounceCts;
 
     /// <param name="memory">Turns on the reflect pass over this memory (the "Learn from my tasks" setting); null: off.</param>
     /// <param name="schedule">When the reflect pass runs; the defaults unless a test says otherwise.</param>
@@ -31,12 +35,13 @@ public sealed class PipelineHost : IAsyncDisposable
     public PipelineHost(CoreGateway core, InboxStore inbox, IEnumerable<PipelineSource> sources, IRunPolicy policy,
         IPreFilter? filter = null, PipelineOptions? options = null, TimeProvider? clock = null,
         MemoryStore? memory = null, ReflectSchedule? schedule = null, PipelineSource? sent = null, SentReplies? replies = null,
-        ISentUpdateClassifier? sentUpdateClassifier = null)
+        ISentUpdateClassifier? sentUpdateClassifier = null, TimeSpan? sentDebounce = null)
     {
         if ((sent is null) != (replies is null))
             throw new ArgumentException("The Sent Items source and its replies go together.", nameof(sent));
         _core = core;
         _inbox = inbox;
+        _sentDebounce = sentDebounce ?? DefaultSentDebounce;
         if (core.Service.Options.TrackWaiting) sources = sources.Select(s => s.Name == MailSource ? WithAnswers(s, core) : s);
         if (sent is not null && replies is not null)
         {
@@ -161,6 +166,52 @@ public sealed class PipelineHost : IAsyncDisposable
     }
 
     /// <summary>
+    /// Schedules an immediate Sent Items poll after a brief debounce (<see cref="DefaultSentDebounce"/>), triggered by
+    /// Outlook's <c>Sent Items</c> <c>ItemAdd</c> event so sent mail is scanned right after sending instead of waiting
+    /// for the 5-minute poll interval. Safe from any thread; rapid calls coalesce into one poll; no-op once disposed.
+    /// </summary>
+    public void NotifySentItemAdded()
+    {
+        CancellationTokenSource? previous;
+        CancellationTokenSource next;
+        Task? pending = null;
+        lock (_gate)
+        {
+            if (_disposed || !Pipeline.SourceNames.Contains(SentSource)) return;
+            previous = _sentDebounceCts;
+            next = CancellationTokenSource.CreateLinkedTokenSource(_stopping.Token);
+            _sentDebounceCts = next;
+            var token = next.Token;
+            pending = Task.Run(async () =>
+            {
+                try
+                {
+                    if (_sentDebounce > TimeSpan.Zero)
+                        await Task.Delay(_sentDebounce, token).ConfigureAwait(false);
+                    if (token.IsCancellationRequested || Pipeline.ReadingPaused) return;
+                    await PollNowAsync(SentSource, token).ConfigureAwait(false);
+                    if (!token.IsCancellationRequested)
+                        Pipeline.ResumeNow();
+                }
+                catch (OperationCanceledException) { }
+                catch (Exception ex) { UiLog.Error("sent immediate poll", ex); }
+                finally
+                {
+                    lock (_gate)
+                    {
+                        if (ReferenceEquals(_sentDebounceCts, next)) _sentDebounceCts = null;
+                        if (pending is not null) _adHoc.Remove(pending);
+                    }
+                    next.Dispose();
+                }
+            });
+            _adHoc.Add(pending);
+        }
+        try { previous?.Cancel(); }
+        catch (ObjectDisposedException) { }
+    }
+
+    /// <summary>
     /// Reads a source now (e.g. after "Try again") instead of at its next poll; waits for a poll already running.
     /// Returns 0 once the host is disposed. Dispose cancels and waits for it, so it never reads after the inbox closes.
     /// </summary>
@@ -249,12 +300,17 @@ public sealed class PipelineHost : IAsyncDisposable
     public async ValueTask StopAsync(TimeSpan drain)
     {
         Task[] adHoc;
+        CancellationTokenSource? sentDebounce;
         lock (_gate)
         {
             if (_disposed) return;
             _disposed = true;
+            sentDebounce = _sentDebounceCts;
+            _sentDebounceCts = null;
             adHoc = [.. _adHoc];
         }
+        try { sentDebounce?.Cancel(); }
+        catch (ObjectDisposedException) { }
         Pipeline.Changed -= OnPipelineChanged;
         _stopping.Cancel();
         if (_learn is not null) await _learn.DisposeAsync().ConfigureAwait(false);

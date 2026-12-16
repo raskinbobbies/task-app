@@ -256,10 +256,12 @@ internal sealed class AppSync : IStatusActions, IMailOpener, IMailPreview, IAsyn
                 flaggedSent: flaggedSent,
                 repoint: RepointSkipList);
             var mail = OutlookSync.Mail(outlook, source, flaggedSent);
-            var sent = OutlookSync.Sent(outlook, new OutlookSentSource(outlook, clock: _clock, owner: () => _owner, flagged: flaggedSent),
-                source, flaggedSent);
-            return host = new PipelineHost(_core, inbox, [mail], policy, _filter, clock: _clock, memory: _learnInto,
+            var sentSource = new OutlookSentSource(outlook, clock: _clock, owner: () => _owner, flagged: flaggedSent);
+            var sent = OutlookSync.Sent(outlook, sentSource, source, flaggedSent);
+            host = new PipelineHost(_core, inbox, [mail], policy, _filter, clock: _clock, memory: _learnInto,
                 sent: sent, replies: _replies, sentUpdateClassifier: sentUpdateClassifier);
+            sentSource.SentItemAdded += host.NotifySentItemAdded;
+            return host;
         }
         catch
         {

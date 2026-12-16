@@ -26,6 +26,20 @@
             <Setter Property="Padding" Value="0,12,0,10"/>
             <Setter Property="Margin" Value="0,0,6,0"/>
         </Style>
+        <!-- Banner when a pasted item matches a task already Done, Dropped, or Marked not for me. -->
+        <Style x:Key="ClosedMatchBanner" TargetType="Border">
+            <Setter Property="Background" Value="{DynamicResource Brush.ControlFill}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource Brush.Line}"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="CornerRadius" Value="{StaticResource Radius.Small}"/>
+            <Setter Property="Padding" Value="10,7"/>
+            <Setter Property="Margin" Value="0,0,0,10"/>
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding Path=(SystemParameters.HighContrast)}" Value="True">
+                    <Setter Property="BorderBrush" Value="{DynamicResource Brush.Stroke}"/>
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
     </UserControl.Resources>
     <DockPanel KeyboardNavigation.TabNavigation="Local">
         <Button x:Name="BackButton" Style="{StaticResource Button.Back}" KeyboardNavigation.TabIndex="0"
@@ -127,6 +141,14 @@
                     <Border Style="{StaticResource Card.Shadow}"/>
                     <Border Style="{StaticResource Card}" AutomationProperties.Name="Copilot item" DataContext="{Binding Current}">
                         <StackPanel>
+                            <Border Style="{StaticResource ClosedMatchBanner}"
+                                    Visibility="{Binding IsClosedMatch, Converter={StaticResource Show}}">
+                                <TextBlock Text="{Binding ClosedMatchNote}" TextWrapping="Wrap"
+                                           FontSize="{DynamicResource Font.Small}" LineHeight="{DynamicResource Line.Small}"
+                                           FontWeight="Medium" Foreground="{DynamicResource Brush.Ink}"
+                                           AutomationProperties.LiveSetting="Polite"
+                                           AutomationProperties.AutomationId="Copilot.Card.ClosedMatch"/>
+                            </Border>
                             <TextBlock Style="{StaticResource Text.Title}" Text="{Binding Summary}" TextWrapping="Wrap" TextTrimming="CharacterEllipsis"
                                        ui:TextLines.Max="4" ui:TextLines.ToolTipIfTrimmed="True"
                                        AutomationProperties.HeadingLevel="Level3" AutomationProperties.AutomationId="Copilot.Card.Summary"/>
@@ -164,14 +186,31 @@
                                            Visibility="{Binding ShowLinkText, Converter={StaticResource Show}}"/>
                             </StackPanel>
 
-                            <!-- Keep and Dismiss side by side (as in morning triage); "Same as" under them when Task found a match. -->
+                            <!-- Keep and Dismiss side by side (as in morning triage); on a closed-task match, Skip is primary alongside Add anyway. -->
                             <UniformGrid Columns="2" Margin="0,16,-6,0">
+                                <UniformGrid.Style>
+                                    <Style TargetType="UniformGrid">
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding IsClosedMatch}" Value="True">
+                                                <Setter Property="Visibility" Value="Collapsed"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </UniformGrid.Style>
                                 <Button x:Name="KeepButton" Style="{StaticResource Big.Primary}" Content="Keep" ToolTip="Add it as a task"
                                         Command="{Binding DataContext.KeepCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
                                         AutomationProperties.AutomationId="Copilot.Card.Keep"/>
                                 <Button Style="{StaticResource Big}" Content="Dismiss" ToolTip="Gone, and not proposed again"
                                         Command="{Binding DataContext.DismissCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
                                         AutomationProperties.AutomationId="Copilot.Card.Dismiss"/>
+                            </UniformGrid>
+                            <UniformGrid Columns="2" Margin="0,16,-6,0" Visibility="{Binding IsClosedMatch, Converter={StaticResource Show}}">
+                                <Button x:Name="SkipButton" Style="{StaticResource Big.Primary}" Content="Skip" ToolTip="Already handled — skip and don't propose again"
+                                        Command="{Binding DataContext.DismissCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                        AutomationProperties.AutomationId="Copilot.Card.Skip"/>
+                                <Button x:Name="AddAnywayButton" Style="{StaticResource Big}" Content="Add anyway" ToolTip="Add it as a new task anyway"
+                                        Command="{Binding DataContext.KeepCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                        AutomationProperties.AutomationId="Copilot.Card.AddAnyway"/>
                             </UniformGrid>
                             <Button Style="{StaticResource Button.Secondary}" HorizontalContentAlignment="Left" Margin="0,6,0,0"
                                     Visibility="{Binding HasSameAs, Converter={StaticResource Show}}"

@@ -90,7 +90,7 @@ text.
 
 | Icon | Meaning | Where |
 |---|---|---|
-| `Icon.Play` | Start / keep going | Start 10 min, Keep going |
+| `Icon.Play` | Start / keep going | Launch in Focus, Keep going |
 | `Icon.Check` | Done / keep | Done while focusing, Keep in triage, done rows at end of day |
 | `Icon.Clock` | Snooze | Snooze where it is the row's primary action |
 | `Icon.More` | More actions (menu) | Icon-only menu buttons: the Now header menu (Add a task, End of day, Settings) |
@@ -137,7 +137,7 @@ All templates are in `Styles/Controls.xaml`; nothing shows a stock WPF/Win32 loo
   "Tomorrow" in a row, "Skip triage today" in a footer), Link (header counts), Icon (32 px square), Caption (title
   bar). Primary, Secondary and Ghost are at least 36 px tall. Every button: hover lays a 7 % wash of its own text
   colour, pressed 14 %, disabled 40 % opacity.
-- **Draft a reply panel (Now card):** while it is open, its "Copy for Copilot" is the one Primary and "Start 10 min" turns
+- **Draft a reply panel (Now card):** while it is open, its "Copy for Copilot" is the one Primary and "Launch in Focus" turns
   Secondary (no icon, never the default button). Opening it focuses the note and scrolls Copy into view; a focus lost
   while it is open goes to Copy. A trimmed heading shows in full in a tooltip.
 - **Reply line (offer Done when I reply):** where a nudge line would stand (never both): Pill, Caption, Nudge text

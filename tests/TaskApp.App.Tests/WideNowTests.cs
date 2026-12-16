@@ -16,19 +16,19 @@ using TaskApp.Ui.Week;
 
 namespace TaskApp.App.Tests;
 
-/// <summary>Wide Now (docs/ui/WIDE-MODE.md, 2026-12-15): one raised workspace canvas, centered 680 px column, hero task
-/// above borderless compact "Up next", and the header's Refresh. The real main window, off screen.</summary>
+/// <summary>Wide Now (docs/ui/WIDE-MODE.md): one raised workspace canvas, centered column, the hero task with its actions
+/// (Tomorrow and Not for me included) at the left, and the header's Refresh. Today beside it: WidePlanTests. The real main window, off screen.</summary>
 public class WideNowTests
 {
     [Fact]
-    public void Wide_stacks_hero_task_above_compact_Up_next_in_a_single_centered_680_px_canvas() => Run(async t =>
+    public void Wide_puts_the_hero_task_at_the_left_in_one_centered_canvas_and_the_actions_are_on_the_card() => Run(async t =>
     {
         t.Add(8);
-        await t.Show(1320, 800);
+        await t.Show(1440, 800);
         Assert.True(t.Window.Layout.IsWide);
         var sheet = (Border)t.Window.FindName("Sheet");
         Assert.Equal(Visibility.Visible, sheet.Visibility);
-        Assert.Equal(1320 - WideLayout.Sidebar, sheet.ActualWidth, 1);
+        Assert.Equal(1440 - WideLayout.Sidebar, sheet.ActualWidth, 1);
 
         var column = t.Find<FrameworkElement>(null, "ContentColumn");
         Assert.Equal(WideLayout.NowCanvas, column.ActualWidth, 0.5);
@@ -46,36 +46,45 @@ public class WideNowTests
         Assert.NotNull(t.Find<Button>("Now.Details"));
         Assert.NotNull(t.Find<Button>("Now.AskCopilot"));
 
-        // Hero title uses larger hero scale; card drops its outer shadow; Up next sits directly underneath.
+        // Hero title uses larger hero scale; card drops its outer shadow; "Up next" and "Then" are gone (Today stands there).
         var summary = t.Find<TextBlock>("Now.Summary");
         Assert.True(summary.FontSize >= 24);
         Assert.False(t.Window.NowView.FindName("CardShadow") is UIElement { IsVisible: true });
+        Assert.Null(t.Window.NowView.FindName("UpNextSection"));
+        Assert.DoesNotContain(t.Visible<FrameworkElement>(), e => AutomationProperties.GetAutomationId(e) is "Now.AllTasks" or "Now.UpNext");
 
-        var list = t.Find<ListBox>("Now.UpNext");
-        var rows = Rows(list);
-        Assert.Equal(t.Vm.UpNext.Select(r => r.Summary), rows.Select(r => ((NextRow)r.DataContext).Summary));
-        Assert.Equal(NowViewModel.UpNextMax, rows.Count);
-        Assert.Equal(t.Vm.Next, t.Vm.UpNext.Take(2));
-        Assert.DoesNotContain(t.Visible<FrameworkElement>(), e => AutomationProperties.GetAutomationId(e) == "Now.AllTasks"); // "Then" is gone
-        Assert.DoesNotContain(t.Visible<FrameworkElement>(), e => AutomationProperties.GetAutomationId(e) == "Now.UpNext.AllTasks"); // sidebar already has All tasks
-        foreach (var row in rows)
-        {
-            Assert.True(row.ActualHeight >= 36 && row.ActualHeight <= 44, $"Expected compact single-line row, got {row.ActualHeight:0.0} px");
-        }
-
+        // The card sits in the left column; with a plan, Today (WidePlanTests) takes the right one.
         var card = t.Find<FrameworkElement>(null, "Card");
-        var upNext = t.Find<FrameworkElement>(null, "UpNextSection");
-        Assert.True(t.At(upNext).Y >= t.At(card).Y + card.ActualHeight - 0.5);
-        Assert.Equal(t.At(card).X, t.At(upNext).X, 0.5);
-        var peer = UIElementAutomationPeer.CreatePeerForElement(list);
-        Assert.Equal(("Up next", AutomationControlType.List), (peer.GetName(), peer.GetAutomationControlType()));
-        Assert.Equal(NowViewModel.UpNextMax, peer.GetChildren().Count);
-        Assert.Equal(t.Vm.UpNext[0].Spoken, UIElementAutomationPeer.CreatePeerForElement(rows[0]).GetName());
+        var left = t.Find<FrameworkElement>(null, "LeftStack");
+        Assert.Equal(t.At(left).X, t.At(card).X, 0.5);
+    });
 
-        t.Reading.Pause(PauseLength.OneHour); // a status line pushes the hero and Up next down together
-        await t.Settle();
-        Assert.True(t.Window.NowView.StatusLines.ActualHeight > 0);
-        Assert.True(t.At(upNext).Y >= t.At(card).Y + card.ActualHeight - 0.5);
+    [Fact]
+    public void Tomorrow_and_Not_for_me_are_on_the_card_beside_More_and_act_in_one_click() => Run(async t =>
+    {
+        t.Add(4);
+        await t.Show(1280, 800);
+        var top = t.Vm.TopId!.Value;
+        var ids = new[] { "Now.Start", "Now.Done", "Now.DoneForNow", "Now.Tomorrow", "Now.NotForMe", "Now.More" };
+        var buttons = ids.Select(id => t.Find<Button>(id)).ToList();
+        Assert.Equal("Tomorrow", buttons[3].Content);
+        Assert.Equal("Not for me", buttons[4].Content);
+        Assert.Same(t.Vm.SnoozeTomorrowCommand, buttons[3].Command);
+        Assert.Same(t.Vm.NotMineCommand, buttons[4].Command);
+        Assert.Equal("Not for me (N)", buttons[4].ToolTip);
+        Assert.Contains(t.Visible<Button>(), b => AutomationProperties.GetAutomationId(b) == "Now.More"); // the rest stays behind More
+
+        buttons[3].Command.Execute(null); // no menu, no day picker
+        await t.Until(() => t.Vm.TopId != top);
+        Assert.Equal(TaskState.Snoozed, t.Store.Get(top)!.State);
+        Assert.True(t.Store.Get(top)!.SnoozedUntil > DateTimeOffset.UtcNow);
+        Assert.Equal(DateOnly.FromDateTime(DateTime.Now).AddDays(1), t.Vm.FirstPickableDay);
+        Assert.True(t.Vm.HasUndo);
+
+        var next = t.Vm.TopId!.Value;
+        t.Find<Button>("Now.NotForMe").Command.Execute(null);
+        await t.Until(() => t.Vm.TopId != next);
+        Assert.Equal(TaskState.Dropped, t.Store.Get(next)!.State);
     });
 
     [Fact]
@@ -100,11 +109,10 @@ public class WideNowTests
         await t.Settle();
         Assert.Equal("Waiting on legal sign-off", t.Find<TextBlock>("Now.ContextPreview").Text);
 
-        // Hidden while focus timer runs, along with Up next.
+        // Hidden while the focus timer runs.
         await t.Vm.StartFocusCommand.ExecuteAsync(null);
         await t.Settle();
         Assert.DoesNotContain(t.Visible<FrameworkElement>(), e => AutomationProperties.GetAutomationId(e) == "Now.ContextPreview");
-        Assert.False(t.Window.NowView.FindName("UpNextSection") is UIElement { IsVisible: true });
     });
 
     [Fact]
@@ -128,15 +136,6 @@ public class WideNowTests
         Assert.True(t.Detail.Ask?.IsOpen);
     });
 
-    [Fact]
-    public void With_nothing_after_the_card_the_list_says_so() => Run(async t =>
-    {
-        t.Add(1);
-        await t.Show(1280, 800);
-        Assert.Equal(NowViewModel.UpNextEmptyText, t.Find<TextBlock>("Now.UpNext.Empty").Text);
-        Assert.Empty(Rows(t.Find<ListBox>("Now.UpNext")));
-    });
-
     /// <summary>Below the breakpoint, every part of Now where it stood after the Focus alignment (2026-12-15: Segoe UI
     /// Variable Text and 32×32 header icon buttons). The header is left out: Refresh joins it in both layouts.</summary>
     [Fact(Skip = NarrowGone.Reason)]
@@ -154,117 +153,6 @@ public class WideNowTests
             + "Now.StartStartButton 45,221 120x36; Now.Done 171,221 55x36; Now.More 233,221 73x36; Now.AllTasksAllTasksButton 358,298 65x26; "
             + "Owed 1 45,143 350; Owed 2 26,338 277; Owed 3 26,374 277";
         Assert.True(actual == expected, $"Narrow Now changed:\n{actual}");
-    });
-
-    [Fact]
-    public void A_row_opens_its_task_and_Back_returns_to_Now_with_the_same_card() => Run(async t =>
-    {
-        t.Add(4);
-        await t.Show(1280, 800);
-        var top = t.Vm.TopId;
-        var list = t.Find<ListBox>("Now.UpNext");
-        var second = (NextRow)Rows(list)[1].DataContext;
-
-        Rows(list)[1].RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, 0, MouseButton.Left) { RoutedEvent = UIElement.MouseLeftButtonUpEvent });
-        await t.Until(() => t.Window.Screen == Screen.Detail);
-        Assert.Equal(second.Id, t.Detail.OpenId);
-        Assert.Equal(top, t.Vm.TopId);
-
-        await t.Detail.CloseCommand.ExecuteAsync(null);
-        await t.Until(() => t.Window.Screen == Screen.Now);
-        Assert.Equal(top, t.Vm.TopId);
-
-        // Enter on a focused row does the same, and Start (the default button) does nothing.
-        var row = Rows(t.Find<ListBox>("Now.UpNext"))[0];
-        Assert.True(row.Focus());
-        await t.Key(Key.Enter);
-        await t.Until(() => t.Window.Screen == Screen.Detail);
-        Assert.Equal(((NextRow)row.DataContext).Id, t.Detail.OpenId);
-        Assert.False(t.Vm.IsRunning);
-    });
-
-    [Theory]
-    [InlineData(Key.D)]
-    [InlineData(Key.F)]
-    [InlineData(Key.N)]
-    [InlineData(Key.S)]
-    [InlineData(Key.M)]
-    public void A_focused_row_keeps_the_cards_keys_from_acting(Key key) => Run(async t =>
-    {
-        t.Add(4);
-        await t.Show(1280, 800);
-        var top = t.Vm.TopId;
-        var row = Rows(t.Find<ListBox>("Now.UpNext"))[0];
-        Assert.True(row.Focus());
-
-        await t.Key(key);
-
-        Assert.Equal(top, t.Vm.TopId);
-        Assert.False(t.Vm.IsRunning);
-        Assert.False(t.Vm.HasUndo);
-        Assert.Same(row, Keyboard.FocusedElement);
-        Assert.Equal(TaskState.Active, t.Store.Get(top!.Value)!.State);
-    });
-
-    [Fact]
-    public void Up_and_Down_move_inside_the_list_and_Tab_leaves_it_in_one_step() => Run(async t =>
-    {
-        t.Add(5);
-        await t.Show(1280, 800);
-        var rows = Rows(t.Find<ListBox>("Now.UpNext"));
-        Keyboard.Focus(t.Find<Button>("Now.Start"));
-        var seen = new List<object>();
-        for (var i = 0; i < 5; i++)
-        {
-            ((UIElement)Keyboard.FocusedElement).MoveFocus(new TraversalRequest(FocusNavigationDirection.Next));
-            seen.Add(Keyboard.FocusedElement);
-        }
-        Assert.Single(seen, e => rows.Contains(e)); // one stop
-        Assert.Same(rows[0], seen.First(e => rows.Contains(e)));
-
-        Assert.True(rows[0].Focus());
-        await t.Key(Key.Down);
-        Assert.Same(rows[1], Keyboard.FocusedElement);
-        await t.Key(Key.Up);
-        Assert.Same(rows[0], Keyboard.FocusedElement);
-    });
-
-    [Fact]
-    public void A_background_refresh_updates_the_list_and_moves_neither_focus_nor_the_cards_buttons() => Run(async t =>
-    {
-        t.Add(3);
-        await t.Show(1280, 800);
-        var start = t.Find<Button>("Now.Start");
-        Assert.Same(start, Keyboard.Focus(start));
-        var at = Buttons(t);
-
-        t.Add(1, "Arrived later");
-        await t.Vm.RefreshAsync();
-        await t.Settle();
-
-        Assert.Contains("Arrived later 1", Rows(t.Find<ListBox>("Now.UpNext")).Select(r => ((NextRow)r.DataContext).Summary));
-        Assert.Same(start, Keyboard.FocusedElement);
-        Assert.Equal(at, Buttons(t));
-    });
-
-    [Fact(Skip = NarrowGone.Reason)]
-    public void Crossing_the_breakpoint_keeps_focus_on_the_card_and_a_row_hands_it_to_the_card() => Run(async t =>
-    {
-        t.Add(4);
-        await t.Show(1280, 800);
-        var start = t.Find<Button>("Now.Start");
-        Keyboard.Focus(start);
-        foreach (var width in new[] { 440, 1280, 440 })
-        {
-            await t.Resize(width);
-            Assert.Same(start, Keyboard.FocusedElement);
-        }
-
-        await t.Resize(1280);
-        Assert.True(Rows(t.Find<ListBox>("Now.UpNext"))[0].Focus());
-        await t.Resize(440);
-        Assert.Same(start, Keyboard.FocusedElement);
-        Assert.False(t.Window.NowView.FindName("UpNextSection") is UIElement { IsVisible: true });
     });
 
     [Theory]
@@ -369,12 +257,6 @@ public class WideNowTests
         Assert.Equal(["HeaderMenu.ResumeReading"], OpenMenuIds());
         t.Reading.Resume();
     });
-
-    private static List<ListBoxItem> Rows(ListBox list) =>
-        [.. Enumerable.Range(0, list.Items.Count).Select(i => (ListBoxItem)list.ItemContainerGenerator.ContainerFromIndex(i))];
-
-    private static List<string> Buttons(Stage t) =>
-        [.. new[] { "Now.Start", "Now.Done", "Now.More" }.Select(id => t.Find<FrameworkElement>(id)).Select(e => $"{t.At(e).X:0},{t.At(e).Y:0}")];
 
     internal sealed class CountingActions : IStatusActions
     {

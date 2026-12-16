@@ -23,6 +23,8 @@ public enum TaskEventKind
     Chases,
     /// <summary>The latest reply from the person owing (<see cref="TaskItem.AnsweredAt"/>).</summary>
     Answered,
+    /// <summary>A sent reply the owner wrote on an open owed email task's thread.</summary>
+    Replied,
 }
 
 /// <summary>Who or what made the change. <see cref="Backfill"/>: rebuilt by the v7 migration from what a task held.</summary>
@@ -151,6 +153,7 @@ public sealed record TaskEvent
         TaskEventKind.Chase => "chase",
         TaskEventKind.Chases => "chases",
         TaskEventKind.Answered => "answered",
+        TaskEventKind.Replied => "replied",
         _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, null),
     };
 

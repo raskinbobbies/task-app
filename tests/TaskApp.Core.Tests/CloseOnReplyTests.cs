@@ -45,7 +45,7 @@ public class CloseOnReplyTests : IDisposable
     // ---- Matching on read ----
 
     [Fact]
-    public void A_reply_on_the_thread_sets_replied_at_and_reply_id_and_changes_nothing_else()
+    public void A_reply_on_the_thread_sets_replied_at_and_reply_id_appends_a_replied_event_and_changes_nothing_else()
     {
         var created = Ask();
         _clock.Advance(TimeSpan.FromMinutes(1));
@@ -58,7 +58,43 @@ public class CloseOnReplyTests : IDisposable
         var after = Get(task);
         Assert.Equal((T10.AddMinutes(30), "sent-1"), (after.RepliedAt, after.ReplyId));
         AssertSame(before with { RepliedAt = after.RepliedAt, ReplyId = after.ReplyId }, after); // state, snooze, touch, chaser: as they were
-        Assert.Equal(events, _svc.History(task.Id).Count); // no history line either
+        var history = _svc.History(task.Id);
+        Assert.Equal(events + 1, history.Count);
+        Assert.Equal((TaskEventKind.Replied, TaskEventCause.Mail, "sent-1", (DateTimeOffset?)T10.AddMinutes(30)),
+            (history[0].Kind, history[0].Cause, history[0].SourceId, history[0].SourceAt));
+    }
+
+    [Fact]
+    public void Repeat_sweeps_do_not_duplicate_the_replied_timeline_event()
+    {
+        var task = Ask();
+        var sent = Sent("sent-dup", "c1", T10.AddMinutes(30), to: ["Sam Rivers <sam@example.test>"]);
+
+        Assert.Equal(1, _svc.NoteOwnerReply(sent));
+        Assert.Equal(0, _svc.NoteOwnerReply(sent));
+
+        // Even if the task is reopened/rematched later via WithReplies, the same SourceId is never appended twice.
+        var followUp = Fx.Msg(conversation: "c1", at: T10.AddMinutes(35));
+        _svc.Ingest(followUp, Fx.Ask(followUp));
+
+        var replied = Assert.Single(_svc.History(task.Id), e => e.Kind == TaskEventKind.Replied);
+        Assert.Equal((TaskEventCause.Mail, "sent-dup", (DateTimeOffset?)T10.AddMinutes(30), "Sam Rivers"),
+            (replied.Cause, replied.SourceId, replied.SourceAt, replied.Text));
+    }
+
+    [Fact]
+    public void Multiple_replies_on_the_same_thread_each_record_their_own_replied_event()
+    {
+        var task = Ask();
+
+        Assert.Equal(1, Reply("sent-1", T10.AddMinutes(20)));
+        Assert.Equal(1, Reply("sent-2", T10.AddMinutes(40)));
+        Assert.Equal(1, Reply("sent-3", T10.AddMinutes(60)));
+
+        var replied = _svc.History(task.Id).Where(e => e.Kind == TaskEventKind.Replied).ToList();
+        Assert.Equal(["sent-3", "sent-2", "sent-1"], replied.Select(e => e.SourceId));
+        Assert.Equal([T10.AddMinutes(60), T10.AddMinutes(40), T10.AddMinutes(20)], replied.Select(e => e.SourceAt));
+        Assert.All(replied, e => Assert.Equal(TaskEventCause.Mail, e.Cause));
     }
 
     [Fact]

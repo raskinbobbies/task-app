@@ -277,6 +277,31 @@ public sealed class CopilotImportTests : IDisposable
     }
 
     [Fact]
+    public void Closed_task_matches_are_counted_separately_from_open_tasks_in_summary()
+    {
+        MailTask("Send the Q3 budget figures");
+        var done = MailTask("Review the Northgate pricing proposal");
+        var dropped = MailTask("Book the offsite conference room");
+        var notMine = MailTask("Approve the vendor travel request");
+        _svc.Done(done.Id);
+        _svc.Drop(dropped.Id);
+        _svc.NotMine(notMine.Id);
+        _clock.Advance(TimeSpan.FromDays(2));
+
+        var single = Paste(Line("Review pricing proposal for Northgate", from: "Sam Rivers"));
+        Assert.Equal((0, 1), (single.LikeTasks, single.LikeClosed));
+        Assert.Equal("Copilot found 1: 1 looks like a closed task", single.Line());
+        _svc.DismissPendingProposals();
+
+        var both = Paste(
+            Line("Send Q3 budget figures to finance", from: "Sam Rivers"),
+            Line("Reserve the offsite conference room", from: "Sam Rivers"),
+            Line("Sign off vendor travel request", from: "Sam Rivers"));
+        Assert.Equal((1, 2), (both.LikeTasks, both.LikeClosed));
+        Assert.Equal("Copilot found 3: 1 looks like a task you have, 2 look like closed tasks", both.Line());
+    }
+
+    [Fact]
     public void De_dup_never_creates_contacts()
     {
         var before = Contacts();

@@ -21,6 +21,7 @@ public sealed class SentUpdateClassifier : ISentUpdateClassifier
         string sentSubject,
         string sentTo,
         string sentBody,
+        string? sentCc = null,
         CancellationToken cancellationToken = default)
     {
         if (_busyGuard?.IsBusy() == true)
@@ -30,7 +31,7 @@ public sealed class SentUpdateClassifier : ISentUpdateClassifier
         if (generator is null)
             return new SentUpdateResult(SentUpdateOutcome.ModelUnavailable);
 
-        var request = SentUpdatePrompt.Build(taskTitle, sentSubject, sentTo, sentBody);
+        var request = SentUpdatePrompt.Build(taskTitle, sentSubject, sentTo, sentBody, sentCc);
 
         GenerationResult output;
         if (generator is ITryTextGenerator tryGenerator)
