@@ -511,6 +511,81 @@ public sealed partial class TaskService(TaskStore store, CoreOptions options, Ti
             ? store.OwnerRepliesIn(conversation).FirstOrDefault(r => r.EntryId == entry)?.ToText
             : null;
 
+    /// <summary>
+    /// Finds the open owed email task on <paramref name="sent"/>'s conversation that should receive an auto timeline
+    /// and status update, or null when the sent mail is ineligible, already processed, or has no matching task.
+    /// </summary>
+    public TaskItem? FindSentUpdateTarget(SourceMessage sent)
+    {
+        if (!Options.OfferDoneOnReply || sent.Kind != SourceKind.Sent) return null;
+        if (string.IsNullOrWhiteSpace(sent.SourceId) || string.IsNullOrWhiteSpace(sent.Body) || string.IsNullOrWhiteSpace(sent.ConversationId))
+            return null;
+        if (ReplyRules.IsForward(sent.Subject) || !ReplyRules.FromOwner(sent, Options)) return null;
+        if (Options.OfferDoneOnReplySince is { } since && sent.ReceivedAt < since) return null;
+        if (store.HasSentUpdate(sent.SourceId)) return null;
+
+        return store.FindByConversation(sent.ConversationId, TaskDirection.Owed)
+            .Where(t => t.IsOpen && t.SourceKind == SourceKind.Email && sent.ReceivedAt >= t.AskedAt)
+            .OrderByDescending(t => t.AskedAt)
+            .ThenBy(t => t.Id)
+            .FirstOrDefault();
+    }
+
+    /// <summary>
+    /// Applies a classified sent-mail update to <paramref name="taskId"/> inside a single transaction: optionally
+    /// advances <see cref="TaskItem.Progress"/> (without touching <see cref="TaskItem.LastTouchedAt"/>), appends a
+    /// mail-sourced comment when <paramref name="summary"/> is non-empty, and marks <c>sent_updates</c> so repeat
+    /// sweeps (or deleting the comment) never re-apply it. Returns true if progress changed or a comment was appended.
+    /// </summary>
+    public bool ApplySentUpdate(Guid taskId, SourceMessage sent, TaskProgress? newProgress, string? summary)
+    {
+        if (string.IsNullOrWhiteSpace(sent.SourceId)) return false;
+        return store.Atomic(() =>
+        {
+            if (store.HasSentUpdate(sent.SourceId)) return false;
+
+            var task = store.Get(taskId);
+            if (task is null || !task.IsOpen)
+            {
+                store.MarkSentUpdate(sent.SourceId, null, UtcNow);
+                return false;
+            }
+
+            var nextProgress = (task.Progress, newProgress) switch
+            {
+                (TaskProgress.None, TaskProgress.InProgress) => TaskProgress.InProgress,
+                (TaskProgress.None, TaskProgress.Waiting) => TaskProgress.Waiting,
+                (TaskProgress.InProgress, TaskProgress.Waiting) => TaskProgress.Waiting,
+                _ => (TaskProgress?)null,
+            };
+
+            var changed = false;
+            if (nextProgress is { } p)
+            {
+                Save(task with { Progress = p }, TaskEventCause.Mail, sent.SourceId, sent.ReceivedAt);
+                changed = true;
+            }
+
+            if (!string.IsNullOrWhiteSpace(summary))
+            {
+                store.AppendEvent(new TaskEvent
+                {
+                    TaskId = task.Id,
+                    At = UtcNow,
+                    Kind = TaskEventKind.Comment,
+                    Cause = TaskEventCause.Mail,
+                    SourceId = sent.SourceId,
+                    SourceAt = sent.ReceivedAt,
+                    Text = CaptureText.Cut(summary.Trim(), CaptureText.NotesLength, CaptureText.CutMarker),
+                });
+                changed = true;
+            }
+
+            store.MarkSentUpdate(sent.SourceId, taskId, UtcNow);
+            return changed;
+        });
+    }
+
     // ---- Queries ----
 
     /// <summary>The top active task and the next two. Wakes any snooze that has run out first.</summary>

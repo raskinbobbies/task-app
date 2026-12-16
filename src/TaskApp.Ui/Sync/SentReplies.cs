@@ -115,7 +115,7 @@ public sealed class SentReplies(CoreGateway core, bool enabled, Action<IngestPip
     /// own <c>OnRead</c> still runs first. With waiting on others on (<see cref="CoreOptions.TrackWaiting"/>) the source
     /// is always read and its mail goes to the model, so a sent ask makes a waiting task; off, it is never queued.
     /// </summary>
-    internal PipelineSource Register(PipelineSource sent)
+    internal PipelineSource Register(PipelineSource sent, Action<SourceMessage>? onSentUpdate = null)
     {
         if (sent.Name != PipelineHost.SentSource)
             throw new ArgumentException($"The sent source is named '{PipelineHost.SentSource}', not '{sent.Name}'.", nameof(sent));
@@ -131,7 +131,7 @@ public sealed class SentReplies(CoreGateway core, bool enabled, Action<IngestPip
             OnRead = message =>
             {
                 own?.Invoke(message);
-                Record(message);
+                Record(message, onSentUpdate);
             },
         };
     }
@@ -139,10 +139,12 @@ public sealed class SentReplies(CoreGateway core, bool enabled, Action<IngestPip
     // Idempotent: the poll's overlap and every sweep hand the same item over again, and NoteOwnerReply keeps an entry id once.
     // A short window exists on purpose: CoreOptions.OfferDoneOnReply is applied after this switch (settings save, then the
     // options update), so an item read in between is kept but not yet matched; the next sweep hands it over again.
-    private void Record(SourceMessage message)
+    private void Record(SourceMessage message, Action<SourceMessage>? onSentUpdate)
     {
         if (!_wanted) return;
         if (core.Service.NoteOwnerReply(message) > 0) core.NotifyChanged();
+        if (onSentUpdate is not null && !string.IsNullOrWhiteSpace(message.Body))
+            onSentUpdate(message);
     }
 
     /// <summary>Reads nothing until the switch is on and its start-over is done, so Sent Items is never touched before.</summary>

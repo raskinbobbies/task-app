@@ -10,7 +10,7 @@ public class TaskStoreTests
     public void New_store_is_at_latest_schema_version()
     {
         using var store = TaskStore.InMemory();
-        Assert.Equal(14, TaskStore.LatestVersion);
+        Assert.Equal(15, TaskStore.LatestVersion);
         Assert.Equal(TaskStore.LatestVersion, store.SchemaVersion);
     }
 
@@ -688,8 +688,8 @@ public class TaskStoreTests
 
         using (var store = TaskStore.Open(file.Path))
         {
-            Assert.Equal(14, store.SchemaVersion);
-            Assert.StartsWith("schema v13 -> v14 in ", store.MigrationNote);
+            Assert.Equal(TaskStore.LatestVersion, store.SchemaVersion);
+            Assert.StartsWith($"schema v13 -> v{TaskStore.LatestVersion} in ", store.MigrationNote);
             Assert.True(File.Exists($"{file.Path}.v13.bak"));
             var old = store.Get(Guid.Parse(OldId));
             Assert.NotNull(old);
@@ -699,6 +699,28 @@ public class TaskStoreTests
             store.Save(answered);
             Assert.Equal("in-14", store.Get(old.Id)!.AnsweredId);
         }
+    }
+
+    [Fact]
+    public void Migrating_a_v14_file_to_v15_keeps_the_tasks_backs_up_and_adds_sent_updates()
+    {
+        using var file = new TempDb();
+        file.Run(string.Join('\n', MigrationSteps().Take(14)) + OldRow + "PRAGMA user_version = 14;");
+
+        using (var store = TaskStore.Open(file.Path))
+        {
+            Assert.Equal(TaskStore.LatestVersion, store.SchemaVersion);
+            Assert.StartsWith($"schema v14 -> v{TaskStore.LatestVersion} in ", store.MigrationNote);
+            Assert.True(File.Exists($"{file.Path}.v14.bak"));
+            var old = store.Get(Guid.Parse(OldId));
+            Assert.NotNull(old);
+
+            Assert.False(store.HasSentUpdate("sent-15"));
+            Assert.True(store.MarkSentUpdate("sent-15", old!.Id, Fx.Wed10am));
+            Assert.True(store.HasSentUpdate("sent-15"));
+            Assert.False(store.MarkSentUpdate("sent-15", old.Id, Fx.Wed10am.AddMinutes(5)));
+        }
+        Assert.Equal(1L, file.Scalar("SELECT COUNT(*) FROM sent_updates;"));
     }
 
     [Fact]

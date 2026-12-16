@@ -235,10 +235,12 @@ internal sealed class AppSync : IStatusActions, IMailOpener, IMailPreview, IAsyn
             // The fake model costs nothing to run, so it never waits for power or idle.
             ISystemConditions conditions = _fakeModel ? new PluggedIn() : new WindowsSystemConditions();
             var policy = _policy = new ConditionsRunPolicy(conditions, TimeSpan.FromMinutes(5), _clock);
+            PipelineHost? host = null;
+            var sentUpdateClassifier = new SentUpdateClassifier(() => host?.Generator, new BusyProcessGuard());
             // Never touches Outlook: no connection, no calendar source.
             if (_fakeMail is { } fake)
-                return new PipelineHost(_core, inbox, [fake.Source()], policy, _filter, clock: _clock, memory: _learnInto,
-                    sent: fake.SentSource(), replies: _replies);
+                return host = new PipelineHost(_core, inbox, [fake.Source()], policy, _filter, clock: _clock, memory: _learnInto,
+                    sent: fake.SentSource(), replies: _replies, sentUpdateClassifier: sentUpdateClassifier);
             outlook = new OutlookConnection();
             var calendar = new OutlookCalendarSource(outlook, clock: _clock);
             lock (_gate)
@@ -256,8 +258,8 @@ internal sealed class AppSync : IStatusActions, IMailOpener, IMailPreview, IAsyn
             var mail = OutlookSync.Mail(outlook, source, flaggedSent);
             var sent = OutlookSync.Sent(outlook, new OutlookSentSource(outlook, clock: _clock, owner: () => _owner, flagged: flaggedSent),
                 source, flaggedSent);
-            return new PipelineHost(_core, inbox, [mail], policy, _filter, clock: _clock, memory: _learnInto,
-                sent: sent, replies: _replies);
+            return host = new PipelineHost(_core, inbox, [mail], policy, _filter, clock: _clock, memory: _learnInto,
+                sent: sent, replies: _replies, sentUpdateClassifier: sentUpdateClassifier);
         }
         catch
         {

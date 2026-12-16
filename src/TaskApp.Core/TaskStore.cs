@@ -256,6 +256,15 @@ public sealed partial class TaskStore : IDisposable
         "ALTER TABLE tasks ADD COLUMN follows_task_id TEXT REFERENCES tasks(id) ON DELETE SET NULL;",
         // v14: the Outlook entry id of the incoming reply behind TaskItem.AnsweredAt ("Open reply" on a waiting task).
         "ALTER TABLE tasks ADD COLUMN answered_id TEXT;",
+        // v15: sent items already classified for auto timeline & status updates, so repeat sweeps (even after the
+        // owner deletes a comment) never re-classify or re-add them.
+        """
+        CREATE TABLE IF NOT EXISTS sent_updates (
+            entry_id     TEXT NOT NULL PRIMARY KEY,
+            task_id      TEXT,
+            processed_at TEXT NOT NULL
+        );
+        """,
     ];
 
     public static int LatestVersion => Migrations.Length;
@@ -754,8 +763,9 @@ public sealed partial class TaskStore : IDisposable
     /// <summary>Puts a deleted comment back under its own seq (AUTOINCREMENT never hands it out again), so it keeps its
     /// place in the history. False for anything but a comment, or one that is still there.</summary>
     internal bool RestoreComment(TaskEvent e) => e.Kind == TaskEventKind.Comment && Atomic(() =>
-        Exec("INSERT OR IGNORE INTO task_events (seq, task_id, at, kind, cause, text) VALUES ($seq, $task, $at, 'comment', $cause, $text);",
+        Exec("INSERT OR IGNORE INTO task_events (seq, task_id, at, kind, cause, source_id, source_at, text) VALUES ($seq, $task, $at, 'comment', $cause, $source, $sourceAt, $text);",
             ("$seq", e.Seq), ("$task", e.TaskId.ToString()), ("$at", Write(e.At)), ("$cause", TaskEvent.Name(e.Cause)),
+            ("$source", (object?)e.SourceId ?? DBNull.Value), ("$sourceAt", Write(e.SourceAt)),
             ("$text", (object?)e.Text ?? DBNull.Value)) == 1);
 
     public TaskItem? Get(Guid id) =>
@@ -907,6 +917,28 @@ public sealed partial class TaskStore : IDisposable
     /// <summary>Deletes the replies sent before <paramref name="before"/>. Returns how many.</summary>
     public int PurgeOwnerReplies(DateTimeOffset before) => Atomic(() =>
         Exec("DELETE FROM owner_replies WHERE sent_at < $t;", ("$t", Write(before))));
+
+    // ---- Sent updates ----
+
+    /// <summary>True when this sent mail entry id has already been processed for auto timeline/status updates.</summary>
+    public bool HasSentUpdate(string entryId)
+    {
+        lock (_gate)
+        {
+            using var cmd = Command("SELECT EXISTS(SELECT 1 FROM sent_updates WHERE entry_id = $id);", ("$id", entryId));
+            return Convert.ToInt64(cmd.ExecuteScalar(), CultureInfo.InvariantCulture) != 0;
+        }
+    }
+
+    /// <summary>Records a sent mail entry id as processed (idempotent via <c>INSERT OR IGNORE</c>).</summary>
+    public bool MarkSentUpdate(string entryId, Guid? taskId, DateTimeOffset at) => Atomic(() =>
+        Exec("""
+            INSERT OR IGNORE INTO sent_updates (entry_id, task_id, processed_at)
+            VALUES ($id, $task, $at);
+            """,
+            ("$id", entryId),
+            ("$task", taskId is { } id ? id.ToString() : DBNull.Value),
+            ("$at", Write(at))) == 1);
 
     private List<TaskItem> Query(string where, params (string Name, object Value)[] args)
     {

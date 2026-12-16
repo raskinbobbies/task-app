@@ -154,6 +154,18 @@ public class TaskTimelineTests
     }
 
     [Fact]
+    public void A_mail_sourced_comment_uses_source_at_and_stays_deletable()
+    {
+        var e = Ev(TaskEventKind.Comment, TaskEventCause.Mail, text: "Shared draft with Sam", seq: 7,
+            at: Local(10, 9, 30), sourceAt: Local(9, 10, 2), sourceId: "sent-7");
+        var line = TaskTimeline.Build(Task(), [e], Clock, true).Single();
+        Assert.Equal(("Shared draft with Sam", "Yesterday 10:02", true, true), (line.Text, line.When, line.IsComment, line.CanDelete));
+
+        var readOnlyLine = TaskTimeline.Build(Task(), [e], Clock, true, readOnly: true).Single();
+        Assert.Equal((true, false), (readOnlyLine.IsComment, readOnlyLine.CanDelete));
+    }
+
+    [Fact]
     public void Times_are_relative_to_the_app_clock()
     {
         string When(DateTimeOffset at) => TaskText.When(at, Clock);

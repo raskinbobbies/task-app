@@ -20,6 +20,7 @@ public sealed class PipelineHost : IAsyncDisposable
     private readonly HashSet<Task> _adHoc = [];
     private bool _disposed;
     private readonly ReflectScheduler? _learn;
+    private readonly SentUpdateRunner? _sentUpdates;
 
     /// <param name="memory">Turns on the reflect pass over this memory (the "Learn from my tasks" setting); null: off.</param>
     /// <param name="schedule">When the reflect pass runs; the defaults unless a test says otherwise.</param>
@@ -29,14 +30,20 @@ public sealed class PipelineHost : IAsyncDisposable
     /// </param>
     public PipelineHost(CoreGateway core, InboxStore inbox, IEnumerable<PipelineSource> sources, IRunPolicy policy,
         IPreFilter? filter = null, PipelineOptions? options = null, TimeProvider? clock = null,
-        MemoryStore? memory = null, ReflectSchedule? schedule = null, PipelineSource? sent = null, SentReplies? replies = null)
+        MemoryStore? memory = null, ReflectSchedule? schedule = null, PipelineSource? sent = null, SentReplies? replies = null,
+        ISentUpdateClassifier? sentUpdateClassifier = null)
     {
         if ((sent is null) != (replies is null))
             throw new ArgumentException("The Sent Items source and its replies go together.", nameof(sent));
         _core = core;
         _inbox = inbox;
         if (core.Service.Options.TrackWaiting) sources = sources.Select(s => s.Name == MailSource ? WithAnswers(s, core) : s);
-        if (sent is not null && replies is not null) sources = sources.Append(replies.Register(sent));
+        if (sent is not null && replies is not null)
+        {
+            if (sentUpdateClassifier is not null)
+                _sentUpdates = new SentUpdateRunner(core, sentUpdateClassifier, policy);
+            sources = sources.Append(replies.Register(sent, _sentUpdates is { } runner ? m => runner.Enqueue(m) : null));
+        }
         Pipeline = new IngestPipeline(inbox, core.Service, _model, new ModelGate(_model, policy), sources, options, filter, clock,
             UiLog.Error, line => UiLog.Info(line));
         Pipeline.Changed += OnPipelineChanged;
@@ -150,6 +157,7 @@ public sealed class PipelineHost : IAsyncDisposable
     {
         Pipeline.Start();
         _learn?.Start();
+        _sentUpdates?.Start();
     }
 
     /// <summary>
@@ -250,6 +258,7 @@ public sealed class PipelineHost : IAsyncDisposable
         Pipeline.Changed -= OnPipelineChanged;
         _stopping.Cancel();
         if (_learn is not null) await _learn.DisposeAsync().ConfigureAwait(false);
+        if (_sentUpdates is not null) await _sentUpdates.StopAsync().ConfigureAwait(false);
         await Pipeline.StopAsync(drain).ConfigureAwait(false);
         try { await Task.WhenAll(adHoc).WaitAsync(drain).ConfigureAwait(false); }
         catch (Exception) { } // cancelled or failed: either way it is finished (or abandoned)

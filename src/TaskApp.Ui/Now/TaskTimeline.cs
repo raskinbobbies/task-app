@@ -71,7 +71,10 @@ public static class TaskTimeline
     private static TimelineLine Line(TaskItem task, TaskEvent e, TimeProvider clock, bool canOpenMail, bool wasSentBack, bool readOnly)
     {
         if (e.Kind == TaskEventKind.Comment)
-            return new TimelineLine(e.Seq, e.Text ?? string.Empty, TaskText.When(e.At, clock), IsComment: true, ReadOnly: readOnly);
+        {
+            var commentAt = e.Cause == TaskEventCause.Mail ? e.SourceAt ?? e.At : e.At;
+            return new TimelineLine(e.Seq, e.Text ?? string.Empty, TaskText.When(commentAt, clock), IsComment: true, ReadOnly: readOnly);
+        }
 
         var text = Text(task, e, clock, wasSentBack);
         if (e.Cause == TaskEventCause.Undo) text = UndonePrefix + char.ToLowerInvariant(text[0]) + text[1..];
