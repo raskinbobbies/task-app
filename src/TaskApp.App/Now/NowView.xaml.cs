@@ -185,8 +185,7 @@ public partial class NowView : UserControl
 
     /// <summary>"Add a task" (the empty card, the header menu, the A key): the app opens quick capture.</summary>
     public event Action? AddTaskRequested;
-    /// <summary>Header menu: End of day and Settings, which were only in the tray menu.</summary>
-    public event Action? EndOfDayRequested;
+    /// <summary>Header menu: Today, This week, From Copilot, and Settings.</summary>
     public event Action? PlanRequested;
     public event Action? WeekRequested;
     public event Action? CopilotRequested;
@@ -439,7 +438,7 @@ public partial class NowView : UserControl
 
     private void OnAllTasksClick(object sender, RoutedEventArgs e) => AllTasksRequested?.Invoke();
 
-    /// <summary>The header menu: Add a task, Plan my day, From Copilot, This week, End of day, Pause reading mail, Settings.</summary>
+    /// <summary>The header menu: Add a task, Today, From Copilot, This week, All tasks, Pause reading mail, Settings.</summary>
     private void OnMenuClick(object sender, RoutedEventArgs e)
     {
         var fromKeyboard = Keyboard.IsKeyDown(Key.Enter) || Keyboard.IsKeyDown(Key.Space);
@@ -461,10 +460,9 @@ public partial class NowView : UserControl
         if (!_wide)
         {
             Add("AddTask", "Add a task", AddTaskRequested, _captureHotkey);
-            Add("Plan", "Plan my day", PlanRequested);
+            Add("Plan", "Today", PlanRequested);
             Add("Copilot", (DataContext as NowViewModel)?.CopilotMenuText ?? "From Copilot…", CopilotRequested);
             Add("Week", "This week", WeekRequested);
-            Add("EndOfDay", "End of day", EndOfDayRequested);
             // All tasks is more than "Waiting on" (every open task, history search, the contact filter) and "Then" reaches it only
             // with an owed task behind the card, so with waiting tasks alone (none due, or one on the card) the menu is the way in.
             Add("AllTasks", "All tasks", AllTasksRequested);

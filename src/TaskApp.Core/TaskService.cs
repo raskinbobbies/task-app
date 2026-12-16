@@ -279,6 +279,7 @@ public sealed partial class TaskService(TaskStore store, CoreOptions options, Ti
             reopened = reopened with
             {
                 AnsweredAt = null,
+                AnsweredId = null,
                 Chases = 0,
                 ChaseAt = AddWorkingDays(UtcNow, ChaseAfterWorkingDays, clock.LocalTimeZone),
             };
@@ -711,6 +712,7 @@ public sealed partial class TaskService(TaskStore store, CoreOptions options, Ti
                             r = r with
                             {
                                 AnsweredAt = null,
+                                AnsweredId = null,
                                 Chases = 0,
                                 ChaseAt = AddWorkingDays(UtcNow, ChaseAfterWorkingDays, clock.LocalTimeZone),
                             };

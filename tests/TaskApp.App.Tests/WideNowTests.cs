@@ -338,10 +338,10 @@ public class WideNowTests
             return ids;
         }
 
-        // Wide mode (reading active): only the Pause reading mail choices — none of the 7 sidebar items.
+        // Wide mode (reading active): only the Pause reading mail choices — none of the 6 sidebar items.
         var wideActive = OpenMenuIds();
         Assert.NotEmpty(wideActive);
-        foreach (var omitted in new[] { "HeaderMenu.AddTask", "HeaderMenu.Plan", "HeaderMenu.Copilot", "HeaderMenu.Week", "HeaderMenu.EndOfDay", "HeaderMenu.AllTasks", "HeaderMenu.Settings" })
+        foreach (var omitted in new[] { "HeaderMenu.AddTask", "HeaderMenu.Plan", "HeaderMenu.Copilot", "HeaderMenu.Week", "HeaderMenu.AllTasks", "HeaderMenu.Settings" })
             Assert.DoesNotContain(omitted, wideActive);
 
         // Wide mode (reading paused): only Resume reading mail.
@@ -351,11 +351,12 @@ public class WideNowTests
         t.Reading.Resume();
         await t.Settle();
 
-        // Narrow mode keeps all 7 navigation/action items plus mail pause.
+        // Narrow mode keeps all 6 navigation/action items plus mail pause (Today merges Plan + End of day).
         await t.Resize(440);
         var narrow = OpenMenuIds();
-        foreach (var kept in new[] { "HeaderMenu.AddTask", "HeaderMenu.Plan", "HeaderMenu.Copilot", "HeaderMenu.Week", "HeaderMenu.EndOfDay", "HeaderMenu.AllTasks", "HeaderMenu.Settings" })
+        foreach (var kept in new[] { "HeaderMenu.AddTask", "HeaderMenu.Plan", "HeaderMenu.Copilot", "HeaderMenu.Week", "HeaderMenu.AllTasks", "HeaderMenu.Settings" })
             Assert.Contains(kept, narrow);
+        Assert.DoesNotContain("HeaderMenu.EndOfDay", narrow);
     });
 
     private static List<ListBoxItem> Rows(ListBox list) =>

@@ -172,10 +172,10 @@
                         </Button>
                         <Border Style="{StaticResource Nav.Divider}"/>
                         <Button x:Name="NavPlan" Style="{StaticResource Nav.Item}" Click="OnNavPlan"
-                                AutomationProperties.AutomationId="Nav.Plan" AutomationProperties.Name="Plan my day">
+                                AutomationProperties.AutomationId="Nav.Plan" AutomationProperties.Name="Today">
                             <DockPanel>
                                 <ui:Icon DockPanel.Dock="Left" Data="{StaticResource Icon.Sun}" Size="16" Margin="0,0,10,0" VerticalAlignment="Center"/>
-                                <TextBlock Text="Plan my day" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                                <TextBlock Text="Today" VerticalAlignment="Center" TextWrapping="Wrap"/>
                             </DockPanel>
                         </Button>
                         <Button x:Name="NavWeek" Style="{StaticResource Nav.Item}" Click="OnNavWeek"
@@ -183,13 +183,6 @@
                             <DockPanel>
                                 <ui:Icon DockPanel.Dock="Left" Data="{StaticResource Icon.Calendar}" Size="16" Margin="0,0,10,0" VerticalAlignment="Center"/>
                                 <TextBlock Text="This week" VerticalAlignment="Center" TextWrapping="Wrap"/>
-                            </DockPanel>
-                        </Button>
-                        <Button x:Name="NavEndOfDay" Style="{StaticResource Nav.Item}" Click="OnNavEndOfDay"
-                                AutomationProperties.AutomationId="Nav.EndOfDay" AutomationProperties.Name="End of day">
-                            <DockPanel>
-                                <ui:Icon DockPanel.Dock="Left" Data="{StaticResource Icon.Moon}" Size="16" Margin="0,0,10,0" VerticalAlignment="Center"/>
-                                <TextBlock Text="End of day" VerticalAlignment="Center" TextWrapping="Wrap"/>
                             </DockPanel>
                         </Button>
                         <Button x:Name="NavCopilot" Style="{StaticResource Nav.Item}" Click="OnNavCopilot"
@@ -233,7 +226,6 @@
                 <now:AllTasksView x:Name="AllTasksView" Visibility="Collapsed"/>
                 <now:TaskDetailView x:Name="DetailView" Visibility="Collapsed"/>
                 <rituals:TriageView x:Name="TriageView" Visibility="Collapsed"/>
-                <rituals:EndOfDayView x:Name="EndOfDayView" Visibility="Collapsed"/>
                 <plan:PlanView x:Name="PlanView" Visibility="Collapsed"/>
                 <week:WeekView x:Name="WeekView" Visibility="Collapsed"/>
                 <copilot:CopilotView x:Name="CopilotView" Visibility="Collapsed"/>

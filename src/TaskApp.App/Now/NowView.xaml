@@ -230,8 +230,8 @@
                         <Button Style="{StaticResource Button.Link}" AutomationProperties.AutomationId="Now.OpenInOutlook" Content="Open in Outlook"
                                 ui:ButtonIcon.Data="{StaticResource Icon.ExternalLink}" Command="{Binding OpenInOutlookCommand}" Click="OnOpenInOutlookClick"
                                 HorizontalAlignment="Left" Margin="-8,6,0,0" Visibility="{Binding CanOpenInOutlook, Converter={StaticResource Show}}"/>
-                        <!-- The sent mail behind the reply line, by its entry id; nothing is read. -->
-                        <Button Style="{StaticResource Button.Link}" AutomationProperties.AutomationId="Now.ShowReply" Content="Show my reply"
+                        <!-- The mail behind the reply line (the owner's sent reply or the incoming reply on a waiting task), by its entry id; nothing is read. -->
+                        <Button Style="{StaticResource Button.Link}" AutomationProperties.AutomationId="Now.ShowReply" Content="{Binding ShowReplyLabel}"
                                 ui:ButtonIcon.Data="{StaticResource Icon.ExternalLink}" Command="{Binding ShowReplyCommand}"
                                 HorizontalAlignment="Left" Margin="-8,6,0,0" Visibility="{Binding CanShowReply, Converter={StaticResource Show}}"/>
                         <TextBlock Style="{StaticResource Text.Hint}" Text="{Binding OpenMessage}" Margin="0,2,0,0" TextWrapping="Wrap"

@@ -247,14 +247,20 @@ public class WaitingContactsUiTests : IDisposable
     public async Task The_contact_page_shows_the_reply_offer_and_Not_yet_hides_it_and_a_missing_mail_says_so()
     {
         var pat = Person("Pat Lee");
-        var t = Wait(pat, "Send the deck", "sent-1", edit: w => w with { AnsweredAt = Now.AddMinutes(-20) });
+        var t = Wait(pat, "Send the deck", "sent-1", edit: w => w with { AnsweredAt = Now.AddMinutes(-20), AnsweredId = "in-reply-1" });
         var vm = await PageAsync(pat);
 
         var row = Assert.Single(vm.WaitingTasks);
         Assert.Equal("New reply on this thread today · Done waiting?", row.ReplyLine);
+        Assert.True(row.HasReplyMail);
+        Assert.Equal("Open reply", row.ShowReplyLabel);
+        await vm.Waiting.ShowReplyCommand.ExecuteAsync(row);
+        Assert.Equal(["in-reply-1"], _opener.Opened);
+
         _h.Clock.Advance(TimeSpan.FromMinutes(5));
         await vm.Waiting.NotYetCommand.ExecuteAsync(row);
         Assert.Null(vm.WaitingTasks.Single().ReplyLine);
+        Assert.False(vm.WaitingTasks.Single().HasReplyMail);
 
         _opener.Result = MailOpenResult.NotFound;
         await vm.Waiting.ChaseCommand.ExecuteAsync(vm.WaitingTasks.Single());

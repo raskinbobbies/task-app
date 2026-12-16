@@ -31,20 +31,23 @@ public class WideWeekTests
         Assert.Equal(days.Select(d => t.At(d).X).Order(), days.Select(d => t.At(d).X));
         var workspace = width - WideLayout.Sidebar;
         var column = Math.Min(1240, workspace - 48);
-        Assert.Equal(WideLayout.Sidebar + (workspace - column) / 2.0, t.At(days[0]).X, 1.5);
-        Assert.Equal(column, t.At(days[^1]).X + days[^1].ActualWidth - t.At(days[0]).X, 1.5);
+        var columnLeft = WideLayout.Sidebar + (workspace - column) / 2.0;
+        const double cardInset = 17; // 1 px border + 16 px padding
+        Assert.Equal(columnLeft + cardInset, t.At(days[0]).X, 1.5);
+        Assert.Equal(column - 2 * cardInset, t.At(days[^1]).X + days[^1].ActualWidth - t.At(days[0]).X, 1.5);
 
         var slipped = t.Find<FrameworkElement>("Week.Slipped.Heading");
         var owed = t.Find<FrameworkElement>("Week.Owed.Heading");
         Assert.Equal(t.At(slipped).Y, t.At(owed).Y, 0.5);
-        Assert.Equal(t.At(slipped).X + (column - 40) / 2.0 + 40, t.At(owed).X, 1.5);
+        const double cardGap = 16;
+        Assert.Equal(t.At(slipped).X + (column - cardGap) / 2.0 + cardGap, t.At(owed).X, 1.5);
         var summary = t.Visible<TextBlock>().First(x => x.Text.StartsWith("Late"));
         var detail = t.Visible<TextBlock>().First(x => x.Text.StartsWith("Due "));
         Assert.True(t.At(detail).X > t.At(summary).X + 100 && t.At(detail).Y < t.At(summary).Y + summary.ActualHeight, "the reason is not at the row's right");
 
         var name = t.Visible<TextBlock>().First(x => x.Text == "Jonas Berg");
         var count = t.Visible<TextBlock>().First(x => x.Text.StartsWith("1 open"));
-        Assert.Equal(t.At(owed).X + (column - 40) / 2.0 - 2, t.At(count).X + count.ActualWidth, 0.5); // the count at the row's right, inside its padding
+        Assert.Equal(t.At(owed).X + (column - cardGap) / 2.0 - 2 * cardInset - 2, t.At(count).X + count.ActualWidth, 1.0); // the count at the row's right, inside its card padding
         Assert.True(t.At(name).X < t.At(owed).X + 2);
 
         // Earlier is up beside the title, the dates right after it.
@@ -53,7 +56,7 @@ public class WideWeekTests
         Assert.InRange(t.At(range).X - t.At(title).X - (title.DesiredSize.Width - title.Margin.Left - title.Margin.Right), 8, 16);
         var earlier = t.Find<Button>("Week.Earlier");
         Assert.InRange(t.At(earlier).Y - t.At(title).Y, -12, 12);
-        Assert.InRange(t.At(earlier).X + earlier.ActualWidth - (t.At(days[0]).X + column), -12, 1);
+        Assert.InRange(t.At(earlier).X + earlier.ActualWidth - (columnLeft + column), -12, 1);
 
         // Nothing reaches past the window's sides, no text is wider than what it was given, and the page scrolls to the rest.
         var scroll = t.Find<ScrollViewer>(null, "Scroll");
@@ -106,16 +109,16 @@ public class WideWeekTests
         var tuesday = t.Days()[4];
         Assert.Equal(5, Shown(tuesday));
 
-        // Top first (Earlier), then the page: its days left to right, then who is owed, then the sidebar.
+        // Top first (Earlier), then the page: its days left to right (done items + "and N more"), then who is owed, then the sidebar.
         Keyboard.Focus(t.Find<Button>("Week.Earlier"));
         var order = new List<string>();
-        while (order.Count < 12 && (order.Count == 0 || order[^1] != "Week.Earlier"))
+        while (order.Count < 25 && (order.Count == 0 || order[^1] != "Week.Earlier"))
         {
             ((UIElement)Keyboard.FocusedElement).MoveFocus(new TraversalRequest(FocusNavigationDirection.Next));
             var id = AutomationProperties.GetAutomationId((UIElement)Keyboard.FocusedElement);
-            order.Add(id.StartsWith("Week.Owed.") ? "owed" : id);
+            order.Add(id.StartsWith("Week.Owed.") ? "owed" : id.StartsWith("Week.Done.") ? "done" : id);
         }
-        Assert.Equal(["Week.Day.20251209.More", "owed", "owed", "owed", "Nav.Now", "Week.Earlier"], order);
+        Assert.Equal(["done", "done", "done", "done", "done", "done", "Week.Day.20251209.More", "done", "owed", "owed", "owed", "Nav.Now", "Week.Earlier"], order);
 
         var more = t.Find<Button>("Week.Day.20251209.More");
         Assert.Equal("and 2 more, Tuesday 9 December", AutomationProperties.GetName(more));

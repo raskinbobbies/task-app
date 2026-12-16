@@ -24,8 +24,8 @@ public class WideModeTests
 {
     public static TheoryData<Screen, double> Columns => new()
     {
-        // Now fills the raised workspace canvas (WideNowTests); Week and Plan: WideWeekTests, WidePlanTests.
-        { Screen.EndOfDay, 560 }, { Screen.Copilot, 560 },
+        // Now fills the raised workspace canvas (WideNowTests); Week and Today (Plan/EndOfDay): WideWeekTests, WidePlanTests.
+        { Screen.Copilot, 560 },
     };
 
     [Theory]

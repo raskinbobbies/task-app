@@ -152,7 +152,7 @@
                     <StackPanel Margin="0,12,0,0" Visibility="{Binding HasReply, Converter={StaticResource Show}}">
                         <TextBlock Style="{StaticResource Text.Muted}" Text="{Binding Row.ReplyLine}" TextWrapping="Wrap" AutomationProperties.AutomationId="Detail.ReplyLine"/>
                         <WrapPanel Margin="-8,4,0,0">
-                            <Button Style="{StaticResource Button.Link}" Content="Show my reply" Margin="0,0,4,0" ui:ButtonIcon.Data="{StaticResource Icon.ExternalLink}" Click="OnRowActionClick"
+                            <Button Style="{StaticResource Button.Link}" Content="{Binding ShowReplyLabel}" Margin="0,0,4,0" ui:ButtonIcon.Data="{StaticResource Icon.ExternalLink}" Click="OnRowActionClick"
                                 Command="{Binding ShowReplyCommand}" Visibility="{Binding HasReplyMail, Converter={StaticResource Show}}"
                                 AutomationProperties.Name="{Binding Row.ShowReplyName}" AutomationProperties.AutomationId="Detail.ShowReply"/>
                             <Button Style="{StaticResource Button.Ghost.Small}" Content="Not yet" Click="OnRowActionClick"

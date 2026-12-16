@@ -137,12 +137,14 @@ public sealed partial class TaskService
             // A newer ask is asked again (a manual chase): the wait starts over from it, as a new task's does, and an
             // answer before it no longer counts. An older mail read late changes neither.
             var again = !late && message.ReceivedAt > open.AskedAt;
+            var clearAnswer = again && !(open.AnsweredAt > message.ReceivedAt);
             var merged = WithSource(open, key, message.ReceivedAt) with
             {
                 DueAt = ask.DueAt is { } due && (open.DueAt is null || (!late && due < open.DueAt)) ? due : open.DueAt,
                 Effort = open.Effort == Effort.Unknown ? ask.Effort : open.Effort,
                 AskedAt = again ? message.ReceivedAt : open.AskedAt,
-                AnsweredAt = again && !(open.AnsweredAt > message.ReceivedAt) ? null : open.AnsweredAt,
+                AnsweredAt = clearAnswer ? null : open.AnsweredAt,
+                AnsweredId = clearAnswer ? null : open.AnsweredId,
                 ChaseAt = again ? FirstChase(ask, message) : open.ChaseAt,
                 // A fresh ask earns the full run of comebacks again.
                 Chases = again ? 0 : open.Chases,
@@ -213,7 +215,7 @@ public sealed partial class TaskService
                     || (address is not null && ContactKeys.NormalizeAddress(task.RequesterAddress ?? "") == address)
                     || (task.ContactId is { } c && ids.Contains(c));
                 if (!owing) continue;
-                Save(task with { AnsweredAt = incoming.ReceivedAt }, TaskEventCause.Mail);
+                Save(task with { AnsweredAt = incoming.ReceivedAt, AnsweredId = incoming.SourceId }, TaskEventCause.Mail);
                 changed++;
             }
             return changed;

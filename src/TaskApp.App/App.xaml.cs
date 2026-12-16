@@ -40,6 +40,7 @@ public partial class App : Application
     private TaskStore? _store;
     private bool _storeTemporary;
     private NowViewModel? _now;
+    private PlanViewModel? _plan;
     private IWorkspaceOpener? _focusOpener;
     private FocusPipeServer? _focusServer;
     private CoreGateway? _core;
@@ -58,6 +59,7 @@ public partial class App : Application
     /// repeated failures used to stop this too.</summary>
     private readonly DispatcherTimer _settingsTimer = new() { Interval = TimeSpan.FromSeconds(30) };
     private MeetingPromptWindow? _meetingPrompt;
+    private MeetingEndWatcher? _meetingWatcher;
     private MeetingVoice? _voice;
     private readonly SettingsStore _settingsStore = new(SettingsStore.DefaultPath);
     private AppSettings _appSettings = new();
@@ -200,6 +202,7 @@ public partial class App : Application
                 if (_main?.Screen == Screen.Triage) await triage.RefreshAsync();
                 if (_main?.Screen == Screen.AllTasks) await allTasks.RefreshAsync();
                 if (_main?.Screen == Screen.Week) await week.RefreshAsync();
+                if (_main?.Screen is Screen.Plan or Screen.EndOfDay && _plan is not null) await _plan.RefreshAsync();
                 if (_main?.Screen == Screen.Copilot) await copilot.LoadAsync();
                 if (_main?.ShowsTask == true && _detailVm is { } detailVm) await detailVm.RefreshAsync();
                 if (_contactsVm is { } contacts) await contacts.RefreshAsync();
@@ -249,7 +252,6 @@ public partial class App : Application
         _main = new MainWindow(_now, triage, endOfDay, allTasks, week, settings.QuickCaptureHotkey, _sync.Status);
         _main.RememberPlace(settings.MainWindow, SaveMainWindow);
         _main.AddTaskRequested += ShowQuickCapture;
-        _main.EndOfDayRequested += () => OpenScreen(Screen.EndOfDay);
         _main.WeekRequested += () => OpenScreen(Screen.Week);
         _main.SetCopilot(copilot);
         _main.CopilotRequested += () => OpenScreen(Screen.Copilot);
@@ -261,10 +263,13 @@ public partial class App : Application
         _main.SetDetail(detail);
         _now.DetailRequested += id => _ = _main.ShowDetail(id);
         allTasks.DetailRequested += id => _ = _main.ShowDetail(id);
-        // Plan my day: reads the calendar and the ranking, writes nothing. The day ends at the end-of-day setting.
-        var plan = new PlanViewModel(core, ct => _sync.TodayMeetingsAsync(ct), () => _rituals.Settings.EndOfDayAt, Clock,
-            () => _now.EnergyLow, copyToClipboard: TaskApp.App.Copilot.PrivateClipboard.SetText);
+        week.DetailRequested += id => _ = _main.ShowDetail(id);
+        // Today (unified Plan my day + End of day): reads the calendar, ranking, and done/carry-over state.
+        var plan = _plan = new PlanViewModel(core, ct => _sync.TodayMeetingsAsync(ct), () => _rituals.Settings.EndOfDayAt, Clock,
+            () => _now.EnergyLow, copyToClipboard: TaskApp.App.Copilot.PrivateClipboard.SetText,
+            recordMeetingActions: PromptMeetingActionsAsync, wrapUp: endOfDay);
         plan.Closed += () => _ = _main?.SwitchTo(Screen.Now);
+        plan.DetailRequested += id => _ = _main.ShowDetail(id);
         _main.SetPlan(plan);
         _main.PlanRequested += () => OpenScreen(Screen.Plan);
         _capture = new QuickCaptureWindow(
@@ -425,7 +430,7 @@ public partial class App : Application
         prompt = _meetingPrompt = new MeetingPromptWindow(
             new MeetingPromptViewModel(new TaskCaptureSink(core), _voice, Clock));
         var scheduler = new MeetingEndScheduler();
-        var watcher = new MeetingEndWatcher(ct => sync.EndedMeetingsAsync(scheduler.Delay + scheduler.Window, ct),
+        var watcher = _meetingWatcher = new MeetingEndWatcher(ct => sync.EndedMeetingsAsync(scheduler.Delay + scheduler.Window, ct),
             inFocus: () => now.Focus == FocusState.Running, enabled: () => _appSettings.MeetingPrompt,
             Clock, scheduler, alreadyAnswered: id => core.RunAsync(s => s.HasMeetingTask(id)),
             asked: new MeetingsAsked(MeetingsAsked.DefaultPath, Clock), show: prompt.ShowForAsync);
@@ -441,6 +446,14 @@ public partial class App : Application
             finally { checking = false; }
         };
         _meetingTimer.Start();
+    }
+
+    /// <summary>Owner clicked "Actions" on a meeting row in Plan my day: open and focus the capture prompt now.</summary>
+    private async Task PromptMeetingActionsAsync(CalendarMeeting meeting)
+    {
+        if (_meetingWatcher is null || _meetingPrompt is null) return;
+        await _meetingWatcher.PromptNowAsync(meeting);
+        _meetingPrompt.ActivateForTyping();
     }
 
     /// <summary>Every 30 s: applies a hand edit of settings.json (see <see cref="ReadIfEditedByHand"/>).</summary>

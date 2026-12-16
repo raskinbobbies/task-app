@@ -68,14 +68,14 @@ public class RitualTests
         session.WaitForText(task, "Done ·");
 
         session.Click(task, "Header.Menu");
-        session.WaitForElement(task, "HeaderMenu.EndOfDay").AsMenuItem().Invoke();
+        session.WaitForElement(task, "HeaderMenu.Plan").AsMenuItem().Invoke();
         session.WaitForText(task, "1 done today. 1 still open.");
         session.WaitForText(task, "Carry over 1 to tomorrow");
         session.Click(task, "EndOfDay.Carry");
         session.WaitForText(task, "1 done today. 1 carries over to tomorrow at 9.");
         session.Click(task, "EndOfDay.Undo");
         session.WaitForText(task, "1 done today. 1 still open.");
-        session.Click(task, "EndOfDay.Back");
+        session.Click(task, "Plan.Back");
         session.WaitForElement(task, "Now.Done");
 
         // 17:40 is inside the 17:30 window, so the minute timer claims today's end-of-day balloon.

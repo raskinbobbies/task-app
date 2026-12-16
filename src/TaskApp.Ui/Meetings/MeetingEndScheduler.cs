@@ -22,11 +22,11 @@ public sealed record CalendarMeeting(
     bool HasAttendees = true,
     string? Organizer = null);
 
-/// <summary>"Any actions from <see cref="Subject"/>?"</summary>
-public sealed record MeetingEnded(string MeetingId, string Subject, DateTimeOffset EndedAt)
+/// <summary>A meeting that just ended, ready to prompt for actions.</summary>
+public sealed record MeetingEnded(string MeetingId, string Subject, DateTimeOffset EndedAt, bool Tentative = false)
 {
     /// <summary>Shown in the prompt and used as the capture's context.</summary>
-    public string Prompt => $"Any actions from {Subject}?";
+    public string Prompt => Tentative ? $"Did you attend {Subject}? Any actions?" : $"Any actions from {Subject}?";
 }
 
 /// <summary>
@@ -60,8 +60,7 @@ public sealed class MeetingEndScheduler(TimeSpan? delay = null, TimeSpan? window
         { AllDay: true } => "all-day",
         { Cancelled: true } => "cancelled",
         { Attendance: MeetingAttendance.Declined } => "declined",
-        { Attendance: MeetingAttendance.Tentative } => "tentative",
-        { ShowAs: MeetingBusy.Free or MeetingBusy.Tentative } => "shown as free or tentative",
+        { ShowAs: MeetingBusy.Free } => "shown as free",
         { HasAttendees: false } => "no attendees",
         _ when m.End - m.Start < MinLength => "shorter than 10 minutes",
         _ => null,
@@ -79,7 +78,22 @@ public sealed class MeetingEndScheduler(TimeSpan? delay = null, TimeSpan? window
         if (inFocus) return null;
 
         var pick = due.Where(m => SkipReason(m) is null).OrderBy(m => m.End).ThenBy(m => m.Start).LastOrDefault();
-        return pick is null ? null : new MeetingEnded(pick.Id, Title(pick.Subject), pick.End);
+        return pick is null ? null : ToEnded(pick);
+    }
+
+    /// <summary>Builds the prompt payload for <paramref name="meeting"/> (used by both the timer and manual triggers).</summary>
+    public static MeetingEnded ToEnded(CalendarMeeting meeting) => new(
+        meeting.Id,
+        Title(meeting.Subject),
+        meeting.End,
+        Tentative: meeting.Attendance == MeetingAttendance.Tentative || meeting.ShowAs == MeetingBusy.Tentative);
+
+    /// <summary>Marks <paramref name="meetingId"/> handled until <paramref name="until"/> (e.g. after an early manual
+    /// prompt), so <see cref="Tick"/> won't prompt again when its scheduled end passes.</summary>
+    public void MarkHandled(string meetingId, DateTimeOffset until)
+    {
+        if (_handled.TryGetValue(meetingId, out var existing) && existing >= until) return;
+        _handled[meetingId] = until;
     }
 
     /// <summary>The prompt couldn't be shown for this occurrence (the owner was using the current one): it becomes
@@ -162,5 +176,27 @@ public sealed class MeetingEndWatcher(
         }
         asked?.Add(ended.MeetingId, ended.EndedAt + _scheduler.Delay + _scheduler.Window);
         MeetingEnded?.Invoke(ended);
+    }
+
+    /// <summary>
+    /// Opens the prompt for <paramref name="meeting"/> right now (e.g. a meeting that ended early), bypassing the
+    /// scheduled wait, focus-session skip and already-asked checks. Marks it handled and persists it in
+    /// <paramref name="asked"/> once shown so the 30 s timer won't ask again after its scheduled end.
+    /// </summary>
+    public async Task<bool> PromptNowAsync(CalendarMeeting meeting)
+    {
+        var ended = MeetingEndScheduler.ToEnded(meeting);
+        if (show is not null)
+        {
+            var shown = false;
+            try { shown = await show(ended); }
+            catch (Exception e) { UiLog.Error("Meeting prompt show", e); }
+            if (!shown) return false;
+        }
+        var until = ended.EndedAt + _scheduler.Delay + _scheduler.Window;
+        _scheduler.MarkHandled(ended.MeetingId, until);
+        asked?.Add(ended.MeetingId, until);
+        MeetingEnded?.Invoke(ended);
+        return true;
     }
 }

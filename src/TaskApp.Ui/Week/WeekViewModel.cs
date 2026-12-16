@@ -7,6 +7,12 @@ using TaskApp.Ui.Rituals;
 
 namespace TaskApp.Ui.Week;
 
+/// <summary>One done task: its id and summary.</summary>
+public sealed record DoneRow(Guid Id, string Summary)
+{
+    public string AutomationId => "Week.Done." + Id.ToString("N");
+}
+
 /// <summary>One slipped task: its summary and why it slipped ("Due Tue 9 Dec · snoozed 4 times").</summary>
 public sealed record SlippedRow(Guid Id, string Summary, string Detail);
 
@@ -35,7 +41,7 @@ public sealed class StepCommand(Action run, Func<bool> canRun) : System.Windows.
 /// "and N more" is pressed.</summary>
 public sealed class DoneDay : Observable
 {
-    private IReadOnlyList<string> _all = [];
+    private IReadOnlyList<DoneRow> _all = [];
     private bool _expanded, _today;
 
     public DoneDay(DateOnly date)
@@ -45,7 +51,7 @@ public sealed class DoneDay : Observable
     }
 
     public DateOnly Date { get; }
-    public ObservableCollection<string> Tasks { get; } = [];
+    public ObservableCollection<DoneRow> Tasks { get; } = [];
     public StepCommand ToggleCommand { get; }
 
     public bool IsToday => _today;
@@ -57,7 +63,7 @@ public sealed class DoneDay : Observable
     public string MoreSpokenName => $"{MoreText}, {LongDate}";
     public string AutomationId => "Week.Day." + Date.ToString("yyyyMMdd", CultureInfo.InvariantCulture);
 
-    internal void Show(IReadOnlyList<string> all, bool today)
+    internal void Show(IReadOnlyList<DoneRow> all, bool today)
     {
         (_all, _today) = (all, today);
         Fill();
@@ -123,11 +129,20 @@ public sealed class WeekViewModel : Observable
             if (p is OwedRow row) ContactRequested?.Invoke(new ContactChoice(row.ContactId, row.Name, row.FullName, row.Open));
             return Task.CompletedTask;
         });
+        OpenTaskCommand = new AsyncCommand(p =>
+        {
+            if (p is DoneRow done) DetailRequested?.Invoke(done.Id);
+            else if (p is SlippedRow slipped) DetailRequested?.Invoke(slipped.Id);
+            return Task.CompletedTask;
+        });
     }
 
     public event Action? Closed;
 
-    /// <summary>The owner picked someone under "Who you owe most".</summary>
+    /// <summary>The owner picked a task in This week to inspect in Task detail.</summary>
+    public event Action<Guid>? DetailRequested;
+
+    /// <summary>The owner picked someone under "Who you owe".</summary>
     public event Action<ContactChoice>? ContactRequested;
 
     /// <summary>"and N more" done tasks: the owner wants All tasks with done and dropped tasks shown.</summary>
@@ -139,8 +154,9 @@ public sealed class WeekViewModel : Observable
     public AsyncCommand RetryCommand { get; }
     public AsyncCommand CloseCommand { get; }
     public AsyncCommand OpenContactCommand { get; }
+    public AsyncCommand OpenTaskCommand { get; }
 
-    public ObservableCollection<string> Done { get; } = [];
+    public ObservableCollection<DoneRow> Done { get; } = [];
     public ObservableCollection<SlippedRow> Slipped { get; } = [];
     public ObservableCollection<OwedRow> Owed { get; } = [];
 
@@ -168,21 +184,25 @@ public sealed class WeekViewModel : Observable
         }
     }
 
-    private string WeekWord => _weeksBack switch { 0 => "this week", 1 => "last week", _ => "that week" };
+    public int DoneCount => _doneCount;
+    public int SlippedCount => _slippedCount;
+    public int OwedCount => Owed.Count;
 
-    /// <summary>"12 done this week.", or a plain "Nothing ticked off this week." (never a scold).</summary>
-    public string DoneText => _doneCount == 0 ? $"Nothing ticked off {WeekWord}." : $"{_doneCount} done {WeekWord}.";
+    /// <summary>"12 done", or "None yet".</summary>
+    public string DoneText => _doneCount == 0 ? NoDoneText : $"{_doneCount} done";
 
     /// <summary>The date range is only shown with the numbers it belongs to.</summary>
     public bool ShowRange => HasSummary;
 
     public bool HasDone => Done.Count > 0;
+    public bool NoDone => HasSummary && Done.Count == 0;
+    public const string NoDoneText = "None yet";
     public bool HasMoreDone => _doneCount > Shown;
     public string MoreDoneText => $"and {_doneCount - Shown} more";
 
     public bool HasSlipped => Slipped.Count > 0;
     public bool NoSlipped => HasSummary && Slipped.Count == 0;
-    public string NoSlippedText => $"Nothing slipped {WeekWord}.";
+    public const string NoSlippedText = "None slipped";
     public bool HasMoreSlipped => _slippedCount > Shown;
     public string MoreSlippedText => $"and {_slippedCount - Shown} more";
 
@@ -190,7 +210,7 @@ public sealed class WeekViewModel : Observable
     public bool ShowOwed => HasSummary && IsCurrentWeek;
     public bool HasOwed => Owed.Count > 0;
     public bool NoOwed => ShowOwed && Owed.Count == 0;
-    public const string NoOwedText = "Nobody is waiting on you.";
+    public const string NoOwedText = "All clear";
 
     public bool HasSummary => _loaded && !HasStatus;
     public string? Status { get => _status; private set { if (Set(ref _status, value)) Raise(nameof(HasStatus)); } }
@@ -203,8 +223,9 @@ public sealed class WeekViewModel : Observable
         {
             if (HasStatus) return Status;
             if (!HasSummary) return null;
-            var slipped = _slippedCount == 0 ? "nothing slipped" : $"{_slippedCount} slipped";
-            return $"{Title}, {Range}. {DoneText} {char.ToUpperInvariant(slipped[0])}{slipped[1..]}.";
+            var done = _doneCount == 0 ? "None done" : $"{_doneCount} done";
+            var slipped = _slippedCount == 0 ? "none slipped" : $"{_slippedCount} slipped";
+            return $"{Title}, {Range}. {done}. {char.ToUpperInvariant(slipped[0])}{slipped[1..]}.";
         }
     }
 
@@ -249,7 +270,7 @@ public sealed class WeekViewModel : Observable
             _week = review.Week;
             _doneCount = review.Done.Count;
             _slippedCount = review.Slipped.Count;
-            Replace(Done, review.Done.Take(Shown).Select(t => t.Summary));
+            Replace(Done, review.Done.Take(Shown).Select(t => new DoneRow(t.Id, t.Summary)));
             ShowDays(review);
             Replace(Slipped, review.Slipped.Take(Shown).Select(s => new SlippedRow(s.Task.Id, s.Task.Summary, Reason(s))));
             Replace(Owed, review.Owed.Select(o => OwedRowFor(o, names, contacts)));
@@ -267,7 +288,7 @@ public sealed class WeekViewModel : Observable
 
     private void ShowDays(WeeklyReview review)
     {
-        var done = review.Done.ToLookup(t => WeeklyReview.LocalDay(t.ClosedAt!.Value, _clock), t => t.Summary);
+        var done = review.Done.ToLookup(t => WeeklyReview.LocalDay(t.ClosedAt!.Value, _clock), t => new DoneRow(t.Id, t.Summary));
         var workdays = _workdays();
         var kept = Days.ToDictionary(d => d.Date); // a reload keeps the column, so what was opened in it stays open
         var dates = Enumerable.Range(0, ReviewWeek.Days).Select(review.Week.First.AddDays)

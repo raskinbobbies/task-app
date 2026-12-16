@@ -139,6 +139,9 @@ public sealed record TaskItem
     /// <summary>Waiting only: the latest reply from the person owing. Null on owed tasks, or no reply yet.</summary>
     public DateTimeOffset? AnsweredAt { get; init; }
 
+    /// <summary>Waiting only: the Outlook entry id of the reply behind <see cref="AnsweredAt"/> ("Open reply" opens it).</summary>
+    public string? AnsweredId { get; init; }
+
     /// <summary>
     /// The newest closed Done owed task on the same conversation that this task follows (ingest rule 6: a new ask after
     /// Done). Null for tasks not following a Done task (including tasks on a conversation whose prior task was Dropped).

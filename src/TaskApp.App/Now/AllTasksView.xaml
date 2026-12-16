@@ -403,6 +403,12 @@
                                         <TextBlock Style="{StaticResource Text.Hint}" Text="{Binding Explanation}" TextWrapping="Wrap"/>
                                         <TextBlock Style="{StaticResource Text.Hint}" Text="{Binding ReplyLine}" TextWrapping="Wrap"
                                                    AutomationProperties.AutomationId="AllTasks.Waiting.ReplyLine" Visibility="{Binding HasReply, Converter={StaticResource Show}}"/>
+                                        <Button Style="{StaticResource Button.Link}" Content="{Binding ShowReplyLabel}" ui:ButtonIcon.Data="{StaticResource Icon.ExternalLink}"
+                                                HorizontalAlignment="Left" Margin="-8,0,0,0"
+                                                Command="{Binding DataContext.ShowReplyCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                CommandParameter="{Binding}" Visibility="{Binding HasReplyMail, Converter={StaticResource Show}}"
+                                                AutomationProperties.Name="{Binding ShowReplyName}" AutomationProperties.AutomationId="AllTasks.Waiting.ShowReply"
+                                                Click="OnOpenInOutlookClick"/>
                                         <ContentPresenter Content="{Binding}" ContentTemplate="{StaticResource WaitingButtons}"/>
                                     </StackPanel>
                                 </Border>

@@ -51,7 +51,7 @@ jobs:
             Past_the_breakpoint_the_list_is_beside_the_task_and_below_it_nothing_changed
             The_buttons_are_in_view_on_a_low_screen_and_with_larger_text
             Days_in_columns_then_Slipped_beside_Owed_and_nothing_is_cut_off
-            The_day_is_on_the_left_the_prompt_on_the_right_and_Copy_stays_in_view
+            WidePlanTests.Today_shows_schedule_and_wrap_up_side_by_side_in_wide_mode_and_prompt_preview_collapsed_by_default
             Buttons_Undo_and_the_error_lines_are_in_view
             Each_buttons_words_stand_in_one_line_and_the_four_in_one_row
             The_buttons_stay_in_one_row_at_a_high_display_scale
@@ -59,8 +59,6 @@ jobs:
             Now_and_From_Copilot_start_level_at_a_larger_text_size
             All_tasks_fits
             Wide_stacks_hero_task_above_compact_Up_next_in_a_single_centered_680_px_canvas
-            WidePlanTests.A_window_that_grows_under_the_focused_day_leaves_focus_on_Back
-            WidePlanTests.With_room_the_prompt_box_is_as_tall_as_its_text_and_Copy_follows_it
             WideWeekTests.An_empty_week_and_a_seven_day_week_stand_in_even_columns
             WideModeTests.Wide_Now_keeps_its_centered_canvas_at_a_larger_text_size
             # Exact Windows 11 pixel snapshot (1 px Segoe UI metric difference on Windows Server)

@@ -2,18 +2,22 @@ using System.Collections.ObjectModel;
 using TaskApp.Core;
 using TaskApp.Core.Copilot;
 using TaskApp.Ui.Meetings;
+using TaskApp.Ui.Rituals;
 
 namespace TaskApp.Ui.Plan;
 
 /// <summary>One line on the plan screen: the time, the title, and a few words of why (or what it needs).</summary>
 public sealed record PlanRow(string AutomationId, string Time, string Title, string? Detail, bool IsMeeting,
-    MeetingPrepBox? Prep = null)
+    MeetingPrepBox? Prep = null, AsyncCommand? RecordActionsCommand = null)
 {
     public bool HasDetail => !string.IsNullOrEmpty(Detail);
     public bool HasPrep => Prep is not null;
+    public bool HasActions => RecordActionsCommand is not null;
     public string TimeId => AutomationId + ".Time";
     public string TitleId => AutomationId + ".Title";
     public string DetailId => AutomationId + ".Detail";
+    public string ActionsId => AutomationId + ".Actions";
+    public string ActionsName => $"Record actions: {Title}";
 
     /// <summary>What a screen reader says for the line.</summary>
     public string SpokenName => (IsMeeting ? "Meeting " : "") + $"{Time}, {Title}" + (Detail is null ? "" : $", {Detail}");
@@ -106,11 +110,16 @@ public sealed class PlanViewModel : Observable
     private readonly TimeProvider _clock;
     private readonly TimeSpan _calendarTimeout;
     private readonly Func<string, bool>? _copy;
+    private readonly Func<CalendarMeeting, Task>? _recordMeetingActions;
     private List<MeetingPrepBox> _boxes = [];
     private string? _copilotPrompt, _copilotNotice;
+    private bool _promptPreviewOpen;
+    private bool _openedForWrapUp;
+    private bool _resetWrapUp;
     private int _wontFitCount;
     private bool _dayIsOver;
     private string _summary = "";
+    private string _dayEndText = "";
     private string? _calendarNote;
     private string? _status;
     private bool _loaded;
@@ -122,15 +131,36 @@ public sealed class PlanViewModel : Observable
     /// <param name="energyLow">The Now screen's energy switch, so the order matches the Now card.</param>
     /// <param name="copyToClipboard">Puts text on the clipboard out of history and cloud sync (false: it failed). Null: no
     /// "Copy for Copilot" shows.</param>
+    /// <param name="recordMeetingActions">Opens the meeting actions prompt immediately for a meeting row. Null: no
+    /// "Actions" button shows.</param>
+    /// <param name="wrapUp">Shared end-of-day state (done today, carry over, undo). When null, one is created.</param>
     public PlanViewModel(CoreGateway core, Func<CancellationToken, Task<IReadOnlyList<CalendarMeeting>>>? calendar,
         Func<TimeOnly> dayEnd, TimeProvider? clock = null, Func<bool>? energyLow = null, TimeSpan? calendarTimeout = null,
-        Func<string, bool>? copyToClipboard = null)
+        Func<string, bool>? copyToClipboard = null, Func<CalendarMeeting, Task>? recordMeetingActions = null,
+        EndOfDayViewModel? wrapUp = null)
     {
         _copy = copyToClipboard;
+        _recordMeetingActions = recordMeetingActions;
         _calendarTimeout = calendarTimeout ?? CalendarTimeout;
         (_core, _calendar, _dayEnd) = (core, calendar, dayEnd);
         _clock = clock ?? TimeProvider.System;
         _energyLow = energyLow ?? (() => false);
+        WrapUp = wrapUp ?? new EndOfDayViewModel(core, _clock);
+        WrapUp.Changed += () => _ = RefreshAsync();
+        WrapUp.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName is nameof(EndOfDayViewModel.DoneCount) or nameof(EndOfDayViewModel.OpenCount) or "" or null)
+            {
+                Raise(nameof(DoneStatText));
+                Raise(nameof(OpenStatText));
+                Raise(nameof(StatsSpoken));
+            }
+            if (e.PropertyName is nameof(EndOfDayViewModel.CanCarryOver) or "" or null)
+            {
+                Raise(nameof(CarryIsDefault));
+                Raise(nameof(BackIsDefault));
+            }
+        };
         CloseCommand = new AsyncCommand(() => { Closed?.Invoke(); return Task.CompletedTask; });
         RetryCommand = new AsyncCommand(RunAsync);
         CopyPlanCommand = new AsyncCommand(() =>
@@ -139,20 +169,39 @@ public sealed class PlanViewModel : Observable
                 CopilotNotice = _copy(prompt) ? CopilotCopiedText : CopyFailedText;
             return Task.CompletedTask;
         });
+        OpenDoneTaskCommand = new AsyncCommand(p =>
+        {
+            if (p is DoneTaskRow row) DetailRequested?.Invoke(row.Id);
+            return Task.CompletedTask;
+        });
     }
 
     public event Action? Closed;
+    public event Action<Guid>? DetailRequested;
 
+    public EndOfDayViewModel WrapUp { get; }
     public AsyncCommand CloseCommand { get; }
     public AsyncCommand RetryCommand { get; }
     public AsyncCommand CopyPlanCommand { get; }
+    public AsyncCommand OpenDoneTaskCommand { get; }
 
-    /// <summary>The exact text "Copy for Copilot" puts on the clipboard (Plan my day, top 8 tasks); null when there is nothing
+    /// <summary>The exact text "Copy day plan for Copilot" puts on the clipboard (top 8 tasks); null when there is nothing
     /// to plan (no open tasks, or the working day is over) or no clipboard.</summary>
     public string? CopilotPrompt => _copilotPrompt;
     public bool HasCopilot => _copilotPrompt is not null;
+    public bool IsPromptPreviewOpen { get => _promptPreviewOpen; set => Set(ref _promptPreviewOpen, value); }
     public string? CopilotNotice { get => _copilotNotice; private set { if (Set(ref _copilotNotice, value)) Raise(nameof(HasCopilotNotice)); } }
     public bool HasCopilotNotice => !string.IsNullOrEmpty(_copilotNotice);
+
+    /// <summary>True after the working day ends or when opened from the end-of-day reminder: puts Wrap up first.</summary>
+    public bool WrapUpFirst => _dayIsOver || _openedForWrapUp;
+    public bool CarryIsDefault => WrapUpFirst && WrapUp.CanCarryOver;
+    public bool BackIsDefault => !CarryIsDefault;
+
+    public string DoneStatText => $"{WrapUp.DoneCount} done";
+    public string OpenStatText => $"{WrapUp.OpenCount} open";
+    public string EndsStatText => string.IsNullOrEmpty(_dayEndText) ? "" : $"ends {_dayEndText}";
+    public string StatsSpoken => $"{DoneStatText}, {OpenStatText}, {EndsStatText}";
 
     /// <summary>The meetings and the suggested tasks, in time order.</summary>
     public ObservableCollection<PlanRow> Lines { get; } = [];
@@ -186,10 +235,19 @@ public sealed class PlanViewModel : Observable
     public string? Spoken => HasStatus ? Status : !_loaded ? null : HasCalendarNote ? $"{Summary} {CalendarNote}" : Summary;
 
     /// <summary>Opening the screen: drops the old plan (the time has moved on) and makes a new one. Reads only.</summary>
-    public Task LoadAsync()
+    public Task LoadAsync() => LoadAsync(focusWrapUp: false);
+
+    /// <summary>Opening the screen, optionally emphasising the Wrap up card (e.g. from the end-of-day reminder).</summary>
+    public Task LoadAsync(bool focusWrapUp)
     {
+        _openedForWrapUp = focusWrapUp;
+        _resetWrapUp = true;
+        IsPromptPreviewOpen = false;
         _loaded = false;
         Raise(nameof(HasPlan));
+        Raise(nameof(WrapUpFirst));
+        Raise(nameof(CarryIsDefault));
+        Raise(nameof(BackIsDefault));
         Raise(nameof(Spoken));
         return RunAsync();
     }
@@ -230,9 +288,13 @@ public sealed class PlanViewModel : Observable
         try
         {
             var now = _clock.GetUtcNow();
+            var resetWrapUp = _resetWrapUp;
+            _resetWrapUp = false;
+            var wrapUpTask = resetWrapUp ? WrapUp.LoadAsync() : WrapUp.RefreshAsync();
             var energyLow = _energyLow();
             var ranked = await _core.RunAsync(s => s.RankActive(energyLow));
             var (meetings, note) = await ReadCalendarAsync();
+            await wrapUpTask;
             // The planner keeps these very objects in its lines, so a line's meeting is found by reference (two meetings
             // with the same subject and time stay apart). Insertion order is the calendar's.
             var busy = new Dictionary<BusyInterval, CalendarMeeting>(ReferenceEqualityComparer.Instance);
@@ -287,7 +349,7 @@ public sealed class PlanViewModel : Observable
             var id = $"Plan.Line.{Lines.Count + 1}";
             if (line.Meeting is { } m)
                 Lines.Add(new PlanRow(id, time, m.Title, m.Start <= now ? "Under way now" : null, true,
-                    PrepFor(id, m, ranked, meetings, oldBoxes)));
+                    PrepFor(id, m, ranked, meetings, oldBoxes), ActionsFor(m, meetings)));
             else
                 Lines.Add(new PlanRow(id, time, line.Task!.Item.Summary, WhyText(line.Task), false));
         }
@@ -304,19 +366,22 @@ public sealed class PlanViewModel : Observable
             (_, _, 1) => $"1 task fits before {end}.",
             _ => $"{placed} tasks fit before {end}.",
         };
-        (_wontFitCount, _dayIsOver) = (plan.WontFit.Count, plan.DayIsOver);
+        (_wontFitCount, _dayIsOver, _dayEndText) = (plan.WontFit.Count, plan.DayIsOver, end);
         var prompt = _copy is null || plan.DayIsOver ? null
             : CopilotPrompts.PlanMyDay(DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(now, _clock.LocalTimeZone).DateTime),
                 ranked.Select(r => r.Item), _clock.LocalTimeZone);
         if (prompt != _copilotPrompt) CopilotNotice = null; // a copy of other text is no longer what is shown
         _copilotPrompt = prompt;
+        if (_copilotPrompt is null) IsPromptPreviewOpen = false;
         Raise(nameof(CopilotPrompt));
         Raise(nameof(HasCopilot));
         CalendarNote = note;
         Status = null;
         _loaded = true;
         foreach (var name in new[] { nameof(HasLines), nameof(HasWontFit), nameof(HasMoreWontFit), nameof(MoreWontFitText),
-                     nameof(ShowSuggestion), nameof(HasPlan), nameof(Spoken) }) Raise(name);
+                     nameof(ShowSuggestion), nameof(WrapUpFirst), nameof(CarryIsDefault), nameof(BackIsDefault),
+                     nameof(DoneStatText), nameof(OpenStatText), nameof(EndsStatText),
+                     nameof(StatsSpoken), nameof(HasPlan), nameof(Spoken) }) Raise(name);
     }
 
     /// <summary>Esc's first job: closes the open prep box. False when none is open.</summary>
@@ -353,9 +418,22 @@ public sealed class PlanViewModel : Observable
         return box;
     }
 
-    /// <summary>The ranking's own line ("Due today · from Sam Rivers"), plus a note when the effort was a guess.</summary>
+    /// <summary>The "Actions" command for a non-skipped meeting row, or null when no callback is wired or the meeting is
+    /// skipped (solo block, shorter than 10 min, etc.).</summary>
+    private AsyncCommand? ActionsFor(BusyInterval busy, Dictionary<BusyInterval, CalendarMeeting> meetings)
+    {
+        if (_recordMeetingActions is null) return null;
+        if (!meetings.TryGetValue(busy, out var source) || MeetingEndScheduler.SkipReason(source) is not null) return null;
+        return new AsyncCommand(async () =>
+        {
+            try { await _recordMeetingActions(source); }
+            catch (Exception ex) { UiLog.Error("plan meeting actions", ex); }
+        });
+    }
+
+    /// <summary>The ranking's own line ("Due today · from Sam Rivers"), plus a short note when the effort was a guess.</summary>
     private static string WhyText(RankedTask task) => task.Item.Effort == Effort.Unknown
-        ? $"{task.Explanation} · no estimate, {DayPlanner.MediumMinutes} min assumed"
+        ? $"{task.Explanation} · ~{DayPlanner.MediumMinutes} min"
         : task.Explanation;
 
     private string Clock(DateTimeOffset at) => TimeZoneInfo.ConvertTime(at, _clock.LocalTimeZone).ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture);

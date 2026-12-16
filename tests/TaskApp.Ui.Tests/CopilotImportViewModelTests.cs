@@ -108,8 +108,38 @@ public class CopilotImportViewModelTests : IDisposable
     [Fact]
     public void The_page_says_once_that_copilots_copy_button_is_not_private()
     {
-        Assert.Contains("Copilot's own copy button doesn't", CopilotImportViewModel.ClipboardNote);
+        Assert.Contains("Copilot's copy", CopilotImportViewModel.ClipboardNote);
         Assert.Contains("Win+V", CopilotImportViewModel.ClipboardNote);
+    }
+
+    [Fact]
+    public async Task Prompt_preview_defaults_to_collapsed_and_toggles_cleanly()
+    {
+        var vm = Vm();
+        Assert.False(vm.ShowPrompt);
+
+        await vm.OpenAsync();
+        Assert.False(vm.ShowPrompt);
+
+        var raised = new List<string?>();
+        vm.PropertyChanged += (_, e) => raised.Add(e.PropertyName);
+
+        vm.ShowPrompt = true;
+        Assert.True(vm.ShowPrompt);
+        Assert.Contains(nameof(vm.ShowPrompt), raised);
+
+        vm.ShowPrompt = false;
+        Assert.False(vm.ShowPrompt);
+
+        // Fresh visit collapses it again.
+        vm.ShowPrompt = true;
+        await vm.OpenAsync();
+        Assert.False(vm.ShowPrompt);
+
+        // Copy failure expands it so the user can select and Ctrl+C manually.
+        _host.CopyWorks = false;
+        await vm.CopyCommand.ExecuteAsync();
+        Assert.True(vm.ShowPrompt);
     }
 
     [Fact]

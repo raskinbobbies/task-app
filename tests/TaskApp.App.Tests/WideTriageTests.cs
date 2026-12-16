@@ -316,7 +316,7 @@ public class WideTriageTests
     });
 
     [Fact]
-    public void End_of_days_button_follows_the_summary_when_wide_and_stands_at_the_bottom_when_not() => Run(1, async t =>
+    public void End_of_days_button_follows_the_summary_inside_Todays_wrap_up_card() => Run(1, async t =>
     {
         t.AddNoMail();
         await t.Show(1000, 900);
@@ -324,12 +324,14 @@ public class WideTriageTests
         await t.Window.SwitchTo(Screen.EndOfDay);
         await t.Until(() => t.Visible<Button>().Any(b => AutomationProperties.GetAutomationId(b) == "EndOfDay.Carry"));
 
-        double Top() => t.At(t.Find<Button>("EndOfDay.Carry")).Y;
-        var heading = t.Visible<TextBlock>().Single(x => AutomationProperties.GetHeadingLevel(x) == AutomationHeadingLevel.Level1);
-        Assert.InRange(Top() - (t.At(heading).Y + heading.ActualHeight), 0, 40);
+        double Gap()
+        {
+            var summary = t.Find<TextBlock>("Plan.WrapUp.Summary");
+            return t.At(t.Find<Button>("EndOfDay.Carry")).Y - (t.At(summary).Y + summary.ActualHeight);
+        }
+        Assert.InRange(Gap(), 0, 40);
         await t.Resize(899);
-        var bottom = Top() + t.Find<Button>("EndOfDay.Carry").ActualHeight;
-        Assert.InRange(t.Window.ActualHeight - bottom, 0, 30);
+        Assert.InRange(Gap(), 0, 40);
     });
 
     private sealed class Pasted(string text) : ICopilotHost
@@ -379,6 +381,8 @@ public class WideTriageTests
                 WindowStartupLocation = WindowStartupLocation.Manual, Left = -32000, Top = -32000,
                 ShowActivated = false, ShowInTaskbar = false, AllowClose = true,
             };
+            Window.SetPlan(new TaskApp.Ui.Plan.PlanViewModel(Core, _ => Task.FromResult<IReadOnlyList<TaskApp.Ui.Meetings.CalendarMeeting>>([]),
+                () => new TimeOnly(17, 0), TimeProvider.System));
             Window.Show();
             (Window.Width, Window.Height) = (width, height);
             await Window.SwitchTo(Screen.Triage);

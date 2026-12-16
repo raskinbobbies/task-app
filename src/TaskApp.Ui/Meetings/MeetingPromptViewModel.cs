@@ -91,6 +91,7 @@ public sealed class MeetingPromptViewModel(ICaptureSink sink, IVoiceInput? voice
 
     public MeetingEnded? Meeting => _meeting;
     public string Heading => _meeting?.Prompt ?? "";
+    public string DismissLabel => _meeting?.Tentative == true ? "Didn't attend" : "Nothing";
     public bool IsOpen => _meeting is not null;
 
     public string Text
@@ -157,7 +158,7 @@ public sealed class MeetingPromptViewModel(ICaptureSink sink, IVoiceInput? voice
         _meeting = meeting;
         Text = "";
         ClearError();
-        Raise(nameof(Meeting)); Raise(nameof(Heading)); Raise(nameof(IsOpen));
+        Raise(nameof(Meeting)); Raise(nameof(Heading)); Raise(nameof(DismissLabel)); Raise(nameof(IsOpen));
         if (voice is not null && !_modelChecked && Mic == MicState.Ready)
         {
             _modelChecked = true;
@@ -307,7 +308,7 @@ public sealed class MeetingPromptViewModel(ICaptureSink sink, IVoiceInput? voice
         _meeting = null;
         Text = "";
         ClearError();
-        Raise(nameof(Meeting)); Raise(nameof(Heading)); Raise(nameof(IsOpen));
+        Raise(nameof(Meeting)); Raise(nameof(Heading)); Raise(nameof(DismissLabel)); Raise(nameof(IsOpen));
         Closed?.Invoke();
     }
 }

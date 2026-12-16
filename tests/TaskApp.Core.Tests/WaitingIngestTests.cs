@@ -379,10 +379,12 @@ public class WaitingIngestTests : IDisposable
     public void A_reply_from_the_person_owing_sets_answered_at_and_never_closes()
     {
         var task = Waiting();
-        Assert.Equal(1, _svc.NoteIncoming(Incoming("Sam Rivers", "SAM@example.test")));
+        var reply = Incoming("Sam Rivers", "SAM@example.test");
+        Assert.Equal(1, _svc.NoteIncoming(reply));
 
         var after = _store.Get(task.Id)!;
         Assert.Equal(T10.AddHours(2), after.AnsweredAt);
+        Assert.Equal(reply.SourceId, after.AnsweredId);
         Assert.Equal(TaskState.Active, after.State);
         Assert.True(after.IsOpen);
         Assert.Equal(0, _svc.NoteIncoming(Incoming("Sam Rivers", "sam@example.test"))); // the same time again: no change
@@ -435,5 +437,42 @@ public class WaitingIngestTests : IDisposable
         var tasks = _store.All(TaskDirection.Waiting).ToDictionary(t => t.Requester!);
         Assert.NotNull(tasks["Jo Park"].AnsweredAt);
         Assert.Null(tasks["Sam Rivers"].AnsweredAt);
+    }
+
+    [Fact]
+    public void Clearing_answered_at_on_follow_up_or_reopen_also_clears_answered_id()
+    {
+        var sent = Sent();
+        var task = Ingest(sent, Ask(sent, "Sam")).Single().Task!;
+        var reply = Incoming("Sam Rivers", "sam@example.test", at: T10.AddHours(2));
+        Assert.Equal(1, _svc.NoteIncoming(reply));
+        Assert.Equal(reply.SourceId, _store.Get(task.Id)!.AnsweredId);
+
+        // A newer sent follow-up clears AnsweredAt and AnsweredId.
+        var followUp = Sent("sent-2", at: T10.AddHours(3));
+        Ingest(followUp, Ask(followUp, "Sam"));
+        var afterFollowUp = _store.Get(task.Id)!;
+        Assert.Null(afterFollowUp.AnsweredAt);
+        Assert.Null(afterFollowUp.AnsweredId);
+
+        // Another reply sets them again; closing and reopening via flag clears both.
+        var reply2 = Incoming("Sam Rivers", "sam@example.test", at: T10.AddHours(4));
+        Assert.Equal(1, _svc.NoteIncoming(reply2));
+        Assert.Equal(reply2.SourceId, _store.Get(task.Id)!.AnsweredId);
+        _svc.Done(task.Id);
+        _svc.Ingest(followUp, new ExtractionResult(followUp.SourceId, ExtractionStatus.Completed, [Ask(followUp, "Sam")]), ownerFlagged: true);
+        var reopened = _store.Get(task.Id)!;
+        Assert.Null(reopened.AnsweredAt);
+        Assert.Null(reopened.AnsweredId);
+
+        // Reopening via CreateFromFocus also clears both.
+        var reply3 = Incoming("Sam Rivers", "sam@example.test", at: T10.AddHours(5));
+        Assert.Equal(1, _svc.NoteIncoming(reply3));
+        Assert.Equal(reply3.SourceId, _store.Get(task.Id)!.AnsweredId);
+        _svc.Done(task.Id);
+        _svc.CreateFromFocus("Send the quarterly deck", mailId: followUp.SourceId);
+        var reopenedFocus = _store.Get(task.Id)!;
+        Assert.Null(reopenedFocus.AnsweredAt);
+        Assert.Null(reopenedFocus.AnsweredId);
     }
 }

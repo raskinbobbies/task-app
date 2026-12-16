@@ -112,7 +112,7 @@ public class TextFitTests
         foreach (var fails in new[] { false, true })
         {
             var vm = new MeetingPromptViewModel(new NoSink(), new Voice(fails), TimeProvider.System);
-            await vm.ShowAsync(new MeetingEnded("m-1", subject, DateTimeOffset.UtcNow));
+            await vm.ShowAsync(new MeetingEnded("m-1", subject, DateTimeOffset.UtcNow, Tentative: fails));
             if (fails) await vm.DownloadModelAsync(); // the error line and "Try again"
             var window = new MeetingPromptWindow(vm);
             var content = (FrameworkElement)window.Content;

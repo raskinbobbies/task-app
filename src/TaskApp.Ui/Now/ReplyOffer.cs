@@ -21,12 +21,13 @@ public sealed record ReplyOffer(string Line, string? ReplyId)
     /// <summary>
     /// The person asked wrote back on a waiting task (<see cref="Ranker.Answered"/>, while it is news): "New reply on this
     /// thread today · Done waiting?". Always the thread form: <c>AnsweredAt</c> can't tell the person's own reply from any
-    /// mail on a thread whose sender wasn't read, so naming them could be wrong. No mail to show (null reply id); "Not yet"
-    /// is the same owner action as for the owner's reply, and the chase returns after it.
+    /// mail on a thread whose sender wasn't read, so naming them could be wrong. Carries <see cref="TaskItem.AnsweredId"/>
+    /// so "Open reply" opens that incoming reply in Outlook; "Not yet" is the same owner action as for the owner's reply,
+    /// and the chase returns after it.
     /// </summary>
     private static ReplyOffer? Answered(TaskService service, TaskItem task, TimeProvider clock) =>
         service.Options.TrackWaiting && task is { Direction: TaskDirection.Waiting, IsOpen: true } && Ranker.Answered(task)
-            ? new ReplyOffer($"New reply on this thread {TaskText.Since(task.AnsweredAt!.Value, clock)} · Done waiting?", null)
+            ? new ReplyOffer($"New reply on this thread {TaskText.Since(task.AnsweredAt!.Value, clock)} · Done waiting?", task.AnsweredId)
             : null;
 
     /// <summary>The ranking explanation without its "you replied today" part: where the reply line shows on the same card

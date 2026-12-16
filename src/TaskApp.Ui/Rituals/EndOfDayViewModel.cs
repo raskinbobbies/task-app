@@ -3,6 +3,9 @@ using TaskApp.Core;
 
 namespace TaskApp.Ui.Rituals;
 
+/// <summary>One finished task in today's done list, clickable to open its detail page.</summary>
+public sealed record DoneTaskRow(Guid Id, string Summary, string AutomationId);
+
 /// <summary>
 /// End of day: a summary, not a to-do list. Opening it only reads: it says what got done and what is still open.
 /// The owner moves the open tasks to tomorrow morning with one button ("Carry over 2 to tomorrow"), and can Undo
@@ -42,6 +45,8 @@ public sealed class EndOfDayViewModel : Observable
     }
 
     public event Action? Closed;
+    /// <summary>Raised after Carry over or Undo updates tasks, so a hosting view can refresh its schedule.</summary>
+    public event Action? Changed;
 
     public AsyncCommand CarryOverCommand { get; }
     public AsyncCommand UndoCommand { get; }
@@ -51,6 +56,11 @@ public sealed class EndOfDayViewModel : Observable
     /// <summary>Up to <see cref="DoneShown"/> of today's done items, most recent first.</summary>
     public ObservableCollection<string> Done { get; } = [];
 
+    /// <summary>Today's done items with task IDs, so the Today view can open a task's detail page.</summary>
+    public ObservableCollection<DoneTaskRow> DoneItems { get; } = [];
+
+    public int DoneCount => _doneCount;
+    public int OpenCount => _openCount;
     public bool HasDone => Done.Count > 0;
 
     /// <summary>"and 3 more", or empty.</summary>
@@ -127,6 +137,9 @@ public sealed class EndOfDayViewModel : Observable
         return ReadAsync();
     }
 
+    /// <summary>Reloads counts and done items without dropping an active Undo snapshot.</summary>
+    public Task RefreshAsync() => ReadAsync();
+
     private async Task ReadAsync()
     {
         try
@@ -137,7 +150,12 @@ public sealed class EndOfDayViewModel : Observable
                 (s.DoneToday(), s.EndOfDay().Count, s.CarriedOverToMorning().Count, s.NextMorning()));
             _morningIsToday = LocalDate(morning) == LocalDate(_clock.GetUtcNow());
             Done.Clear();
-            foreach (var t in done.Take(DoneShown)) Done.Add(t.Summary);
+            DoneItems.Clear();
+            foreach (var t in done.Take(DoneShown))
+            {
+                Done.Add(t.Summary);
+                DoneItems.Add(new DoneTaskRow(t.Id, t.Summary, $"EndOfDay.Done.{DoneItems.Count + 1}"));
+            }
             (_doneCount, _openCount, _waitingCount, _loaded) = (done.Count, open, carried, true);
             Fail(null, null);
         }
@@ -166,6 +184,7 @@ public sealed class EndOfDayViewModel : Observable
             return;
         }
         await ReadAsync();
+        Changed?.Invoke();
     }
 
     private async Task Undo()
@@ -192,6 +211,7 @@ public sealed class EndOfDayViewModel : Observable
             return;
         }
         await ReadAsync();
+        Changed?.Invoke();
     }
 
     /// <summary>Empties the error line while an action runs, so that the same failure again is a change a screen reader
@@ -226,8 +246,8 @@ public sealed class EndOfDayViewModel : Observable
 
     private void Show()
     {
-        foreach (var name in new[] { nameof(Summary), nameof(HasDone), nameof(MoreDoneText), nameof(HasMoreDone),
-                     nameof(HasSummary), nameof(CanCarryOver), nameof(CarryOverText), nameof(CloseIsMain), nameof(CanUndo) })
+        foreach (var name in new[] { nameof(Summary), nameof(DoneCount), nameof(OpenCount), nameof(HasDone), nameof(MoreDoneText),
+                     nameof(HasMoreDone), nameof(HasSummary), nameof(CanCarryOver), nameof(CarryOverText), nameof(CloseIsMain), nameof(CanUndo) })
             Raise(name);
         RaiseCommands();
     }

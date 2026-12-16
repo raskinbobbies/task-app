@@ -10,7 +10,7 @@ public class TaskStoreTests
     public void New_store_is_at_latest_schema_version()
     {
         using var store = TaskStore.InMemory();
-        Assert.Equal(13, TaskStore.LatestVersion);
+        Assert.Equal(14, TaskStore.LatestVersion);
         Assert.Equal(TaskStore.LatestVersion, store.SchemaVersion);
     }
 
@@ -49,6 +49,7 @@ public class TaskStoreTests
             ChaseAt = new DateTimeOffset(2025, 12, 4, 9, 0, 0, plus2),
             Chases = 2,
             AnsweredAt = new DateTimeOffset(2025, 12, 2, 15, 0, 0, plus2),
+            AnsweredId = "in-reply-42",
         };
         new ContactStore(store).Add(new Contact
         {
@@ -579,7 +580,7 @@ public class TaskStoreTests
 
         var after = Columns(file);
         Assert.Equal(before, after[..before.Length]); // every old column as it was
-        Assert.Equal(["0", "", "0", "", ""], after[before.Length..]);
+        Assert.Equal(["0", "", "0", "", "", ""], after[before.Length..]);
         Assert.Equal(1L, file.Scalar("SELECT COUNT(*) FROM sqlite_master WHERE name = 'ix_tasks_direction_state';"));
 
         static string[] Columns(TempDb f)
@@ -666,8 +667,8 @@ public class TaskStoreTests
 
         using (var store = TaskStore.Open(file.Path))
         {
-            Assert.Equal(13, store.SchemaVersion);
-            Assert.StartsWith("schema v12 -> v13 in ", store.MigrationNote);
+            Assert.Equal(TaskStore.LatestVersion, store.SchemaVersion);
+            Assert.StartsWith($"schema v12 -> v{TaskStore.LatestVersion} in ", store.MigrationNote);
             Assert.True(File.Exists($"{file.Path}.v12.bak"));
             var old = store.Get(Guid.Parse(OldId));
             Assert.NotNull(old);
@@ -676,6 +677,27 @@ public class TaskStoreTests
             var next = old with { Id = Guid.NewGuid(), SourceIds = ["m-follow"], FollowsTaskId = old.Id };
             store.Save(next);
             Assert.Equal(old.Id, store.Get(next.Id)!.FollowsTaskId);
+        }
+    }
+
+    [Fact]
+    public void Migrating_a_v13_file_to_v14_keeps_the_tasks_backs_up_and_stores_answered_id()
+    {
+        using var file = new TempDb();
+        file.Run(string.Join('\n', MigrationSteps().Take(13)) + OldRow + "PRAGMA user_version = 13;");
+
+        using (var store = TaskStore.Open(file.Path))
+        {
+            Assert.Equal(14, store.SchemaVersion);
+            Assert.StartsWith("schema v13 -> v14 in ", store.MigrationNote);
+            Assert.True(File.Exists($"{file.Path}.v13.bak"));
+            var old = store.Get(Guid.Parse(OldId));
+            Assert.NotNull(old);
+            Assert.Null(old!.AnsweredId);
+
+            var answered = old with { Direction = TaskDirection.Waiting, AnsweredAt = Fx.Wed10am, AnsweredId = "in-14" };
+            store.Save(answered);
+            Assert.Equal("in-14", store.Get(old.Id)!.AnsweredId);
         }
     }
 

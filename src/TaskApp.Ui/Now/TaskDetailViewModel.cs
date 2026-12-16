@@ -290,6 +290,7 @@ public sealed class TaskDetailViewModel : Observable
     public bool HasChase => Row is { HasChase: true };
     public bool HasReply => Row is { HasReply: true };
     public bool HasReplyMail => Row is { HasReplyMail: true };
+    public string ShowReplyLabel => Row?.ShowReplyLabel ?? "Show my reply";
     public string DoneName => Row is { IsWaiting: true } row ? row.DoneName : "Mark this task done";
 
     /// <summary>The row's own actions, on the task shown: the list's commands, so the Undo, the errors and the next row are the list's.</summary>
@@ -337,7 +338,7 @@ public sealed class TaskDetailViewModel : Observable
                 var t = s.Get(id);
                 var prev = t?.FollowsTaskId is { } fid ? s.Get(fid) : null;
                 var prevEvents = prev is not null ? s.History(prev.Id) : [];
-                return (t, s.History(id), t is not null && s.ReplyOffered(t), prev, prevEvents);
+                return (t, s.History(id), t is not null && ReplyOffer.For(s, t, _clock) is not null, prev, prevEvents);
             });
             if (seq != _refresh) return;
             if (task is null)

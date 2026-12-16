@@ -40,9 +40,7 @@ public class MeetingEndSchedulerTests
         { M("x", 9, 10) with { AllDay = true }, "all-day" },
         { M("x", 9, 10) with { Cancelled = true }, "cancelled" },
         { M("x", 9, 10) with { Attendance = MeetingAttendance.Declined }, "declined" },
-        { M("x", 9, 10) with { Attendance = MeetingAttendance.Tentative }, "tentative" },
-        { M("x", 9, 10) with { ShowAs = MeetingBusy.Free }, "shown as free or tentative" },
-        { M("x", 9, 10) with { ShowAs = MeetingBusy.Tentative }, "shown as free or tentative" },
+        { M("x", 9, 10) with { ShowAs = MeetingBusy.Free }, "shown as free" },
         { M("x", 9, 10) with { HasAttendees = false }, "no attendees" },
         { M("x", 9, 9, endMinute: 0) with { Start = At(9, 51) }, "shorter than 10 minutes" },
     };
@@ -60,8 +58,28 @@ public class MeetingEndSchedulerTests
     [InlineData(MeetingAttendance.Organizer, MeetingBusy.Busy)]
     [InlineData(MeetingAttendance.NotResponded, MeetingBusy.OutOfOffice)]
     [InlineData(MeetingAttendance.Accepted, MeetingBusy.WorkingElsewhere)]
-    public void Prompts_for_meetings_the_owner_attends(MeetingAttendance attendance, MeetingBusy showAs) =>
-        Assert.Null(MeetingEndScheduler.SkipReason(M("a", 9, 10) with { Attendance = attendance, ShowAs = showAs }));
+    public void Prompts_for_meetings_the_owner_attends(MeetingAttendance attendance, MeetingBusy showAs)
+    {
+        var meeting = M("a", 9, 10) with { Attendance = attendance, ShowAs = showAs };
+        Assert.Null(MeetingEndScheduler.SkipReason(meeting));
+        var ended = new MeetingEndScheduler().Tick([meeting], At(10, 2), inFocus: false);
+        Assert.NotNull(ended);
+        Assert.False(ended!.Tentative);
+        Assert.Equal("Any actions from Roadmap sync?", ended.Prompt);
+    }
+
+    [Theory]
+    [InlineData(MeetingAttendance.Tentative, MeetingBusy.Busy)]
+    [InlineData(MeetingAttendance.Accepted, MeetingBusy.Tentative)]
+    [InlineData(MeetingAttendance.Tentative, MeetingBusy.Tentative)]
+    public void Tentative_meetings_prompt_asking_if_owner_attended(MeetingAttendance attendance, MeetingBusy showAs)
+    {
+        var meeting = M("a", 9, 10) with { Attendance = attendance, ShowAs = showAs };
+        Assert.Null(MeetingEndScheduler.SkipReason(meeting));
+        var ended = new MeetingEndScheduler().Tick([meeting], At(10, 2), inFocus: false);
+        Assert.Equal(new MeetingEnded("a", "Roadmap sync", At(10), Tentative: true), ended);
+        Assert.Equal("Did you attend Roadmap sync? Any actions?", ended!.Prompt);
+    }
 
     [Fact]
     public void Exactly_ten_minutes_counts() =>
@@ -118,6 +136,33 @@ public class MeetingEndSchedulerTests
         Assert.NotNull(s.Tick([M("standup@20261210T090000Z", 9, 10)], At(10, 2), false));
         var tomorrow = new CalendarMeeting("standup@20261211T090000Z", "Roadmap sync", At(9).AddDays(1), At(10).AddDays(1));
         Assert.NotNull(s.Tick([tomorrow], At(10, 2).AddDays(1), false));
+    }
+
+    [Fact]
+    public void MarkHandled_prevents_Tick_from_prompting_after_scheduled_end()
+    {
+        var s = new MeetingEndScheduler();
+        var meeting = M("a", 9, 10);
+        // Prompted early at 09:45: handled through the normal end + delay + window.
+        s.MarkHandled(meeting.Id, meeting.End + s.Delay + s.Window);
+
+        Assert.Null(s.Tick([meeting], At(10, 2), inFocus: false));
+        Assert.Null(s.Tick([meeting], At(10, 10), inFocus: false));
+        Assert.Null(s.Tick([meeting], At(10, 17), inFocus: false));
+    }
+
+    [Fact]
+    public void ToEnded_formats_subject_and_preserves_tentative()
+    {
+        var tentative = M("t", 9, 10, subject: "  Design\r\nreview  ") with { Attendance = MeetingAttendance.Tentative };
+        var ended = MeetingEndScheduler.ToEnded(tentative);
+        Assert.Equal(new MeetingEnded("t", "Design review", At(10), Tentative: true), ended);
+        Assert.Equal("Did you attend Design review? Any actions?", ended.Prompt);
+
+        var untitled = M("u", 9, 10, subject: "   ") with { ShowAs = MeetingBusy.Tentative };
+        var endedUntitled = MeetingEndScheduler.ToEnded(untitled);
+        Assert.Equal("your meeting", endedUntitled.Subject);
+        Assert.True(endedUntitled.Tentative);
     }
 }
 
@@ -332,5 +377,64 @@ public class MeetingEndWatcherTests
         fail = false;
         await w.CheckAsync(CancellationToken.None);
         Assert.Equal("p", seen?.MeetingId);
+    }
+
+    [Fact]
+    public async Task PromptNowAsync_shows_early_marks_handled_and_persists_against_later_ticks()
+    {
+        var dir = Directory.CreateTempSubdirectory("task-meetings-");
+        try
+        {
+            var path = Path.Combine(dir.FullName, "meetings-asked.json");
+            var clock = new Clock(End.AddMinutes(-15)); // meeting still in progress / ended early
+            var shown = new List<MeetingEnded>();
+            var w = new MeetingEndWatcher(_ => Task.FromResult<IReadOnlyList<CalendarMeeting>>([Planning]),
+                inFocus: () => true, enabled: () => false, clock,
+                asked: new MeetingsAsked(path, clock),
+                show: m => { shown.Add(m); return Task.FromResult(true); });
+
+            Assert.True(await w.PromptNowAsync(Planning));
+            Assert.Equal(["p"], shown.Select(m => m.MeetingId));
+            Assert.True(new MeetingsAsked(path, clock).Contains(Planning.Id));
+
+            // After scheduled end, neither the same watcher nor a restarted watcher prompts again.
+            clock.Now = End.AddMinutes(2);
+            await w.CheckAsync(CancellationToken.None);
+            Assert.Single(shown);
+
+            var restarted = new MeetingEndWatcher(_ => Task.FromResult<IReadOnlyList<CalendarMeeting>>([Planning]),
+                inFocus: () => false, enabled: () => true, clock,
+                asked: new MeetingsAsked(path, clock),
+                show: m => { shown.Add(m); return Task.FromResult(true); });
+            await restarted.CheckAsync(CancellationToken.None);
+            Assert.Single(shown);
+        }
+        finally { dir.Delete(recursive: true); }
+    }
+
+    [Fact]
+    public async Task PromptNowAsync_when_refused_does_not_mark_handled_or_asked()
+    {
+        var dir = Directory.CreateTempSubdirectory("task-meetings-");
+        try
+        {
+            var path = Path.Combine(dir.FullName, "meetings-asked.json");
+            var clock = new Clock(End.AddMinutes(-15));
+            var allow = false;
+            var shown = new List<string>();
+            var w = new MeetingEndWatcher(_ => Task.FromResult<IReadOnlyList<CalendarMeeting>>([Planning]),
+                inFocus: () => false, enabled: () => true, clock,
+                asked: new MeetingsAsked(path, clock),
+                show: m => { if (!allow) return Task.FromResult(false); shown.Add(m.MeetingId); return Task.FromResult(true); });
+
+            Assert.False(await w.PromptNowAsync(Planning));
+            Assert.False(new MeetingsAsked(path, clock).Contains(Planning.Id));
+
+            allow = true;
+            clock.Now = End.AddMinutes(2);
+            await w.CheckAsync(CancellationToken.None);
+            Assert.Equal(["p"], shown);
+        }
+        finally { dir.Delete(recursive: true); }
     }
 }

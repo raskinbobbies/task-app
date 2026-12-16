@@ -27,12 +27,16 @@ public class WeekViewModelTests : IDisposable
 
         Assert.Equal("This week", vm.Title);
         Assert.Equal("4 – 10 Dec", vm.Range);
-        Assert.Equal("2 done this week.", vm.DoneText);
-        Assert.Equal(new[] { "Book the room", "Reply to Alex" }, vm.Done.Order());
+        Assert.Equal(2, vm.DoneCount);
+        Assert.Equal(0, vm.SlippedCount);
+        Assert.Equal(0, vm.OwedCount);
+        Assert.Equal("2 done", vm.DoneText);
+        Assert.Equal(new[] { "Book the room", "Reply to Alex" }, vm.Done.Select(r => r.Summary).Order());
         Assert.False(vm.HasMoreDone);
         Assert.True(vm.NoSlipped);
-        Assert.Equal("Nothing slipped this week.", vm.NoSlippedText);
+        Assert.Equal("None slipped", WeekViewModel.NoSlippedText);
         Assert.True(vm.NoOwed);
+        Assert.Equal("All clear", WeekViewModel.NoOwedText);
         Assert.False(vm.CanGoLater);
     }
 
@@ -41,7 +45,9 @@ public class WeekViewModelTests : IDisposable
     {
         var vm = Vm();
         await vm.LoadAsync();
-        Assert.Equal("Nothing ticked off this week.", vm.DoneText);
+        Assert.Equal("None yet", vm.DoneText);
+        Assert.True(vm.NoDone);
+        Assert.Equal(0, vm.DoneCount);
         Assert.False(vm.HasDone);
     }
 
@@ -54,7 +60,9 @@ public class WeekViewModelTests : IDisposable
 
         await vm.LoadAsync();
 
-        Assert.Equal("8 done this week.", vm.DoneText);
+        Assert.Equal("8 done", vm.DoneText);
+        Assert.Equal(8, vm.DoneCount);
+        Assert.Equal(7, vm.SlippedCount);
         Assert.Equal(5, vm.Done.Count);
         Assert.Equal("and 3 more", vm.MoreDoneText);
         Assert.Equal(5, vm.Slipped.Count);
@@ -127,19 +135,18 @@ public class WeekViewModelTests : IDisposable
 
         Assert.Equal("Last week", vm.Title);
         Assert.Equal("27 Nov – 3 Dec", vm.Range);
-        Assert.Equal("Nothing ticked off last week.", vm.DoneText);
-        Assert.Equal("Nothing slipped last week.", vm.NoSlippedText);
+        Assert.Equal("None yet", vm.DoneText);
         Assert.False(vm.ShowOwed);
         Assert.True(vm.CanGoLater);
 
         await vm.StepAsync(1);
         Assert.Equal("2 weeks ago", vm.Title);
-        Assert.Equal("Nothing ticked off that week.", vm.DoneText);
+        Assert.Equal("None yet", vm.DoneText);
 
         await vm.StepAsync(-1);
         await vm.StepAsync(-1);
         Assert.Equal("This week", vm.Title);
-        Assert.Equal("1 done this week.", vm.DoneText);
+        Assert.Equal("1 done", vm.DoneText);
         Assert.True(vm.ShowOwed);
         Assert.False(vm.LaterCommand.CanExecute(null)); // never past the current week
         await vm.StepAsync(-1);
@@ -194,7 +201,7 @@ public class WeekViewModelTests : IDisposable
         Assert.False(vm.HasSummary); // nothing loaded in between
         await steps[2];
         Assert.True(vm.HasSummary);
-        Assert.Equal("Nothing ticked off that week.", vm.DoneText);
+        Assert.Equal("None yet", vm.DoneText);
     }
 
     [Fact]
@@ -214,7 +221,7 @@ public class WeekViewModelTests : IDisposable
         await Task.WhenAll(stale, current);
 
         Assert.Equal("Last week", vm.Title);
-        Assert.Equal("Nothing ticked off last week.", vm.DoneText); // not "1 done this week."
+        Assert.Equal("None yet", vm.DoneText); // not "1 done"
     }
 
     [Fact]
@@ -252,7 +259,7 @@ public class WeekViewModelTests : IDisposable
 
         await vm.LoadAsync();
 
-        Assert.Equal("This week, 4 – 10 Dec. 1 done this week. Nothing slipped.", vm.Spoken);
+        Assert.Equal("This week, 4 – 10 Dec. 1 done. None slipped.", vm.Spoken);
     }
 
     [Fact]
@@ -300,7 +307,7 @@ public class WeekViewModelTests : IDisposable
         await vm.LoadAsync();
 
         Assert.Equal(["Thu 4", "Fri 5", "Sun 7", "Mon 8", "Tue 9", "Today"], vm.Days.Select(d => d.Header));
-        Assert.Equal(["", "", "Sunday's", "", "Tuesday's", ""], vm.Days.Select(d => string.Join(",", d.Tasks)));
+        Assert.Equal(["", "", "Sunday's", "", "Tuesday's", ""], vm.Days.Select(d => string.Join(",", d.Tasks.Select(t => t.Summary))));
         Assert.Equal("Thursday 4 December, nothing done", vm.Days[0].SpokenName);
         Assert.Equal("Today, Wednesday 10 December, nothing done", vm.Days[^1].SpokenName);
     }
@@ -341,6 +348,29 @@ public class WeekViewModelTests : IDisposable
         today.ToggleCommand.Execute(null);
         await vm.LoadAsync(); // opened again
         Assert.Equal(5, vm.Days[^1].Tasks.Count);
+    }
+
+    [Fact]
+    public async Task Clicking_a_done_task_asks_for_its_detail()
+    {
+        var task = _h.Add("Book the room");
+        _h.Service.Done(task.Id);
+        var vm = Vm();
+        Guid? opened = null;
+        vm.DetailRequested += id => opened = id;
+        await vm.LoadAsync();
+
+        var narrowRow = Assert.Single(vm.Done);
+        Assert.Equal(task.Id, narrowRow.Id);
+        Assert.Equal("Week.Done." + task.Id.ToString("N"), narrowRow.AutomationId);
+        await vm.OpenTaskCommand.ExecuteAsync(narrowRow);
+        Assert.Equal(task.Id, opened);
+
+        opened = null;
+        var dayRow = Assert.Single(vm.Days[^1].Tasks);
+        Assert.Equal(task.Id, dayRow.Id);
+        await vm.OpenTaskCommand.ExecuteAsync(dayRow);
+        Assert.Equal(task.Id, opened);
     }
 
     public void Dispose() => _h.Dispose();

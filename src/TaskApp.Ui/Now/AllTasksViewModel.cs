@@ -22,8 +22,13 @@ public sealed record TaskRow(Guid Id, string Summary, string Explanation)
     public string? ReplyId { get; init; }
     public bool HasReplyMail => ReplyId is { Length: > 0 };
 
+    /// <summary>The link label: "Open reply" for an incoming reply on a waiting row, "Show my reply" for the owner's own sent reply.</summary>
+    public string ShowReplyLabel => IsWaiting ? "Open reply" : "Show my reply";
+
     /// <summary>The link's accessible name: which task's reply it opens.</summary>
-    public string ShowReplyName => $"Show my reply for {Summary} in Outlook";
+    public string ShowReplyName => IsWaiting
+        ? $"Open reply for {Summary} in Outlook"
+        : $"Show my reply for {Summary} in Outlook";
 
     /// <summary>The "Not yet" button's accessible name: which task's offer it hides.</summary>
     public string NotYetName => $"Not yet: hide the reply offer for {Summary}";
@@ -156,7 +161,6 @@ public sealed partial class AllTasksViewModel : Observable
         SetWeightCommand = new AsyncCommand(p => SetWeight(p as WeightChoice));
         ContactsCommand = new AsyncCommand(() => { ContactsRequested?.Invoke(); return Task.CompletedTask; });
         OpenInOutlookCommand = new AsyncCommand(p => OpenInOutlook(p as TaskRow));
-        ShowReplyCommand = new AsyncCommand(p => ShowReply(p as TaskRow));
         OpenDetailCommand = new AsyncCommand(p =>
         {
             if (p is TaskRow row) DetailRequested?.Invoke(row.Id);
@@ -181,12 +185,8 @@ public sealed partial class AllTasksViewModel : Observable
     /// <summary>Parameter: the <see cref="TaskRow"/>.</summary>
     public AsyncCommand OpenInOutlookCommand { get; }
 
-    /// <summary>A row's "Show my reply": opens the sent mail by its entry id. Parameter: the <see cref="TaskRow"/>.</summary>
-    public AsyncCommand ShowReplyCommand { get; }
-
-    private Task ShowReply(TaskRow? row) => row?.ReplyId is { Length: > 0 } id && _replyOpener is { } opener
-        ? Waiting.OpenMailAsync(opener, row, id, "all tasks reply")
-        : Task.CompletedTask;
+    /// <summary>A row's "Show my reply" / "Open reply": opens the reply mail by its entry id. Parameter: the <see cref="TaskRow"/>.</summary>
+    public AsyncCommand ShowReplyCommand => Waiting.ShowReplyCommand;
 
     /// <summary>The "Waiting on" rows' actions (Chase, Still waiting, Done, Drop, Not yet, Undo), shared with the contacts page.</summary>
     public WaitingActions Waiting { get; }

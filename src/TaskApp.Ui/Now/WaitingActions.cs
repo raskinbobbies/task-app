@@ -30,6 +30,8 @@ public sealed class WaitingActions : Observable
         (_core, _refresh, _isListed, _page) = (core, refresh, isListed, page);
         ChaseCommand = new AsyncCommand(p => p is TaskRow { ChaseId: { Length: > 0 } id } row && _opener is { } opener
             ? OpenMailAsync(opener, row, id, _page + " chase") : Task.CompletedTask);
+        ShowReplyCommand = new AsyncCommand(p => p is TaskRow { ReplyId: { Length: > 0 } id } row && _opener is { } opener
+            ? OpenMailAsync(opener, row, id, _page + " reply") : Task.CompletedTask);
         StillWaitingCommand = new AsyncCommand(p => ActOn(p as TaskRow, (s, id) => s.StillWaiting(id), "Still waiting"));
         DoneCommand = new AsyncCommand(p => ActOn(p as TaskRow, (s, id) => s.Done(id), "Done", closes: true));
         DropCommand = new AsyncCommand(p => ActOn(p as TaskRow, (s, id) => s.Drop(id), "Dropped", closes: true));
@@ -45,6 +47,9 @@ public sealed class WaitingActions : Observable
 
     /// <summary>Opens the sent mail the ask was in. Parameter: the <see cref="TaskRow"/>.</summary>
     public AsyncCommand ChaseCommand { get; }
+
+    /// <summary>Opens the reply mail behind the reply line (the incoming reply on a waiting row, or the owner's sent reply on an owed row). Parameter: the <see cref="TaskRow"/>.</summary>
+    public AsyncCommand ShowReplyCommand { get; }
 
     /// <summary>The next chase moves two working days on. Parameter: the <see cref="TaskRow"/>.</summary>
     public AsyncCommand StillWaitingCommand { get; }
@@ -236,5 +241,6 @@ public sealed class WaitingActions : Observable
         IsWaiting = true,
         ChaseId = CanChase ? TaskMail.SentIdOf(task) : null,
         ReplyLine = offer?.Line,
+        ReplyId = CanChase ? offer?.ReplyId : null,
     };
 }

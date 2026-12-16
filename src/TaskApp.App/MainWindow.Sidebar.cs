@@ -53,14 +53,19 @@ public partial class MainWindow
             Screen.Now => NavNow,
             Screen.Triage => NavTriage,
             Screen.AllTasks => AllTasksNavButton(),
-            Screen.Detail => _detailFrom == Screen.AllTasks ? AllTasksNavButton() : NavNow,
-            Screen.Plan => NavPlan,
+            Screen.Detail => _detailFrom switch
+            {
+                Screen.AllTasks => AllTasksNavButton(),
+                Screen.Week => NavWeek,
+                Screen.Plan or Screen.EndOfDay => NavPlan,
+                _ => NavNow,
+            },
+            Screen.Plan or Screen.EndOfDay => NavPlan,
             Screen.Week => NavWeek,
-            Screen.EndOfDay => NavEndOfDay,
             Screen.Copilot => NavCopilot,
             _ => null,
         };
-        foreach (var item in new[] { NavNow, NavTriage, NavAllTasks, NavWaiting, NavAskedAgain, NavPlan, NavWeek, NavEndOfDay, NavCopilot })
+        foreach (var item in new[] { NavNow, NavTriage, NavAllTasks, NavWaiting, NavAskedAgain, NavPlan, NavWeek, NavCopilot })
             item.Tag = ReferenceEquals(item, active) ? "Active" : null;
     }
 
@@ -113,11 +118,6 @@ public partial class MainWindow
     private void OnNavWeek(object sender, RoutedEventArgs e)
     {
         if (Screen != Screen.Week) _ = SwitchTo(Screen.Week);
-    }
-
-    private void OnNavEndOfDay(object sender, RoutedEventArgs e)
-    {
-        if (Screen != Screen.EndOfDay) _ = SwitchTo(Screen.EndOfDay);
     }
 
     private void OnNavCopilot(object sender, RoutedEventArgs e)

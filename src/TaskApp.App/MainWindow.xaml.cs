@@ -19,7 +19,6 @@ public partial class MainWindow : Window
 {
     private readonly NowViewModel _now;
     private readonly TriageViewModel _triage;
-    private readonly EndOfDayViewModel _endOfDay;
     private readonly AllTasksViewModel _allTasks;
     private PlanViewModel? _plan;
     private CopilotImportViewModel? _copilot;
@@ -33,11 +32,11 @@ public partial class MainWindow : Window
     {
         InitializeComponent();
         Shell.ScreenPlacement.FitToWorkArea(this); // 600 DIP centred on a short laptop screen puts the title bar off the top
-        (_now, _triage, _endOfDay) = (now, triage, endOfDay);
+        (_now, _triage) = (now, triage);
         NowView.DataContext = now;
         NowView.StatusLines.DataContext = status;
         TriageView.DataContext = triage;
-        EndOfDayView.DataContext = endOfDay;
+        _ = endOfDay; // kept for constructor compatibility; End of day is unified into Today (PlanView)
         _allTasks = allTasks;
         AllTasksView.DataContext = allTasks;
         _week = week;
@@ -163,11 +162,11 @@ public partial class MainWindow : Window
         var column = !wide ? WideLayout.Narrow : Screen switch
         {
             Screen.Now => WideLayout.NowCanvas,
-            Screen.EndOfDay or Screen.Copilot => WideLayout.Column,
-            Screen.Detail when _detailFrom == Screen.Now => WideLayout.TaskPage,
+            Screen.Copilot => WideLayout.Column,
+            Screen.Detail when _detailFrom is Screen.Now or Screen.Week or Screen.Plan or Screen.EndOfDay => WideLayout.TaskPage,
             Screen.Triage => WideLayout.Triage,
             Screen.Week => WideLayout.Week,
-            Screen.Plan => WideLayout.Plan,
+            Screen.Plan or Screen.EndOfDay => WideLayout.Plan,
             _ => WideLayout.Narrow,
         };
         if (_side || wideNow) column = double.PositiveInfinity;
@@ -199,21 +198,20 @@ public partial class MainWindow : Window
         var backVisibility = wide ? Visibility.Collapsed : Visibility.Visible;
         AllTasksView.BackButton.Visibility = backVisibility;
         TriageView.BackButton.Visibility = backVisibility;
-        EndOfDayView.BackButton.Visibility = backVisibility;
         PlanView.BackButton.Visibility = backVisibility;
         WeekView.BackButton.Visibility = backVisibility;
         CopilotView.BackButton.Visibility = backVisibility;
 
-        // Triage and From Copilot start 8 % down; End of day and From Copilot end with their content.
+        // Triage and From Copilot start 8 % down; From Copilot ends with its content.
         var top = Math.Round(ActualHeight * 0.08);
-        CopilotView.VerticalAlignment = EndOfDayView.VerticalAlignment = wide ? VerticalAlignment.Top : VerticalAlignment.Stretch;
+        CopilotView.VerticalAlignment = wide ? VerticalAlignment.Top : VerticalAlignment.Stretch;
         TriageView.Margin = CopilotView.Margin = wide ? new Thickness(0, top, 0, 0) : default;
 
         // Back stays at the workspace's top left while the column under it is centred.
         var left = wide ? Math.Max(0, Math.Floor((workspace - Column.Margin.Left - Column.Margin.Right - column) / 2)) : 0;
         foreach (var back in new[]
         {
-            DetailView.BackButton, AllTasksView.BackButton, TriageView.BackButton, EndOfDayView.BackButton,
+            DetailView.BackButton, AllTasksView.BackButton, TriageView.BackButton,
             PlanView.BackButton, WeekView.BackButton, CopilotView.BackButton,
         })
             back.RenderTransform = new System.Windows.Media.TranslateTransform(-left, 0);
@@ -358,14 +356,14 @@ public partial class MainWindow : Window
     private async Task CloseDetail()
     {
         var from = _detailFrom;
-        // All tasks keeps its filter and search (preloaded); its rows may have changed, so reload them.
+        // All tasks and Week keep their state (preloaded); their rows may have changed, so reload them.
         await SwitchTo(from, preloaded: true);
         if (from == Screen.AllTasks) await _allTasks.RefreshAsync();
+        else if (from == Screen.Week) await _week.RefreshAsync();
     }
 
-    /// <summary>From the Now screen or the wide sidebar: "Add a task", and the header menu's End of day and Settings.</summary>
+    /// <summary>From the Now screen or the wide sidebar: "Add a task", and the header menu's screens and Settings.</summary>
     public event Action? AddTaskRequested;
-    public event Action? EndOfDayRequested { add => NowView.EndOfDayRequested += value; remove => NowView.EndOfDayRequested -= value; }
     public event Action? PlanRequested { add => NowView.PlanRequested += value; remove => NowView.PlanRequested -= value; }
     public event Action? WeekRequested { add => NowView.WeekRequested += value; remove => NowView.WeekRequested -= value; }
     public event Action? CopilotRequested { add => NowView.CopilotRequested += value; remove => NowView.CopilotRequested -= value; }
@@ -421,6 +419,8 @@ public partial class MainWindow : Window
     /// <param name="preloaded">All tasks was already set up by the caller (a filter, history on): don't reset it.</param>
     public async Task SwitchTo(Screen screen, bool preloaded = false)
     {
+        var focusWrapUp = screen == Screen.EndOfDay;
+        if (focusWrapUp) screen = Screen.Plan;
         if (screen == Screen.AllTasks && !(preloaded && Screen == Screen.Detail && _detailFrom == Screen.AllTasks)) AllTasksView.ForgetPlace(); // opened fresh, not Back
         if (screen == Screen.AllTasks && Screen != screen && Layout.IsWide) _detail?.Clear(); // never the last task while the list loads
         Screen = screen;
@@ -430,10 +430,9 @@ public partial class MainWindow : Window
         await (screen switch
         {
             Screen.Triage => _triage.StartAsync(),
-            Screen.EndOfDay => _endOfDay.LoadAsync(),
             Screen.AllTasks => preloaded ? Task.CompletedTask : _allTasks.OpenAsync(),
-            Screen.Week => _week.LoadAsync(),
-            Screen.Plan => _plan?.LoadAsync() ?? Task.CompletedTask,
+            Screen.Week => preloaded ? Task.CompletedTask : _week.LoadAsync(),
+            Screen.Plan => preloaded ? (_plan?.RefreshAsync() ?? Task.CompletedTask) : (_plan?.LoadAsync(focusWrapUp) ?? Task.CompletedTask),
             Screen.Copilot => _copilot?.OpenAsync() ?? Task.CompletedTask,
             Screen.Detail => Task.CompletedTask, // ShowDetail has opened it
             _ => _now.RefreshAsync(),
@@ -447,7 +446,6 @@ public partial class MainWindow : Window
         _side = _detail is not null && Layout.IsWide && Screen == Screen.AllTasks;
         NowView.Visibility = Screen == Screen.Now ? Visibility.Visible : Visibility.Collapsed;
         TriageView.Visibility = Screen == Screen.Triage ? Visibility.Visible : Visibility.Collapsed;
-        EndOfDayView.Visibility = Screen == Screen.EndOfDay ? Visibility.Visible : Visibility.Collapsed;
         AllTasksView.Visibility = Screen == Screen.AllTasks ? Visibility.Visible : Visibility.Collapsed;
         PlanView.Visibility = Screen == Screen.Plan ? Visibility.Visible : Visibility.Collapsed;
         WeekView.Visibility = Screen == Screen.Week ? Visibility.Visible : Visibility.Collapsed;
@@ -465,9 +463,8 @@ public partial class MainWindow : Window
     private IInputElement? MainAction => Screen switch
     {
         Screen.Triage => TriageView.MainAction,
-        Screen.EndOfDay => EndOfDayView.MainAction,
         Screen.AllTasks => AllTasksView.MainAction,
-        Screen.Plan => PlanView.MainAction,
+        Screen.Plan or Screen.EndOfDay => PlanView.MainAction,
         Screen.Week => WeekView.MainAction,
         Screen.Copilot => CopilotView.MainAction,
         Screen.Detail => DetailView.MainAction,

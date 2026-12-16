@@ -356,8 +356,11 @@ public sealed class NowViewModel : Observable
     public bool ShowReply => Reply is not null && ShowChrome && ShowCard;
     public string ReplyText => Reply?.Line ?? string.Empty;
 
-    /// <summary>"Show my reply" is offered: there is a sent mail to show and something can open it.</summary>
+    /// <summary>"Show my reply" / "Open reply" is offered: there is a reply mail to show and something can open it.</summary>
     public bool CanShowReply => ShowReply && IsIdle && _replyOpener is not null && !string.IsNullOrEmpty(Reply?.ReplyId);
+
+    /// <summary>The reply link's label: "Open reply" for an incoming reply on a waiting card, "Show my reply" on an owed card.</summary>
+    public string ShowReplyLabel => IsWaiting ? "Open reply" : "Show my reply";
 
     /// <summary>The Now task came from an Outlook mail and Outlook can be asked to show it. Hidden while focusing, like
     /// the rest of the chrome.</summary>

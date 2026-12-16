@@ -263,4 +263,29 @@ public class MeetingPromptTests
         await release;
         Assert.Equal(("", MicState.Ready), (vm.Text, vm.Mic));
     }
+
+    [Fact]
+    public async Task Tentative_meeting_shows_did_you_attend_prompt_and_dismiss_label()
+    {
+        var (vm, _, _) = Make();
+        var changed = new List<string?>();
+        vm.PropertyChanged += (_, e) => changed.Add(e.PropertyName);
+
+        await vm.ShowAsync(Review);
+        Assert.Equal("Any actions from Design review?", vm.Heading);
+        Assert.Equal("Nothing", vm.DismissLabel);
+        Assert.Contains(nameof(MeetingPromptViewModel.DismissLabel), changed);
+
+        changed.Clear();
+        var tentative = Review with { Tentative = true };
+        await vm.ShowAsync(tentative);
+        Assert.Equal("Did you attend Design review? Any actions?", vm.Heading);
+        Assert.Equal("Didn't attend", vm.DismissLabel);
+        Assert.Contains(nameof(MeetingPromptViewModel.DismissLabel), changed);
+
+        changed.Clear();
+        vm.Dismiss();
+        Assert.Equal("Nothing", vm.DismissLabel);
+        Assert.Contains(nameof(MeetingPromptViewModel.DismissLabel), changed);
+    }
 }

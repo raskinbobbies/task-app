@@ -19,20 +19,23 @@ public class SectionSpacingTests
         var plan = new PlanView();
         var week = new WeekView();
 
-        foreach (var (view, text, margin) in new (DependencyObject, string, Thickness)[]
+        foreach (var (view, text, id, margin) in new (DependencyObject, string, string?, Thickness)[]
         {
-            (plan, "Won't fit today", new Thickness(0, 0, 0, 8)),
-            (plan, "For Copilot", new Thickness(0, 0, 0, 4)),
-            (week, "Slipped", new Thickness(0, 24, 0, 8)),
-            (week, "Who you owe most", new Thickness(0, 24, 0, 8)),
+            (plan, "Remaining today", "Plan.Schedule.Heading", new Thickness(0, 0, 0, 8)),
+            (plan, "Won't fit today", "Plan.WontFit.Heading", new Thickness(0, 0, 0, 8)),
+            (plan, "Done today & wrap up", "Plan.WrapUp.Heading", new Thickness(0, 0, 0, 8)),
+            (week, "Done", "Week.Done.Heading", new Thickness(0, 0, 0, 8)),
+            (week, "Slipped", "Week.Slipped.Heading", new Thickness(0, 0, 0, 8)),
+            (week, "Who you owe", "Week.Owed.Heading", new Thickness(0, 0, 0, 8)),
         })
         {
-            var label = Label(view, text);
+            var label = id is null ? Label(view, text) : All<TextBlock>(view).Single(t => AutomationProperties.GetAutomationId(t) == id);
+            Assert.Equal(text, label.Text);
             Assert.Same(section, label.Style);
             Assert.Equal(margin, label.Margin);
         }
 
-        Assert.Equal(new Thickness(0, 8, 0, 0), ((StackPanel)Label(plan, "Won't fit today").Parent).Margin);
+        Assert.Equal(new Thickness(0, 0, 0, 12), ((Border)((StackPanel)Label(plan, "Won't fit today").Parent).Parent).Margin);
         Assert.Equal(new Thickness(0, 0, 0, 8), ((Grid)((DataTemplate)plan.Resources["Row"]).LoadContent()).Margin);
 
         // The page title sits in the header row Plan and Week have.

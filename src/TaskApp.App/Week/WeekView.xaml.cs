@@ -54,15 +54,10 @@ public partial class WeekView : UserControl
 
         DoneList.Visibility = wide ? Visibility.Collapsed : Visibility.Visible;
         DayColumns.Visibility = wide ? Visibility.Visible : Visibility.Collapsed;
-        (GapColumn.Width, OwedColumn.Width) = wide ? (new GridLength(40), new GridLength(1, GridUnitType.Star)) : (new GridLength(0), new GridLength(0));
+        (GapColumn.Width, OwedColumn.Width) = wide ? (new GridLength(16), new GridLength(1, GridUnitType.Star)) : (new GridLength(0), new GridLength(0));
         Grid.SetRow(OwedSide, wide ? 0 : 1);
         Grid.SetColumn(OwedSide, wide ? 2 : 0);
-        TitleColumn.Width = wide ? GridLength.Auto : new GridLength(1, GridUnitType.Star);
-        RangeText.Margin = new Thickness(wide ? 12 : 0, 0, 0, 0);
-        Grid.SetRow(Steps, wide ? 1 : 3);
-        Steps.HorizontalAlignment = wide ? HorizontalAlignment.Right : HorizontalAlignment.Stretch;
-        Steps.VerticalAlignment = wide ? VerticalAlignment.Center : VerticalAlignment.Stretch;
-        Steps.Margin = wide ? new Thickness(0, 0, 0, 12) : new Thickness(0, 12, 0, 0);
+        OwedSide.Margin = wide ? new Thickness(0) : new Thickness(0, 12, 0, 0);
         // Room inside the scrolled part for the focus ring of a button that reaches 8 past its text.
         Scroll.Margin = new Thickness(wide ? -12 : 0, 0, wide ? -12 : 0, 0);
         Page.Margin = new Thickness(wide ? 12 : 0, 0, wide ? 12 : 0, 0);
@@ -71,7 +66,8 @@ public partial class WeekView : UserControl
         UpdateLayout(); // the columns are built on their first showing
         Restore(place);
         if (focused is null || !IsAncestorOf(focused)) return;
-        if (onDone) Keyboard.Focus(wide ? (IInputElement?)Buttons(DayColumns).OrderByDescending(b => (b.DataContext as DoneDay)?.Date == _doneDay)
+        if (onDone) Keyboard.Focus(wide ? (IInputElement?)Buttons(DayColumns).Where(b => b.DataContext is DoneDay)
+            .OrderByDescending(b => (b.DataContext as DoneDay)?.Date == _doneDay)
             .FirstOrDefault() ?? Scroll : HistoryButton.IsVisible ? HistoryButton : Scroll);
         else if (Scroll.IsAncestorOf(focused)) (focused as FrameworkElement)?.BringIntoView();
     }

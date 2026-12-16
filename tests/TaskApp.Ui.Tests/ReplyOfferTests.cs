@@ -444,4 +444,70 @@ public class ReplyOfferTests : IDisposable
         Assert.Contains("you replied today", with.Single(r => r.Item.Id == second.Id).Explanation);
         Assert.DoesNotContain("replied", with.Single(r => r.Item.Id == first.Id).Explanation);
     }
+
+    [Fact]
+    public async Task Waiting_task_reply_offer_carries_answered_id_and_uses_Open_reply_label()
+    {
+        using var h = new Harness(new CoreOptions { OfferDoneOnReply = true, TrackWaiting = true });
+        var opener = new FakeMailOpener();
+        var asked = Harness.Wed10am.AddDays(-4);
+        var waiting = new TaskItem
+        {
+            Id = Guid.NewGuid(), Summary = "Send the quarterly deck", Requester = "Pat Lee",
+            SourceKind = SourceKind.Sent, SourceIds = ["sent-1#to-ab12"], Direction = TaskDirection.Waiting,
+            State = TaskState.Active, CreatedAt = asked, AskedAt = asked, LastTouchedAt = asked,
+            ChaseAt = Harness.Wed10am.AddHours(-1), AnsweredAt = Harness.Wed10am.AddMinutes(-15), AnsweredId = "in-reply-99",
+        };
+        var unansweredWaiting = new TaskItem
+        {
+            Id = Guid.NewGuid(), Summary = "Confirm the venue", Requester = "Pat Lee",
+            SourceKind = SourceKind.Sent, SourceIds = ["sent-3#to-ab12"], Direction = TaskDirection.Waiting,
+            State = TaskState.Active, CreatedAt = asked, AskedAt = asked, LastTouchedAt = asked,
+            ChaseAt = Harness.Wed10am.AddHours(-1),
+        };
+        h.Store.Save(unansweredWaiting);
+        h.Store.Save(waiting);
+
+        // ReplyOffer.For carries AnsweredId on waiting tasks.
+        var offer = ReplyOffer.For(h.Service, waiting, h.Clock);
+        Assert.NotNull(offer);
+        Assert.Equal("in-reply-99", offer!.ReplyId);
+
+        // NowViewModel: waiting card says "Open reply"; owed card says "Show my reply".
+        var now = new NowViewModel(h.Core, h.Clock) { WindowVisible = true };
+        now.UseMailOpener(opener);
+        await now.RefreshAsync();
+        Assert.True(now.IsWaiting);
+        Assert.Equal("Open reply", now.ShowReplyLabel);
+
+        var owed = h.Add("Book the room") with { RepliedAt = Replied, ReplyId = "sent-2", ConversationId = "c2" };
+        h.Store.Save(owed);
+        await now.DoneCommand.ExecuteAsync(null);
+        Assert.False(now.IsWaiting);
+        Assert.True(now.CanShowReply);
+        Assert.Equal("Show my reply", now.ShowReplyLabel);
+
+        // AllTasksViewModel + TaskDetailViewModel: answered waiting task opens AnsweredId and says "Open reply".
+        var list = new AllTasksViewModel(h.Core, clock: h.Clock, debounce: TimeSpan.Zero);
+        list.UseMailOpener(opener);
+        await list.OpenAsync();
+        var wRow = Assert.Single(list.WaitingRows);
+        var oRow = Assert.Single(list.Rows);
+        Assert.Equal("Open reply", wRow.ShowReplyLabel);
+        Assert.Equal("Show my reply", oRow.ShowReplyLabel);
+        Assert.True(wRow.HasReplyMail);
+        await list.ShowReplyCommand.ExecuteAsync(wRow);
+        Assert.Equal(["in-reply-99"], opener.Opened);
+
+        var detail = new TaskDetailViewModel(h.Core, h.Clock) { Beside = true };
+        detail.UseList(list);
+        list.SetTab(AllTasksTab.Waiting);
+        await detail.OpenAsync(waiting.Id);
+        Assert.True(detail.HasReplyMail);
+        Assert.Equal("Open reply", detail.ShowReplyLabel);
+        list.SetTab(AllTasksTab.Tasks);
+        await detail.OpenAsync(owed.Id);
+        Assert.True(detail.HasReplyMail);
+        Assert.Equal("Show my reply", detail.ShowReplyLabel);
+    }
 }

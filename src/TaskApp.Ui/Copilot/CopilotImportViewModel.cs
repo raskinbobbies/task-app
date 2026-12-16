@@ -76,20 +76,18 @@ public sealed record CopilotCard(
 public sealed class CopilotImportViewModel : Observable
 {
     public const int FirstDays = 7, MaxDays = 14;
-    public const string NoTaskLinesText = "Task found no TASK lines. Copy Copilot's whole answer, or copy the prompt again.";
-    public const string TooLongText = "That's more than Task reads from one answer.";
-    public const string NoTextText = "There is no text on the clipboard. Copy Copilot's whole answer first.";
+    public const string NoTaskLinesText = "No TASK lines found. Copy Copilot's whole answer or try again.";
+    public const string TooLongText = "Answer is too long to import at once.";
+    public const string NoTextText = "Clipboard has no text. Copy Copilot's answer first.";
     public const string CopyFailedText = "Couldn't copy. Select the prompt and press Ctrl+C.";
-    public const string CopiedText = "Copied. Paste it into Copilot, then copy its whole answer.";
+    public const string CopiedText = "Copied. Run it in Copilot, then paste the answer here.";
     public const string ReadFailedText = "Couldn't read that. Try again.";
     public const string DecideFailedText = "Couldn't save that. Try again.";
     public const string LinkFailedText = "Couldn't open that link.";
     public const string LoadErrorText = "Can't read the Copilot items.";
 
     /// <summary>Said once, on the page, because Copilot's copy button is outside Task's control.</summary>
-    public const string ClipboardNote =
-        "Task's copy stays out of Windows clipboard history and cloud sync. Copilot's own copy button doesn't, " +
-        "so the answer you copy from Copilot lands in clipboard history (Win+V).";
+    public const string ClipboardNote = "Task's copy skips clipboard history; Copilot's copy lands in Win+V.";
 
     private readonly CoreGateway _core;
     private readonly ICopilotHost _host;
@@ -101,7 +99,7 @@ public sealed class CopilotImportViewModel : Observable
     private DateOnly _since;
     private string? _summary, _status, _notice;
     private IReadOnlyList<string> _notes = [];
-    private bool _importing, _loaded, _loadFailed, _busy;
+    private bool _importing, _loaded, _loadFailed, _busy, _showPrompt;
 
     public CopilotImportViewModel(CoreGateway core, ICopilotHost host, TimeProvider? clock = null)
     {
@@ -173,8 +171,15 @@ public sealed class CopilotImportViewModel : Observable
         }
     }
 
-    /// <summary>The exact text Copy puts on the clipboard, shown read-only above the button.</summary>
+    /// <summary>The exact text Copy puts on the clipboard, shown read-only when expanded.</summary>
     public string Prompt => CopilotPrompts.Import(_since);
+
+    /// <summary>Whether the raw prompt preview is expanded (collapsed by default).</summary>
+    public bool ShowPrompt
+    {
+        get => _showPrompt;
+        set => Set(ref _showPrompt, value);
+    }
 
     public string ClipboardNoteText => ClipboardNote;
 
@@ -304,6 +309,7 @@ public sealed class CopilotImportViewModel : Observable
         Notes = [];
         Status = Notice = null;
         Importing = false;
+        ShowPrompt = false;
         // The list first, then the day, raised even when it is the same: replacing the list clears the box's selection, and
         // the day after an import the same day has a new name ("Today" is now "Yesterday").
         SinceChoices = Choices();
@@ -422,7 +428,11 @@ public sealed class CopilotImportViewModel : Observable
         try { ok = _host.CopyToClipboard(Prompt); }
         catch (Exception ex) { UiLog.Error("copilot copy", ex); ok = false; }
         if (ok) Notice = CopiedText;
-        else (Notice, Status) = (null, CopyFailedText);
+        else
+        {
+            (Notice, Status) = (null, CopyFailedText);
+            ShowPrompt = true;
+        }
         return Task.CompletedTask;
     }
 

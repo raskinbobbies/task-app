@@ -2,6 +2,7 @@ using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Automation.Peers;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
@@ -16,77 +17,80 @@ using TaskApp.Ui.Week;
 
 namespace TaskApp.App.Tests;
 
-/// <summary>Wide mode W7 (docs/ui/WIDE-MODE.md): Plan my day with the day on the left and the Copilot prompt on the right.
-/// The real main window, off screen.</summary>
+/// <summary>Today (unified Plan my day + End of day) in narrow and wide modes. The real main window, off screen.</summary>
 public class WidePlanTests
 {
     [Theory]
     [InlineData(900, 600, 1)]
     [InlineData(1280, 672, 1)]
     [InlineData(1360, 672, 1.5)]
-    public void The_day_is_on_the_left_the_prompt_on_the_right_and_Copy_stays_in_view(int width, int height, double textScale) => Run(textScale, async t =>
+    public void Today_shows_schedule_and_wrap_up_side_by_side_in_wide_mode_and_prompt_preview_collapsed_by_default(int width, int height, double textScale) => Run(textScale, async t =>
     {
         await t.Show(width, height);
         Assert.True(t.Window.Layout.IsWide);
 
         var day = t.Find<FrameworkElement>(null, "DaySide");
-        var prompt = t.Find<FrameworkElement>(null, "CopilotSide");
-        var workspace = width - WideLayout.Sidebar;
-        var column = Math.Min(1032, workspace - 48);
-        Assert.Equal(WideLayout.Sidebar + (workspace - column) / 2.0, t.At(day).X, 1.5); // centred in the workspace
-        Assert.Equal(column, t.At(prompt).X + prompt.ActualWidth - t.At(day).X, 1.5);
-        Assert.Equal(56, t.At(prompt).X - t.At(day).X - day.ActualWidth, 1.5);
-        Assert.Equal(1.15, day.ActualWidth / prompt.ActualWidth, 0.01);
-        Assert.Equal(t.At(t.Find<FrameworkElement>("Plan.Line.1")).Y, t.At(t.Find<FrameworkElement>("Plan.Copilot.Heading")).Y, 1.5);
+        var wrapUp = t.Find<FrameworkElement>(null, "WrapUpSide");
+        Assert.Equal(t.At(day).Y, t.At(wrapUp).Y, 1.5);
+        Assert.Equal(24, t.At(wrapUp).X - t.At(day).X - day.ActualWidth, 2.0);
         Assert.Equal(Visibility.Collapsed, t.Window.PlanView.BackButton.Visibility);
 
-        Assert.Equal(0, t.Find<ScrollViewer>("Plan.Scroll").ScrollableHeight); // the sides scroll, not the page
-        if (height <= 600 || textScale > 1) Assert.True(t.Find<ScrollViewer>(null, "DayScroll").ScrollableHeight > 0);
-        var box = t.Find<TextBox>("Plan.Copilot.Prompt");
-        Assert.True(box.ExtentHeight > box.ViewportHeight, "the prompt scrolls in its box");
-        Assert.Equal(t.At(t.Find<FrameworkElement>("Plan.Title")).X, t.At(t.Find<FrameworkElement>("Plan.Line.1")).X, 1.0);
-        var row = t.Find<Button>("Plan.Line.2.Prep");
-        var left = t.Find<ScrollViewer>(null, "DayScroll");
-        Assert.True(row.TransformToAncestor(left).Transform(default).X + row.ActualWidth + 4 <= left.ViewportWidth, "its focus ring is whole");
+        Assert.Equal("Today", t.Find<TextBlock>("Plan.Title").Text);
+        Assert.Equal("1 done", t.Find<TextBlock>("Plan.Stats.Done").Text);
+        Assert.Contains("open", t.Find<TextBlock>("Plan.Stats.Open").Text);
+        Assert.Equal("ends 17:00", t.Find<TextBlock>("Plan.Stats.Ends").Text);
 
-        var copy = t.Find<Button>("Plan.Copilot.Copy");
+        // Copilot prompt preview defaults to collapsed; toggling reveals the read-only prompt TextBox.
+        Assert.Null(t.FindOrNull<TextBox>("Plan.Copilot.Prompt"));
+        var toggle = t.Find<ToggleButton>("Plan.Copilot.PreviewToggle");
+        Assert.False(toggle.IsChecked);
+        toggle.IsChecked = true;
+        await t.Settle();
+
+        var box = t.Find<TextBox>("Plan.Copilot.Prompt");
+        Assert.Equal(t.Vm.CopilotPrompt, box.Text);
+
         await t.Vm.CopyPlanCommand.ExecuteAsync();
         await t.Settle();
-        Assert.Equal(t.At(box).Y + box.ActualHeight + 8, t.At(copy).Y, 1.5);
-        var notice = t.Find<TextBlock>("Plan.Copilot.Notice");
-        t.AssertInView(box, copy, notice);
-        Assert.True(t.At(notice).Y + notice.ActualHeight <= t.Window.ActualHeight - 19);
-        Assert.Equal(t.Vm.CopilotPrompt, box.Text);
-    });
+        Assert.Equal(PlanViewModel.CopilotCopiedText, t.Find<TextBlock>("Plan.Copilot.Notice").Text);
 
-    [Fact]
-    public void With_room_the_prompt_box_is_as_tall_as_its_text_and_Copy_follows_it() => Run(1, async t =>
-    {
-        await t.Show(1280, 1000);
-        var box = t.Find<TextBox>("Plan.Copilot.Prompt");
-        Assert.True(box.ActualHeight > 150);
-        Assert.InRange(box.ExtentHeight - box.ViewportHeight, -1000, 1);
-        Assert.Equal(t.At(box).Y + box.ActualHeight + 8, t.At(t.Find<Button>("Plan.Copilot.Copy")).Y, 1.5);
-        Assert.True(t.At(box).Y + box.ActualHeight < 900, "not stretched to the bottom");
-    });
-
-    [Fact]
-    public void Tab_takes_the_day_then_the_prompt_and_Copy_and_both_sides_have_a_name() => Run(1, async t =>
-    {
-        await t.Show(1000, 600);
-        Assert.Equal(["Nav.Now", "", "Plan.Line.2.Prep", "Plan.Line.4.Prep", "Plan.Line.6.Prep", "Plan.Copilot.Prompt", "Plan.Copilot.Copy"],
-            t.Tabs(from: "Plan.Copilot.Copy", stop: "Plan.Copilot.Copy")); // "": the day, a stop while there is something to scroll; Nav.Now: the sidebar rail (one stop)
-        Keyboard.Focus(t.Window.PlanView.MainAction);
-        ((UIElement)Keyboard.FocusedElement).MoveFocus(new TraversalRequest(FocusNavigationDirection.Next));
-        Assert.Same(t.Find<ScrollViewer>(null, "DayScroll"), Keyboard.FocusedElement);
-
-        foreach (var (name, said) in new[] { ("DaySide", "Your day"), ("CopilotSide", "For Copilot") })
+        foreach (var (name, said) in new[] { ("DaySide", "Remaining today"), ("WrapUpSide", "Done today and wrap up") })
         {
             var peer = UIElementAutomationPeer.CreatePeerForElement(t.Find<NamedSide>(null, name));
             Assert.Equal((said, true, AutomationControlType.Group), (peer.GetName(), peer.IsControlElement(), peer.GetAutomationControlType()));
         }
-        var pane = UIElementAutomationPeer.CreatePeerForElement(t.Find<ScrollViewer>(null, "DayScroll"));
-        Assert.Equal(("The day's list", true), (pane.GetName(), pane.IsControlElement()));
+    });
+
+    [Fact]
+    public void Today_shows_done_tasks_carry_over_and_undo_and_promotes_wrap_up_when_opened_as_EndOfDay() => Run(1, async t =>
+    {
+        await t.Show(440, 640);
+
+        var doneButton = t.Find<Button>("EndOfDay.Done.1");
+        var opened = new List<Guid>();
+        t.Vm.DetailRequested += id => opened.Add(id);
+        doneButton.Command.Execute(doneButton.CommandParameter);
+        Assert.Equal([t.DoneTaskId], opened);
+
+        // Carry over moves open tasks and reveals Undo; Undo restores them.
+        var carry = t.Find<Button>("EndOfDay.Carry");
+        await ((AsyncCommand)carry.Command).ExecuteAsync();
+        await t.Settle();
+        Assert.Null(t.FindOrNull<Button>("EndOfDay.Carry"));
+        var undo = t.Find<Button>("EndOfDay.Undo");
+        await ((AsyncCommand)undo.Command).ExecuteAsync();
+        await t.Settle();
+        Assert.NotNull(t.FindOrNull<Button>("EndOfDay.Carry"));
+        Assert.Null(t.FindOrNull<Button>("EndOfDay.Undo"));
+
+        // Opening via Screen.EndOfDay routes to Today and promotes Wrap up above Schedule in narrow mode.
+        await t.Window.SwitchTo(Screen.EndOfDay);
+        await t.WaitForPlan();
+        Assert.Equal(Screen.Plan, t.Window.Screen);
+        Assert.True(t.Vm.WrapUpFirst);
+        var day = t.Find<FrameworkElement>(null, "DaySide");
+        var wrapUp = t.Find<FrameworkElement>(null, "WrapUpSide");
+        Assert.True(t.At(wrapUp).Y < t.At(day).Y, "Wrap up card should appear above Schedule when opened for end of day");
     });
 
     [Theory]
@@ -96,9 +100,10 @@ public class WidePlanTests
     public void Crossing_the_breakpoint_keeps_the_elements_focus_and_the_open_prep_and_announces_nothing(string focus) => Run(1, async t =>
     {
         await t.Show(440, 600);
-        Keyboard.Focus(t.Find<Button>("Plan.Back")); // the first focus activates the window, which makes the plan again
+        Keyboard.Focus(t.Find<Button>("Plan.Back"));
         await t.Settle();
         t.Find<Button>("Plan.Line.2.Prep").Command.Execute(null);
+        t.Vm.IsPromptPreviewOpen = true;
         await t.Vm.CopyPlanCommand.ExecuteAsync();
         await t.Settle();
         var on = t.Find<FrameworkElement>(focus);
@@ -127,88 +132,56 @@ public class WidePlanTests
     });
 
     [Fact]
-    public void Focus_below_the_fold_of_its_side_is_scrolled_to_after_widening() => Run(1.5, async t =>
-    {
-        await t.Show(440, 420);
-        Keyboard.Focus(t.Find<Button>("Plan.Back"));
-        await t.Settle();
-        var last = t.Preps().Last();
-        Keyboard.Focus(last);
-        t.Find<ScrollViewer>("Plan.Scroll").ScrollToTop();
-        await t.Settle();
-
-        await t.Resize(1360);
-
-        var scroll = t.Find<ScrollViewer>(null, "DayScroll");
-        var at = last.TransformToAncestor(scroll).Transform(default);
-        Assert.InRange(at.Y, 0, scroll.ViewportHeight - last.ActualHeight + 1);
-    });
-
-    [Fact]
     public void Below_the_breakpoint_the_page_is_one_scrolled_column_as_before() => Run(1, async t =>
     {
         await t.Show(1000, 600);
         await t.Resize(899);
         var page = t.Find<ScrollViewer>("Plan.Scroll");
-        var day = t.Find<ScrollViewer>(null, "DayScroll");
-        var side = t.Find<NamedSide>(null, "CopilotSide");
-        var box = t.Find<TextBox>("Plan.Copilot.Prompt");
+        var day = t.Find<NamedSide>(null, "DaySide");
+        var wrapUp = t.Find<NamedSide>(null, "WrapUpSide");
         Assert.Equal(392, page.ActualWidth);
         Assert.True(page.ScrollableHeight > 0);
-        Assert.Equal(0, day.ScrollableHeight);
-        Assert.False(day.Focusable);
-        Assert.Equal(150, box.ActualHeight, 1.0);
-        Assert.Equal(392, side.ActualWidth);
-        var more = t.Find<FrameworkElement>("Plan.WontFit.More");
-        Assert.Equal(t.At(more).Y + more.ActualHeight + 24, t.At(side).Y, 1.5);
-        Assert.False(UIElementAutomationPeer.CreatePeerForElement(side).IsControlElement());
-        var pane = UIElementAutomationPeer.CreatePeerForElement(day);
-        Assert.Equal(("", false), (pane.GetName(), pane.IsControlElement()));
+        Assert.True(t.At(wrapUp).Y > t.At(day).Y);
+        Assert.False(UIElementAutomationPeer.CreatePeerForElement(day).IsControlElement());
+        Assert.False(UIElementAutomationPeer.CreatePeerForElement(wrapUp).IsControlElement());
 
-        // The wheel over the day still scrolls the page.
         t.Find<FrameworkElement>("Plan.Line.1").RaiseEvent(new MouseWheelEventArgs(Mouse.PrimaryDevice, Environment.TickCount, -120)
-        { RoutedEvent = UIElement.MouseWheelEvent }); // raised inside the app: no input is sent
+        { RoutedEvent = UIElement.MouseWheelEvent });
         await t.Settle();
         Assert.True(page.VerticalOffset > 0);
-
-        // So do the scroll keys, from a button in the day. Raised inside the app: no input is sent.
-        Keyboard.Focus(t.Find<Button>("Plan.Back")); // the first focus activates the window, which makes the plan again
-        await t.Settle();
-        var taken = false;
-        day.AddHandler(Keyboard.KeyDownEvent, new KeyEventHandler((_, e) => taken = e.Handled), handledEventsToo: true);
-        async Task Press(Key key)
-        {
-            var button = t.Find<Button>("Plan.Line.2.Prep");
-            button.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(button)!, 0, key) { RoutedEvent = Keyboard.KeyDownEvent });
-            await t.Settle();
-            Assert.False(taken, $"the day took {key}");
-        }
-        foreach (var (key, down) in new[] { (Key.PageDown, true), (Key.PageUp, false) })
-        {
-            if (down) page.ScrollToTop();
-            else page.ScrollToEnd();
-            await t.Settle();
-            var from = page.VerticalOffset;
-            await Press(key);
-            Assert.True(down ? page.VerticalOffset > from : page.VerticalOffset < from, $"{key} didn't scroll the page");
-        }
-        // Arrows scroll the page or move focus, Home and End go sideways: only that the day leaves them to the page.
-        foreach (var key in new[] { Key.Down, Key.Up, Key.Left, Key.Right, Key.Home, Key.End }) await Press(key);
     });
 
     [Fact]
-    public void A_window_that_grows_under_the_focused_day_leaves_focus_on_Back() => Run(1, async t =>
+    public void Focus_stays_in_Today_after_Carry_over_so_U_undoes_and_Esc_in_PromptBox_returns_to_toggle() => Run(1, async t =>
     {
-        await t.Show(1000, 500);
-        var day = t.Find<ScrollViewer>(null, "DayScroll");
-        Assert.Same(day, Keyboard.Focus(day));
-
-        t.Window.Height = 1400;
+        await t.Show(1000, 640);
+        // Focus PromptBox, press Esc -> collapses PromptBox and returns focus to Preview prompt toggle.
+        t.Vm.IsPromptPreviewOpen = true;
         await t.Settle();
+        var promptBox = t.Find<TextBox>("Plan.Copilot.Prompt");
+        Assert.Same(promptBox, Keyboard.Focus(promptBox));
+        await t.Settle();
+        promptBox.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(promptBox)!, 0, Key.Escape)
+        { RoutedEvent = Keyboard.PreviewKeyDownEvent });
+        await t.Settle();
+        Assert.False(t.Vm.IsPromptPreviewOpen);
+        Assert.Same(t.Find<ToggleButton>("Plan.Copilot.PreviewToggle"), Keyboard.FocusedElement);
 
-        Assert.False(day.Focusable);
-        Assert.Same(t.Window.PlanView.MainAction, Keyboard.FocusedElement);
-        Assert.True(t.Window.PlanView.IsKeyboardFocusWithin);
+        // Focus CarryButton, run Carry over -> CarryButton hides, focus stays inside PlanView, and pressing U triggers Undo.
+        var carry = t.Find<Button>("EndOfDay.Carry");
+        Assert.Same(carry, Keyboard.Focus(carry));
+        await ((AsyncCommand)carry.Command).ExecuteAsync();
+        await t.Settle();
+        Assert.Null(t.FindOrNull<Button>("EndOfDay.Carry"));
+        Assert.True(t.Window.PlanView.IsKeyboardFocusWithin, "Focus dropped out of PlanView after Carry over");
+
+        var focused = (UIElement)Keyboard.FocusedElement;
+        focused.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(focused)!, 0, Key.U)
+        { RoutedEvent = Keyboard.PreviewKeyDownEvent });
+        await t.Settle();
+        Assert.NotNull(t.FindOrNull<Button>("EndOfDay.Carry"));
+        Assert.Null(t.FindOrNull<Button>("EndOfDay.Undo"));
+        Assert.True(t.Window.PlanView.IsKeyboardFocusWithin, "Focus dropped out of PlanView after Undo");
     });
 
     private sealed class Morning : TimeProvider
@@ -229,10 +202,18 @@ public class WidePlanTests
 
         public PlanViewModel Vm { get; private set; } = null!;
         public MainWindow Window { get; private set; } = null!;
+        public Guid DoneTaskId { get; private set; }
 
         public async Task Show(int width, int height)
         {
             var service = new TaskService(TaskStore.InMemory(), new CoreOptions(), new Morning());
+            var doneMail = new SourceMessage("mail-done", SourceKind.Email, "Sam Rivers", "sam.rivers@example.test", ["me@example.test"], [],
+                "Morning check-in", "Please send the notes.", Morning.Now.AddHours(-2), null);
+            DoneTaskId = service.Ingest(doneMail, new ExtractedAsk(doneMail.SourceId, true,
+                "Send morning check-in notes", "Sam Rivers", null, Effort.Quick, 0.9)).Task!.Id;
+            service.Keep(DoneTaskId);
+            service.Done(DoneTaskId);
+
             for (var i = 1; i <= 16; i++)
             {
                 var mail = new SourceMessage($"mail-{i}", SourceKind.Email, "Sam Rivers", "sam.rivers@example.test", ["me@example.test"], [],
@@ -242,7 +223,7 @@ public class WidePlanTests
             }
             var core = new CoreGateway(service);
             Vm = new PlanViewModel(core, _ => Task.FromResult(Meetings), () => new TimeOnly(17, 0), new Morning(), copyToClipboard: _ => true);
-            Window = new MainWindow(new NowViewModel(core, new Morning()), new TriageViewModel(core), new EndOfDayViewModel(core),
+            Window = new MainWindow(new NowViewModel(core, new Morning()), new TriageViewModel(core), new EndOfDayViewModel(core, new Morning()),
                 new AllTasksViewModel(core), new WeekViewModel(core, new Morning(), TimeSpan.Zero), "Ctrl+Alt+Space", ViewLoadTests.Status())
             {
                 WindowStartupLocation = WindowStartupLocation.Manual, Left = -32000, Top = -32000,
@@ -252,10 +233,15 @@ public class WidePlanTests
             Window.Show();
             (Window.Width, Window.Height) = (width, height);
             await Window.SwitchTo(Screen.Plan);
+            await WaitForPlan();
+        }
+
+        public async Task WaitForPlan()
+        {
             var limit = DateTime.UtcNow.AddSeconds(30);
             while (!Vm.HasPlan)
             {
-                Assert.True(DateTime.UtcNow < limit, "Still waiting for the plan: it hangs.");
+                Assert.True(DateTime.UtcNow < limit, "Still waiting for Today: it hangs.");
                 await Task.Delay(5);
             }
             await Settle();
@@ -278,46 +264,15 @@ public class WidePlanTests
 
         private IEnumerable<FrameworkElement> Shown() => Inside<FrameworkElement>(Window).Where(e => e.IsVisible);
 
-        public T Find<T>(string? id, string? name = null) where T : FrameworkElement => Shown()
-            .Where(e => id is null ? e.Name == name : AutomationProperties.GetAutomationId(e) == id).OfType<T>().First();
+        public T? FindOrNull<T>(string? id, string? name = null) where T : FrameworkElement => Shown()
+            .Where(e => id is null ? e.Name == name : AutomationProperties.GetAutomationId(e) == id).OfType<T>().FirstOrDefault();
+
+        public T Find<T>(string? id, string? name = null) where T : FrameworkElement =>
+            FindOrNull<T>(id, name) ?? throw new InvalidOperationException($"Not found: {id ?? name}");
 
         public T Find<T>(string id) where T : FrameworkElement => Find<T>(id, null);
 
-        public IEnumerable<Button> Preps() => Shown().OfType<Button>().Where(b => AutomationProperties.GetAutomationId(b).EndsWith(".Prep"));
-
         public Point At(FrameworkElement element) => element.TransformToAncestor(Window).Transform(default);
-
-        public IInputElement First(string from)
-        {
-            Keyboard.Focus(Find<Button>(from));
-            ((UIElement)Keyboard.FocusedElement).MoveFocus(new TraversalRequest(FocusNavigationDirection.Next));
-            return Keyboard.FocusedElement;
-        }
-
-        public List<string> Tabs(string from, string stop)
-        {
-            Keyboard.Focus(Find<Button>(from));
-            var seen = new List<string>();
-            while (seen.Count < 12 && seen.LastOrDefault() != stop)
-            {
-                ((UIElement)Keyboard.FocusedElement).MoveFocus(new TraversalRequest(FocusNavigationDirection.Next));
-                seen.Add(AutomationProperties.GetAutomationId((UIElement)Keyboard.FocusedElement));
-            }
-            return seen;
-        }
-
-        /// <summary>Nothing cuts it off: a point just inside its top and bottom edge reaches it.</summary>
-        public void AssertInView(params FrameworkElement[] elements)
-        {
-            foreach (var element in elements)
-                foreach (var y in new[] { 2, element.ActualHeight - 2 })
-                {
-                    var at = element.TransformToAncestor(Window).Transform(new Point(Math.Min(element.ActualWidth / 2, 12), y));
-                    var hit = Window.InputHitTest(at) as DependencyObject;
-                    while (hit is not null && hit != element) hit = VisualTreeHelper.GetParent(hit);
-                    Assert.True(hit == element, $"{AutomationProperties.GetAutomationId(element)} is cut off at y {at.Y:0} of {Window.ActualHeight:0}");
-                }
-        }
     }
 
     private static IEnumerable<T> Inside<T>(DependencyObject root) where T : DependencyObject

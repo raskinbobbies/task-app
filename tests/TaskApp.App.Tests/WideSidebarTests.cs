@@ -75,15 +75,17 @@ public class WideSidebarTests
         await t.Click("Nav.Plan");
         Assert.Equal(Screen.Plan, t.Window.Screen);
         Assert.Equal("Active", t.Nav("Nav.Plan").Tag);
+        Assert.Equal("Today", AutomationProperties.GetName(t.Nav("Nav.Plan")));
 
-        await t.Click("Nav.EndOfDay");
-        Assert.Equal(Screen.EndOfDay, t.Window.Screen);
-        Assert.Equal("Active", t.Nav("Nav.EndOfDay").Tag);
+        await t.Window.SwitchTo(Screen.EndOfDay);
+        await t.Settle();
+        Assert.Equal(Screen.Plan, t.Window.Screen);
+        Assert.Equal("Active", t.Nav("Nav.Plan").Tag);
 
         await t.Click("Nav.Copilot");
         Assert.Equal(Screen.Copilot, t.Window.Screen);
         Assert.Equal("Active", t.Nav("Nav.Copilot").Tag);
-        Assert.Null(t.Nav("Nav.EndOfDay").Tag);
+        Assert.Null(t.Nav("Nav.Plan").Tag);
 
         await t.Click("Nav.Now");
         Assert.Equal(Screen.Now, t.Window.Screen);

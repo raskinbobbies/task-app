@@ -75,13 +75,14 @@
                             Visibility="{Binding CanRetryDownload, Converter={StaticResource Show}}"/>
                 </WrapPanel>
                 <!-- The same row as the quick-capture and screen-capture boxes: primary, dismiss, then the keys as
-                     keycaps, which wrap in the width the buttons leave. -->
+                     keycaps, which wrap in the width the buttons leave. Buttons wrap at large text scales so a wider
+                     dismiss label ("Didn't attend") still leaves room for the keycaps. -->
                 <DockPanel Margin="0,12,0,0" LastChildFill="False">
-                    <StackPanel Orientation="Horizontal" DockPanel.Dock="Left">
-                        <Button Style="{StaticResource Button.Primary}" Content="Add task" AutomationProperties.AutomationId="MeetingPrompt.Add" Click="OnAdd" Margin="0,0,6,0"
+                    <WrapPanel DockPanel.Dock="Left" MaxWidth="260" Margin="0,0,8,-4">
+                        <Button Style="{StaticResource Button.Primary}" Content="Add task" AutomationProperties.AutomationId="MeetingPrompt.Add" Click="OnAdd" Margin="0,0,6,4"
                                 IsEnabled="{Binding CanAdd}"/>
-                        <Button Style="{StaticResource Button.Ghost}" Content="Nothing" AutomationProperties.AutomationId="MeetingPrompt.Nothing" Click="OnNothing"/>
-                    </StackPanel>
+                        <Button Style="{StaticResource Button.Ghost}" Content="{Binding DismissLabel}" AutomationProperties.AutomationId="MeetingPrompt.Nothing" Click="OnNothing" Margin="0,0,0,4"/>
+                    </WrapPanel>
                     <Border x:Name="HintsHost" DockPanel.Dock="Right" VerticalAlignment="Center"/>
                 </DockPanel>
             </StackPanel>

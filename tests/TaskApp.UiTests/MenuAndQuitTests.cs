@@ -15,7 +15,7 @@ public class MenuAndQuitTests
         session.WaitForElement(task, "Header.Menu").AsButton().Invoke();
 
         var bounds = window.BoundingRectangle;
-        foreach (var id in new[] { "HeaderMenu.AddTask", "HeaderMenu.EndOfDay", "HeaderMenu.Settings" })
+        foreach (var id in new[] { "HeaderMenu.AddTask", "HeaderMenu.Plan", "HeaderMenu.Settings" })
         {
             var item = session.WaitForElement(task, id).BoundingRectangle;
             Assert.True(bounds.Contains(item), $"{id} at {item} is outside the window {bounds}");

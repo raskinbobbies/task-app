@@ -79,9 +79,9 @@ public class GalleryTests
         Shot("all-tasks", main);
         session.Click(task, "AllTasks.Back");
         session.OpenTrayMenu(task, "Tray.EndOfDay").AsMenuItem().Invoke();
-        session.WaitForElement(task, "EndOfDay.Back");
+        session.WaitForElement(task, "Plan.Back");
         Shot("end-of-day", main);
-        session.Click(task, "EndOfDay.Back");
+        session.Click(task, "Plan.Back");
 
         session.OpenTrayMenu(task, "Tray.Settings").AsMenuItem().Invoke();
         var settings = session.WaitForWindow(task, "SettingsWindow");

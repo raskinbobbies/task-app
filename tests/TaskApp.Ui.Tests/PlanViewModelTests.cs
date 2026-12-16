@@ -14,9 +14,9 @@ public class PlanViewModelTests : IDisposable
         new($"id-{subject}", subject, At(h1, m1), At(h2, m2), attendance, showAs, allDay, cancelled);
 
     private PlanViewModel Vm(IReadOnlyList<CalendarMeeting>? meetings = null, Func<bool>? energyLow = null, bool noCalendar = false,
-        Func<string, bool>? copy = null) =>
+        Func<string, bool>? copy = null, Func<CalendarMeeting, Task>? recordMeetingActions = null) =>
         new(_h.Core, noCalendar ? null : _ => Task.FromResult(meetings ?? []), () => new TimeOnly(17, 30), _h.Clock, energyLow,
-            copyToClipboard: copy);
+            copyToClipboard: copy, recordMeetingActions: recordMeetingActions);
 
     public void Dispose() => _h.Dispose();
 
@@ -124,7 +124,7 @@ public class PlanViewModelTests : IDisposable
 
         await vm.LoadAsync();
 
-        Assert.EndsWith("no estimate, 30 min assumed", vm.Lines[0].Detail);
+        Assert.EndsWith("~30 min", vm.Lines[0].Detail);
         Assert.Equal("10:00–10:30", vm.Lines[0].Time);
     }
 
@@ -646,5 +646,119 @@ public class PlanViewModelTests : IDisposable
         Assert.True(vm.ClosePrep());
         Assert.False(box.IsOpen);
         Assert.False(vm.ClosePrep()); // the next Esc leaves the page
+    }
+
+    [Fact]
+    public async Task Meeting_rows_offer_Actions_for_non_skipped_meetings_and_invoke_callback()
+    {
+        _h.Add("Send the budget", effort: Effort.Quick);
+        var sync = WithPeople("Team sync", 11, 12, "Sam Rivers");
+        var solo = WithPeople("Focus time", 12, 13, null, hasAttendees: false);
+        var quick = new CalendarMeeting("short", "Quick check", At(13, 0), At(13, 5)); // < 10 min: skipped
+        var recorded = new List<CalendarMeeting>();
+        var vm = Vm([sync, solo, quick], recordMeetingActions: m => { recorded.Add(m); return Task.CompletedTask; });
+
+        await vm.LoadAsync();
+
+        var syncRow = Assert.Single(vm.Lines, l => l.Title == "Team sync");
+        Assert.True(syncRow.HasActions);
+        Assert.Equal(syncRow.AutomationId + ".Actions", syncRow.ActionsId);
+        Assert.False(vm.Lines.Single(l => l.Title == "Focus time").HasActions);
+        Assert.False(vm.Lines.Single(l => l.Title == "Quick check").HasActions);
+        Assert.False(vm.Lines.Single(l => l.Title == "Send the budget").HasActions);
+
+        await syncRow.RecordActionsCommand!.ExecuteAsync();
+        Assert.Equal([sync], recorded);
+    }
+
+    [Fact]
+    public async Task Meeting_actions_callback_error_is_caught_and_logged()
+    {
+        var sync = WithPeople("Team sync", 11, 12, "Sam Rivers");
+        var vm = Vm([sync], recordMeetingActions: _ => throw new InvalidOperationException("prompt failed"));
+        await vm.LoadAsync();
+
+        var syncRow = Assert.Single(vm.Lines, l => l.Title == "Team sync");
+        await syncRow.RecordActionsCommand!.ExecuteAsync(); // must not throw
+    }
+
+    [Fact]
+    public async Task Today_shows_stat_pills_done_tasks_and_carry_over_with_undo()
+    {
+        var done = _h.Add("Finished report");
+        _h.Service.Done(done.Id);
+        _h.Add("Open task", effort: Effort.Quick);
+        var opened = new List<Guid>();
+        var vm = Vm(copy: _ => true);
+        vm.DetailRequested += id => opened.Add(id);
+
+        await vm.LoadAsync();
+
+        Assert.Equal("1 done", vm.DoneStatText);
+        Assert.Equal("1 open", vm.OpenStatText);
+        Assert.Equal("ends 17:30", vm.EndsStatText);
+        var doneRow = Assert.Single(vm.WrapUp.DoneItems);
+        Assert.Equal((done.Id, "Finished report"), (doneRow.Id, doneRow.Summary));
+
+        await vm.OpenDoneTaskCommand.ExecuteAsync(doneRow);
+        Assert.Equal([done.Id], opened);
+
+        Assert.True(vm.WrapUp.CanCarryOver);
+        await vm.WrapUp.CarryOverCommand.ExecuteAsync();
+        await vm.RefreshAsync();
+        Assert.False(vm.WrapUp.CanCarryOver);
+        Assert.True(vm.WrapUp.CanUndo);
+        Assert.Equal("0 open", vm.OpenStatText);
+
+        await vm.WrapUp.UndoCommand.ExecuteAsync();
+        await vm.RefreshAsync();
+        Assert.True(vm.WrapUp.CanCarryOver);
+        Assert.False(vm.WrapUp.CanUndo);
+        Assert.Equal("1 open", vm.OpenStatText);
+    }
+
+    [Fact]
+    public async Task Copilot_prompt_preview_defaults_to_collapsed_and_resets_on_load()
+    {
+        _h.Add("Send the budget");
+        var vm = Vm(copy: _ => true);
+        await vm.LoadAsync();
+
+        Assert.True(vm.HasCopilot);
+        Assert.False(vm.IsPromptPreviewOpen);
+
+        vm.IsPromptPreviewOpen = true;
+        Assert.True(vm.IsPromptPreviewOpen);
+
+        await vm.LoadAsync();
+        Assert.False(vm.IsPromptPreviewOpen);
+    }
+
+    [Fact]
+    public async Task WrapUpFirst_is_true_when_day_is_over_or_opened_for_wrap_up()
+    {
+        _h.Add("Send the budget");
+        var vm = Vm();
+
+        await vm.LoadAsync();
+        Assert.False(vm.WrapUpFirst);
+        Assert.False(vm.CarryIsDefault);
+        Assert.True(vm.BackIsDefault);
+
+        await vm.LoadAsync(focusWrapUp: true);
+        Assert.True(vm.WrapUpFirst);
+        Assert.True(vm.CarryIsDefault);
+        Assert.False(vm.BackIsDefault);
+
+        await vm.LoadAsync();
+        Assert.False(vm.WrapUpFirst);
+        Assert.False(vm.CarryIsDefault);
+        Assert.True(vm.BackIsDefault);
+
+        _h.Clock.Advance(TimeSpan.FromHours(8));
+        await vm.LoadAsync();
+        Assert.True(vm.WrapUpFirst);
+        Assert.True(vm.CarryIsDefault);
+        Assert.False(vm.BackIsDefault);
     }
 }
