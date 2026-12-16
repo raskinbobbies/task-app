@@ -150,7 +150,7 @@ public class CopilotImportViewModelTests : IDisposable
         Assert.True(vm.ShowCard);
         Assert.Equal("Send the deck to the finance team", vm.Current!.Summary);
         Assert.Equal("from Avery Quinn · Teams · asked Mon 8 Dec · due Thu 18 Dec", vm.Current.Meta);
-        Assert.Equal("1 / 2", vm.ProgressText);
+        Assert.Equal("1 of 2", vm.ProgressText);
         Assert.False(vm.HasNotes);
         Assert.False(vm.Current.HasSameAs);
     }
@@ -218,7 +218,7 @@ public class CopilotImportViewModelTests : IDisposable
         Assert.Equal("Send the deck to the finance team", task.Summary);
         Assert.Equal(TaskState.Active, task.State);
         Assert.Equal("Book the budget review room", vm.Current!.Summary);
-        Assert.Equal("2 / 2", vm.ProgressText);
+        Assert.Equal("2 of 2", vm.ProgressText);
         Assert.Null(vm.Notice);
     }
 
@@ -232,6 +232,7 @@ public class CopilotImportViewModelTests : IDisposable
         await vm.DismissRestCommand.ExecuteAsync();
 
         Assert.Null(vm.Current);
+        Assert.Equal("Skipped the rest.", vm.Notice);
         Assert.Empty(_h.Service.PendingProposals());
         Assert.Empty(_h.Service.RankActive(false));
         Assert.True(vm.ShowImport);
@@ -391,7 +392,7 @@ public class CopilotImportViewModelTests : IDisposable
 
         Assert.Equal("Copilot found 1: 1 joins a card waiting here", vm.SummaryLine);
         Assert.Equal("Copilot also said: Send the finance team the deck now", vm.Current!.AlsoSaid);
-        Assert.Equal("1 / 1", vm.ProgressText);
+        Assert.Equal("1 of 1", vm.ProgressText);
     }
 
     [Fact]

@@ -264,8 +264,8 @@ public sealed class CopilotImportViewModel : Observable
     public bool HasCurrent => _current is not null;
     public bool HasProposals => _pending.Count > 0;
 
-    /// <summary>"1 / 3", "3 / 3": where the card is in the current batch.</summary>
-    public string ProgressText => _pending.Count == 0 ? "" : $"{Math.Max(1, _batchTotal - _pending.Count + 1)} / {Math.Max(_batchTotal, _pending.Count)}";
+    /// <summary>"1 of 3", "3 of 3": where the card is in the current batch.</summary>
+    public string ProgressText => _pending.Count == 0 ? "" : $"{Math.Max(1, _batchTotal - _pending.Count + 1)} of {Math.Max(_batchTotal, _pending.Count)}";
 
     /// <summary>The prompt, Copy and Paste: shown when nothing waits, or after "Paste another answer".</summary>
     public bool ShowImport => _importing || !HasProposals;
@@ -517,7 +517,7 @@ public sealed class CopilotImportViewModel : Observable
         try
         {
             await _core.ActAsync(s => { s.DismissPendingProposals(); return 0; });
-            Notice = "Dismissed the rest.";
+            Notice = "Skipped the rest.";
         }
         catch (Exception ex)
         {

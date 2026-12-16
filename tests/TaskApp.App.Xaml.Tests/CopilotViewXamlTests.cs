@@ -67,4 +67,44 @@ public class CopilotViewXamlTests
         Assert.Contains(buttons, b => (string?)b.Attribute("AutomationProperties.AutomationId") == "Copilot.Card.HostYes");
         Assert.Contains(buttons, b => (string?)b.Attribute("AutomationProperties.AutomationId") == "Copilot.Card.HostNo");
     }
+
+    [Fact]
+    public void Ask_Copilot_triage_copy_matches_email_triage_language()
+    {
+        var doc = Load("Copilot/CopilotView.xaml");
+        var buttons = doc.Descendants(XName.Get("Button", P)).ToList();
+
+        var dismiss = buttons.Single(b => (string?)b.Attribute("AutomationProperties.AutomationId") == "Copilot.Card.Dismiss");
+        Assert.Equal("Not for me", (string?)dismiss.Attribute("Content"));
+        Assert.Equal("Not for me", (string?)dismiss.Attribute("ToolTip"));
+
+        var skip = buttons.Single(b => (string?)b.Attribute("AutomationProperties.AutomationId") == "Copilot.Card.Skip");
+        Assert.Equal("Skip", (string?)skip.Attribute("Content"));
+        Assert.Equal("Already handled — skip and don't show again", (string?)skip.Attribute("ToolTip"));
+
+        var keepAnyway = buttons.Single(b => (string?)b.Attribute("AutomationProperties.AutomationId") == "Copilot.Card.AddAnyway");
+        Assert.Equal("Keep anyway", (string?)keepAnyway.Attribute("Content"));
+        Assert.Equal("Keep it as a new task anyway", (string?)keepAnyway.Attribute("ToolTip"));
+
+        var skipRest = buttons.Single(b => (string?)b.Attribute("AutomationProperties.AutomationId") == "Copilot.DismissRest");
+        Assert.Equal("Skip the rest", (string?)skipRest.Attribute("Content"));
+        Assert.Equal("Skip every task still waiting", (string?)skipRest.Attribute("ToolTip"));
+
+        var back = buttons.Single(b => (string?)b.Attribute("AutomationProperties.AutomationId") == "Copilot.BackToProposals");
+        Assert.Equal("Back to tasks", (string?)back.Attribute("Content"));
+
+        var card = doc.Descendants(XName.Get("Border", P)).Single(b => (string?)b.Attribute("DataContext") == "{Binding Current}");
+        Assert.Equal("Copilot task", (string?)card.Attribute("AutomationProperties.Name"));
+
+        var allDone = doc.Descendants(XName.Get("TextBlock", P))
+            .Single(t => (string?)t.Attribute("AutomationProperties.AutomationId") == "Copilot.AllDone");
+        Assert.Equal("All sorted.", (string?)allDone.Attribute("Text"));
+
+        foreach (var attr in doc.Descendants().SelectMany(e => e.Attributes())
+            .Where(a => a.Name.LocalName is "Content" or "Text" or "ToolTip" or "Name"))
+        {
+            Assert.DoesNotContain("proposal", attr.Value, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("propose", attr.Value, StringComparison.OrdinalIgnoreCase);
+        }
+    }
 }

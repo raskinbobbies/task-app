@@ -176,11 +176,11 @@ public class FocusAfterActionsTests
         await t.Key(Key.Enter);
         await t.Until(() => t.FocusedId == "Copilot.Card.Keep");
         await t.Key(Key.Enter, repeat: true); // still held from Paste
-        Assert.Equal("1 / 2", t.Copilot.ProgressText);
+        Assert.Equal("1 of 2", t.Copilot.ProgressText);
 
         await t.Focus("Copilot.Card.Dismiss");
         await t.Key(Key.Enter);
-        await t.Until(() => t.Copilot.ProgressText == "2 / 2");
+        await t.Until(() => t.Copilot.ProgressText == "2 of 2");
         await t.Until(() => t.FocusedId == "Copilot.Card.Dismiss"); // the next card's Dismiss
         for (var i = 0; i < 3; i++) await t.Key(Key.Enter, repeat: true);
         Assert.True(t.Copilot.HasCurrent);

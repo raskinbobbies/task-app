@@ -55,9 +55,9 @@
                     ui:ButtonIcon.Data="{StaticResource Icon.ClipboardPaste}" ToolTip="Paste another answer from Copilot"
                     Command="{Binding PasteAnotherCommand}" AutomationProperties.AutomationId="Copilot.Card.PasteAnother"
                     Visibility="{Binding ShowCard, Converter={StaticResource Show}}"/>
-            <Button DockPanel.Dock="Right" Style="{StaticResource Button.Link}" Margin="0,0,-8,0" Content="Dismiss the rest"
+            <Button DockPanel.Dock="Right" Style="{StaticResource Button.Link}" Margin="0,0,-8,0" Content="Skip the rest"
                     Command="{Binding DismissRestCommand}" AutomationProperties.AutomationId="Copilot.DismissRest"
-                    ToolTip="Dismiss every proposal still waiting"
+                    ToolTip="Skip every task still waiting"
                     Visibility="{Binding HasProposals, Converter={StaticResource Show}}"/>
         </DockPanel>
 
@@ -116,7 +116,7 @@
                     </Border>
                     <TextBlock Style="{StaticResource Text.Hint}" Text="{Binding ClipboardNoteText}" TextWrapping="Wrap" Margin="2,10,0,0"
                                AutomationProperties.AutomationId="Copilot.ClipboardNote"/>
-                    <Button Style="{StaticResource Button.Link}" Content="Back to proposals" HorizontalAlignment="Left" Margin="-8,8,0,0"
+                    <Button Style="{StaticResource Button.Link}" Content="Back to tasks" HorizontalAlignment="Left" Margin="-8,8,0,0"
                             Command="{Binding BackToProposalsCommand}" AutomationProperties.AutomationId="Copilot.BackToProposals"
                             Visibility="{Binding HasProposals, Converter={StaticResource Show}}"/>
                 </StackPanel>
@@ -134,7 +134,7 @@
                 <!-- One proposal -->
                 <Grid Visibility="{Binding ShowCard, Converter={StaticResource Show}}">
                     <Border Style="{StaticResource Card.Shadow}"/>
-                    <Border Style="{StaticResource Card}" AutomationProperties.Name="Copilot item" DataContext="{Binding Current}">
+                    <Border Style="{StaticResource Card}" AutomationProperties.Name="Copilot task" DataContext="{Binding Current}">
                         <StackPanel>
                             <Border Style="{StaticResource ClosedMatchBanner}"
                                     Visibility="{Binding IsClosedMatch, Converter={StaticResource Show}}">
@@ -180,7 +180,7 @@
                                            ui:TextLines.Max="2" ui:TextLines.ToolTipIfTrimmed="True" AutomationProperties.AutomationId="Copilot.Card.LinkText"/>
                             </StackPanel>
 
-                            <!-- Keep and Dismiss side by side (as in morning triage); on a closed-task match, Skip is primary alongside Add anyway. -->
+                            <!-- Keep and Not for me side by side (as in email triage); on a closed-task match, Skip is primary alongside Keep anyway. -->
                             <UniformGrid Columns="2" Margin="0,16,-6,0">
                                 <UniformGrid.Style>
                                     <Style TargetType="UniformGrid">
@@ -194,15 +194,15 @@
                                 <Button x:Name="KeepButton" Style="{StaticResource Big.Primary}" Content="Keep" ToolTip="Add it as a task"
                                         Command="{Binding DataContext.KeepCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
                                         AutomationProperties.AutomationId="Copilot.Card.Keep"/>
-                                <Button Style="{StaticResource Big}" Content="Dismiss" ToolTip="Gone, and not proposed again"
+                                <Button Style="{StaticResource Big}" Content="Not for me" ToolTip="Not for me"
                                         Command="{Binding DataContext.DismissCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
                                         AutomationProperties.AutomationId="Copilot.Card.Dismiss"/>
                             </UniformGrid>
                             <UniformGrid Columns="2" Margin="0,16,-6,0" Visibility="{Binding IsClosedMatch, Converter={StaticResource Show}}">
-                                <Button x:Name="SkipButton" Style="{StaticResource Big.Primary}" Content="Skip" ToolTip="Already handled — skip and don't propose again"
+                                <Button x:Name="SkipButton" Style="{StaticResource Big.Primary}" Content="Skip" ToolTip="Already handled — skip and don't show again"
                                         Command="{Binding DataContext.DismissCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
                                         AutomationProperties.AutomationId="Copilot.Card.Skip"/>
-                                <Button x:Name="AddAnywayButton" Style="{StaticResource Big}" Content="Add anyway" ToolTip="Add it as a new task anyway"
+                                <Button x:Name="AddAnywayButton" Style="{StaticResource Big}" Content="Keep anyway" ToolTip="Keep it as a new task anyway"
                                         Command="{Binding DataContext.KeepCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
                                         AutomationProperties.AutomationId="Copilot.Card.AddAnyway"/>
                             </UniformGrid>
@@ -245,7 +245,7 @@
                     </ItemsControl>
                 </StackPanel>
 
-                <TextBlock Style="{StaticResource Text.Heading}" Text="All decided." Margin="0,4,0,0" AutomationProperties.AutomationId="Copilot.AllDone"
+                <TextBlock Style="{StaticResource Text.Heading}" Text="All sorted." Margin="0,4,0,0" AutomationProperties.AutomationId="Copilot.AllDone"
                            AutomationProperties.LiveSetting="Polite" Visibility="{Binding ShowAllDone, Converter={StaticResource Show}}"/>
             </StackPanel>
         </ScrollViewer>

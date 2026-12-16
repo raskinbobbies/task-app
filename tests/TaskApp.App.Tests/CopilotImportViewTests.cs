@@ -156,6 +156,26 @@ public class CopilotImportViewTests
         var pasteAnother = All<Button>(view).Single(b => AutomationProperties.GetAutomationId(b) == "Copilot.Card.PasteAnother");
         Assert.Equal("Paste another", pasteAnother.Content);
         Assert.Same(pasteIcon, TaskApp.App.Controls.ButtonIcon.GetData(pasteAnother));
+
+        var dismiss = All<Button>(view).Single(b => AutomationProperties.GetAutomationId(b) == "Copilot.Card.Dismiss");
+        Assert.Equal("Not for me", dismiss.Content);
+        Assert.Equal("Not for me", dismiss.ToolTip);
+
+        var keepAnyway = All<Button>(view).Single(b => AutomationProperties.GetAutomationId(b) == "Copilot.Card.AddAnyway");
+        Assert.Equal("Keep anyway", keepAnyway.Content);
+
+        var skipRest = All<Button>(view).Single(b => AutomationProperties.GetAutomationId(b) == "Copilot.DismissRest");
+        Assert.Equal("Skip the rest", skipRest.Content);
+        Assert.Equal("Skip every task still waiting", skipRest.ToolTip);
+
+        var backToTasks = All<Button>(view).Single(b => AutomationProperties.GetAutomationId(b) == "Copilot.BackToProposals");
+        Assert.Equal("Back to tasks", backToTasks.Content);
+
+        var allDone = All<TextBlock>(view).Single(t => AutomationProperties.GetAutomationId(t) == "Copilot.AllDone");
+        Assert.Equal("All sorted.", allDone.Text);
+
+        var card = All<Border>(view).Single(b => AutomationProperties.GetName(b) == "Copilot task");
+        Assert.NotNull(card);
         return 0;
     });
 

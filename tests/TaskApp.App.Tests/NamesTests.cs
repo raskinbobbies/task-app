@@ -33,6 +33,10 @@ public class NamesTests
         Assert.Equal("Ask Copilot about this", One(t, "Detail.Ask").ToolTip);
         Assert.Equal(("Copy", "Copy for Copilot"), (One(t, "Detail.Ask.Copy").Content, AutomationProperties.GetName(One(t, "Detail.Ask.Copy"))));
         Assert.Equal(("Paste", "Paste from Copilot"), (One(t, "Detail.Ask.Paste").Content, AutomationProperties.GetName(One(t, "Detail.Ask.Paste"))));
+        Assert.Equal("Not for me", One(t, "Copilot.Card.Dismiss").Content);
+        Assert.Equal("Keep anyway", One(t, "Copilot.Card.AddAnyway").Content);
+        Assert.Equal("Skip the rest", One(t, "Copilot.DismissRest").Content);
+        Assert.Equal("Back to tasks", One(t, "Copilot.BackToProposals").Content);
 
         foreach (var (id, name, tip) in new[]
         {
@@ -61,6 +65,7 @@ public class NamesTests
             ("Triage.Undo", "Undo (U)"), ("Triage.OpenInOutlook", "Open in Outlook (O)"), ("Triage.Keep", "Keep (K or Enter)"),
             ("Triage.Snooze", "Snooze till tomorrow (S)"), ("Triage.NotForMe", "Not for me (N)"), ("Triage.Done", "Already done (D)"),
             ("Triage.KeepGoing", "Keep going (G)"), ("EndOfDay.Carry", "Carry over (C or Enter)"), ("EndOfDay.Undo", "Undo (U)"),
+            ("Copilot.Card.Dismiss", "Not for me"), ("Copilot.DismissRest", "Skip every task still waiting"),
         })
             Assert.Equal(tip, One(t, id).ToolTip);
     });
