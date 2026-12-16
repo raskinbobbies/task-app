@@ -10,7 +10,7 @@ public class TaskStoreTests
     public void New_store_is_at_latest_schema_version()
     {
         using var store = TaskStore.InMemory();
-        Assert.Equal(16, TaskStore.LatestVersion);
+        Assert.Equal(17, TaskStore.LatestVersion);
         Assert.Equal(TaskStore.LatestVersion, store.SchemaVersion);
     }
 
@@ -580,7 +580,7 @@ public class TaskStoreTests
 
         var after = Columns(file);
         Assert.Equal(before, after[..before.Length]); // every old column as it was
-        Assert.Equal(["0", "", "0", "", "", ""], after[before.Length..]);
+        Assert.Equal(["0", "", "0", "", "", "", ""], after[before.Length..]);
         Assert.Equal(1L, file.Scalar("SELECT COUNT(*) FROM sqlite_master WHERE name = 'ix_tasks_direction_state';"));
 
         static string[] Columns(TempDb f)

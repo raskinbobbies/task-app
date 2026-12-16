@@ -31,7 +31,7 @@ public static partial class ReflectPrompt
         Write at most 4 notes about what two or more tasks have in common. Kinds:
         - work: a kind of work the owner did, asked by two or more different people. topic: 1-4 words, a noun phrase from the summaries, e.g. "pricing proposals".
         - person: one person (one code) who asked for the same kind of work two or more times. topic: what they ask for.
-        - not_mine: a kind of request the owner dropped or marked not mine, from two or more people. topic: the kind of request.
+        - not_mine: a kind of request the owner marked not mine, from two or more people. topic: the kind of request.
         - term: a name (customer, product, project, system) in two or more done tasks. name: as written. gloss: 1-5 words saying what it is, e.g. "customer in pricing work".
         tasks: the ids of the lines that show it. Reuse a note's exact topic or name when it fits. Never write about roles, who manages whom, urgency or rules.
         If nothing is shared, answer {"{"}"notes": []{"}"}. Answer with JSON only.

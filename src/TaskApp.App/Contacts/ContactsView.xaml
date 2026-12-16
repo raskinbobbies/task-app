@@ -15,18 +15,59 @@
                 <TextBlock Style="{StaticResource Text.Label}" Text="Contacts" VerticalAlignment="Center"
                            AutomationProperties.HeadingLevel="Level1" AutomationProperties.AutomationId="Contacts.Heading"/>
             </Border>
-            <Grid>
-                <TextBox x:Name="SearchBox" Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}" MaxLength="100"
-                         Padding="10,8,40,8" ToolTip="Search contacts by name or email (Ctrl+F)"
-                         ui:Placeholder.Text="Search contacts by name or email"
-                         AutomationProperties.AutomationId="Contacts.Search"
-                         AutomationProperties.Name="Search contacts by name or email"/>
-                <Button x:Name="SearchClear" Style="{StaticResource Button.Icon}" HorizontalAlignment="Right" Margin="0,0,4,0"
-                        Command="{Binding ClearSearchCommand}" Click="OnSearchClear" ToolTip="Clear the search (Esc)"
-                        Visibility="{Binding HasSearch, Converter={StaticResource Show}}"
-                        AutomationProperties.AutomationId="Contacts.Search.Clear" AutomationProperties.Name="Clear the search"
-                        ui:ButtonIcon.Data="{StaticResource Icon.Close}"/>
-            </Grid>
+            <DockPanel LastChildFill="True">
+                <Button x:Name="AddContactButton" DockPanel.Dock="Right" Style="{StaticResource Button.Secondary}" Content="Add contact"
+                        Margin="8,0,0,0" VerticalAlignment="Center" Command="{Binding ToggleAddCommand}"
+                        ui:ButtonIcon.Data="{StaticResource Icon.Plus}"
+                        AutomationProperties.AutomationId="ContactsPage.Add" AutomationProperties.Name="Add contact"/>
+                <Grid>
+                    <TextBox x:Name="SearchBox" Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}" MaxLength="100"
+                             Padding="10,8,40,8" ToolTip="Search contacts by name or email (Ctrl+F)"
+                             ui:Placeholder.Text="Search contacts by name or email"
+                             AutomationProperties.AutomationId="Contacts.Search" AutomationProperties.Name="Search contacts by name or email"/>
+                    <Button x:Name="SearchClear" Style="{StaticResource Button.Icon}" HorizontalAlignment="Right" Margin="0,0,4,0"
+                            Command="{Binding ClearSearchCommand}" Click="OnSearchClear" ToolTip="Clear the search (Esc)"
+                            Visibility="{Binding HasSearch, Converter={StaticResource Show}}"
+                            AutomationProperties.AutomationId="Contacts.Search.Clear" AutomationProperties.Name="Clear the search"
+                            ui:ButtonIcon.Data="{StaticResource Icon.Close}"/>
+                </Grid>
+            </DockPanel>
+            <Border x:Name="AddCard" Style="{StaticResource Card}" Padding="14,12" Margin="0,10,0,0"
+                    Visibility="{Binding IsAdding, Converter={StaticResource Show}}"
+                    AutomationProperties.AutomationId="ContactsPage.AddCard" AutomationProperties.Name="Add contact">
+                <StackPanel>
+                    <TextBox x:Name="NewNameBox" Text="{Binding NewName, UpdateSourceTrigger=PropertyChanged}" MaxLength="120"
+                             Padding="10,8" Margin="0,0,0,8" ui:Placeholder.Text="Name" KeyDown="OnAddInputKeyDown"
+                             AutomationProperties.AutomationId="ContactsPage.NewName" AutomationProperties.Name="Name"/>
+                    <TextBox x:Name="NewEmailBox" Text="{Binding NewEmail, UpdateSourceTrigger=PropertyChanged}" MaxLength="200"
+                             Padding="10,8" Margin="0,0,0,10" ui:Placeholder.Text="Email (optional)" KeyDown="OnAddInputKeyDown"
+                             AutomationProperties.AutomationId="ContactsPage.NewEmail" AutomationProperties.Name="Email (optional)"/>
+                    <TextBlock Style="{StaticResource Text.Hint}" Text="Priority" Margin="2,0,0,4"/>
+                    <ItemsControl ItemsSource="{Binding NewPriorities}" Focusable="False" AutomationProperties.Name="Priority">
+                        <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate DataType="{x:Type vm:NewContactPriorityChip}">
+                                <RadioButton GroupName="ContactsPageNewPriority" Content="{Binding Label}" Margin="0,0,6,0"
+                                             IsChecked="{Binding IsSelected, Mode=OneWay}" Click="OnNewPriorityClick"
+                                             AutomationProperties.Name="{Binding SpokenName}" AutomationProperties.AutomationId="{Binding AutomationId}"/>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                    <TextBlock Style="{StaticResource Text.Error}" Text="{Binding AddError}" Margin="0,8,0,0" TextWrapping="Wrap"
+                               AutomationProperties.LiveSetting="Assertive" AutomationProperties.AutomationId="ContactsPage.AddError"
+                               Visibility="{Binding HasAddError, Converter={StaticResource Show}}"/>
+                    <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
+                        <Button x:Name="SaveNewButton" Style="{StaticResource Button.Primary}" Content="Add" Command="{Binding SaveNewContactCommand}"
+                                AutomationProperties.AutomationId="ContactsPage.SaveNew" AutomationProperties.Name="Add"/>
+                        <Button x:Name="CancelNewButton" Style="{StaticResource Button.Ghost}" Content="Cancel" Margin="8,0,0,0"
+                                Command="{Binding CancelAddCommand}"
+                                AutomationProperties.AutomationId="ContactsPage.CancelNew" AutomationProperties.Name="Cancel"/>
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+            <TextBlock Style="{StaticResource Text.Muted}" Text="{Binding Notice}" Margin="0,8,0,0" TextWrapping="Wrap"
+                       AutomationProperties.LiveSetting="Polite" AutomationProperties.AutomationId="Contacts.Notice"
+                       Visibility="{Binding HasNotice, Converter={StaticResource Show}}"/>
             <TextBlock Style="{StaticResource Text.Error}" Text="{Binding Status}" Margin="0,8,0,0" TextWrapping="Wrap"
                        AutomationProperties.LiveSetting="Assertive" AutomationProperties.AutomationId="Contacts.Status"
                        Visibility="{Binding HasStatus, Converter={StaticResource Show}}"/>

@@ -17,6 +17,23 @@ public sealed record TenantHostRow(string Host)
     public string AutomationId => "Settings.CopilotHosts.Remove." + Host;
 }
 
+/// <summary>One custom task category row in Settings, supporting inline rename and delete.</summary>
+public sealed class CategoryRow(Guid id, string name) : Observable
+{
+    private bool _isRenaming;
+    private string _editName = name;
+
+    public Guid Id { get; } = id;
+    public string Name { get; } = name;
+    public bool IsRenaming { get => _isRenaming; set { if (Set(ref _isRenaming, value)) Raise(nameof(IsNotRenaming)); } }
+    public bool IsNotRenaming => !_isRenaming;
+    public string EditName { get => _editName; set => Set(ref _editName, value ?? string.Empty); }
+    public string SpokenRename => $"Rename {Name}";
+    public string SpokenDelete => $"Delete {Name}";
+    public string DeleteAutomationId => $"Settings.Categories.Delete.{Id:N}";
+    public string RenameAutomationId => $"Settings.Categories.Rename.{Id:N}";
+}
+
 /// <summary>The Settings tabs, in the order of the left nav rail (<see cref="SettingsViewModel.SelectedTabIndex"/> is the
 /// number).</summary>
 public enum SettingsTab { General, Shortcuts, You, Mail, ModelAndData }
@@ -81,6 +98,9 @@ public sealed class SettingsViewModel : Observable, IDisposable
     private bool? _fileFound;
     private string? _foundPath;
     private readonly IWorkspaceOpener? _workspaceOpener;
+    private readonly CoreGateway? _core;
+    private string _newCategoryName = string.Empty;
+    private string? _categoryError;
 
     public SettingsViewModel(AppSettings settings, string settingsPath, IHotkeyRegistrar hotkeys,
         Action<AppSettings> save, Action<string> openFolder, TimeProvider clock, Action<Action>? post = null,
@@ -89,9 +109,11 @@ public sealed class SettingsViewModel : Observable, IDisposable
         IAutostartRegistry? autostart = null, string? exePath = null, Action<string>? openFile = null,
         string? logPath = null, Func<CancellationToken, Task<string?>>? findOutlookAddress = null,
         Action? resumeReading = null, StatusViewModel? modelInstall = null, Func<SubfolderView?>? subfolders = null,
-        OlderMailReader? olderMail = null, bool? showTrackWaiting = null, IWorkspaceOpener? workspaceOpener = null)
+        OlderMailReader? olderMail = null, bool? showTrackWaiting = null, IWorkspaceOpener? workspaceOpener = null,
+        CoreGateway? core = null)
     {
         _workspaceOpener = workspaceOpener;
+        _core = core;
         ShowTrackWaiting = showTrackWaiting ?? WaitingSwitch.Shown;
         // The app's reader outlives this window; without one (tests) the window has a reader of its own.
         ReadOlder = olderMail is not null ? new ReadOlderMailViewModel(olderMail) : new ReadOlderMailViewModel(readOlderMail, post);
@@ -158,6 +180,11 @@ public sealed class SettingsViewModel : Observable, IDisposable
             else openFolder(Path.GetDirectoryName(LogPath) ?? LogPath);
             return Task.CompletedTask;
         });
+        AddCategoryCommand = new AsyncCommand(() => AddCategoryAsync(), () => _core is not null && !string.IsNullOrWhiteSpace(_newCategoryName));
+        StartRenameCategoryCommand = new AsyncCommand(p => { StartRename(p as CategoryRow); return Task.CompletedTask; });
+        SaveRenameCategoryCommand = new AsyncCommand(p => p is CategoryRow r ? RenameCategoryAsync(r.Id, r.EditName) : Task.CompletedTask);
+        CancelRenameCategoryCommand = new AsyncCommand(p => { if (p is CategoryRow r) { r.EditName = r.Name; r.IsRenaming = false; CategoryError = null; } return Task.CompletedTask; });
+        DeleteCategoryCommand = new AsyncCommand(p => p is CategoryRow r ? DeleteCategoryAsync(r.Id) : Task.CompletedTask);
     }
 
     /// <summary>Why settings.json doesn't load, in the words the window shows above the tabs; null when it loaded.
@@ -667,9 +694,73 @@ public sealed class SettingsViewModel : Observable, IDisposable
     /// <summary>True while the last save failed: the window then offers Open data folder next to the error.</summary>
     public bool HasSaveError => !string.IsNullOrEmpty(SaveError);
 
+    // ---- Custom task categories ----
+
+    public bool ShowCategories => _core is not null;
+    public ObservableCollection<CategoryRow> Categories { get; } = [];
+    public bool HasCategories => Categories.Count > 0;
+    public bool HasNoCategories => Categories.Count == 0;
+    public const string CategoriesHelp = "Group and filter tasks in All tasks. Deleting a category keeps its tasks.";
+    public const string NoCategoriesText = "No categories yet.";
+
+    public string NewCategoryName
+    {
+        get => _newCategoryName;
+        set { if (!Set(ref _newCategoryName, value ?? string.Empty)) return; CategoryError = null; AddCategoryCommand.RaiseCanExecuteChanged(); }
+    }
+
+    public string? CategoryError { get => _categoryError; private set { if (Set(ref _categoryError, value)) Raise(nameof(HasCategoryError)); } }
+    public bool HasCategoryError => !string.IsNullOrEmpty(_categoryError);
+
+    public AsyncCommand AddCategoryCommand { get; }
+    public AsyncCommand StartRenameCategoryCommand { get; }
+    public AsyncCommand SaveRenameCategoryCommand { get; }
+    public AsyncCommand CancelRenameCategoryCommand { get; }
+    public AsyncCommand DeleteCategoryCommand { get; }
+
+    private void StartRename(CategoryRow? row)
+    {
+        if (row is null) return;
+        foreach (var c in Categories) { c.EditName = c.Name; c.IsRenaming = ReferenceEquals(c, row); }
+        CategoryError = null;
+    }
+
+    public async Task LoadCategoriesAsync()
+    {
+        if (_core is null) return;
+        try
+        {
+            var items = await _core.RunAsync(s => s.ListCategories());
+            Categories.Clear();
+            foreach (var c in items) Categories.Add(new CategoryRow(c.Id, c.Name));
+            Raise(nameof(HasCategories));
+            Raise(nameof(HasNoCategories));
+        }
+        catch (Exception ex) { UiLog.Error("settings: load categories", ex); }
+    }
+
+    public Task<bool> AddCategoryAsync(string? name = null) => RunCategoryOp("add", async core =>
+    {
+        await core.ActAsync(s => s.AddCategory(name ?? _newCategoryName));
+        if (name is null) NewCategoryName = string.Empty;
+    });
+
+    public Task<bool> RenameCategoryAsync(Guid id, string newName) => RunCategoryOp("rename", core => core.ActAsync(s => s.RenameCategory(id, newName)));
+    public Task<bool> DeleteCategoryAsync(Guid id) => RunCategoryOp("delete", core => core.ActAsync(s => s.DeleteCategory(id)));
+
+    private async Task<bool> RunCategoryOp(string op, Func<CoreGateway, Task> work)
+    {
+        if (_core is null) return false;
+        CategoryError = null;
+        try { await work(_core); await LoadCategoriesAsync(); return true; }
+        catch (InvalidOperationException ex) { CategoryError = ex.Message; return false; }
+        catch (Exception ex) { UiLog.Error($"settings: {op} category", ex); CategoryError = $"Couldn't {op} that category."; return false; }
+    }
+
     /// <summary>Looks up the model file (off the UI thread; it may hash the file once).</summary>
     public async Task LoadAsync(CancellationToken cancellationToken = default)
     {
+        await LoadCategoriesAsync();
         try
         {
             var path = await Task.Run(() => _findModel(cancellationToken), cancellationToken);

@@ -72,6 +72,11 @@ public sealed record TaskRow(Guid Id, string Summary, string Explanation)
     /// <summary>The pill: "Done", "Dropped" or "Not for me"; null for an open row.</summary>
     public string? ClosedLabel { get; init; }
 
+    /// <summary>Optional user-defined category name shown as a subtle badge on the row; null when uncategorized.</summary>
+    public string? CategoryName { get; init; }
+    public bool HasCategory => CategoryName is { Length: > 0 };
+    public string CategorySpoken => HasCategory ? $"Category {CategoryName}" : string.Empty;
+
     public bool IsClosedRow => IsDone || IsDropped;
 
     /// <summary>What the left bar's style reads: "Done", "Dropped", or "" (open row: the urgency bar shows instead).</summary>
@@ -157,6 +162,11 @@ public sealed partial class AllTasksViewModel : Observable
     private Guid? _contactId;
     private string _contactName = string.Empty;
     private string _contactFullName = string.Empty;
+    private Guid? _categoryId;
+    private string _categoryName = string.Empty;
+    private bool _isAddingCategory;
+    private string _newCategoryName = string.Empty;
+    private string? _categoryError;
     private string? _loadError;
     private string? _saveError;
     private IMailOpener? _opener;
@@ -188,6 +198,10 @@ public sealed partial class AllTasksViewModel : Observable
         SetWeightCommand = new AsyncCommand(p => SetWeight(p as WeightChoice));
         ToggleAskedAgainFilterCommand = new AsyncCommand(() => { AskedAgainOnly = !AskedAgainOnly; return Task.CompletedTask; });
         ContactsCommand = new AsyncCommand(() => { ContactsRequested?.Invoke(); return Task.CompletedTask; });
+        ClearCategoryCommand = new AsyncCommand(() => ChooseCategoryAsync(null));
+        ManageCategoriesCommand = new AsyncCommand(() => { ManageCategoriesRequested?.Invoke(); return Task.CompletedTask; });
+        AddCategoryCommand = new AsyncCommand(AddCategoryAsync, () => !string.IsNullOrWhiteSpace(_newCategoryName));
+        CancelAddCategoryCommand = new AsyncCommand(() => { IsAddingCategory = false; return Task.CompletedTask; });
         OpenInOutlookCommand = new AsyncCommand(p => OpenInOutlook(p as TaskRow));
         OpenDetailCommand = new AsyncCommand(p =>
         {
@@ -285,6 +299,14 @@ public sealed partial class AllTasksViewModel : Observable
 
     public AsyncCommand ContactsCommand { get; }
 
+    /// <summary>The Categories menu's way to Settings &gt; Categories.</summary>
+    public event Action? ManageCategoriesRequested;
+
+    public AsyncCommand ClearCategoryCommand { get; }
+    public AsyncCommand ManageCategoriesCommand { get; }
+    public AsyncCommand AddCategoryCommand { get; }
+    public AsyncCommand CancelAddCategoryCommand { get; }
+
     /// <summary>The chip's clear: back to everyone.</summary>
     public AsyncCommand ClearCommand { get; }
 
@@ -309,7 +331,7 @@ public sealed partial class AllTasksViewModel : Observable
     private void ApplyAskedAgainFilter()
     {
         Fill(Rows, _askedAgainOnly ? [.. AskedAgainRows] : _openRows);
-        if (_loaded) FillListRows((_contactId, _search, _askedAgainOnly));
+        if (_loaded) FillListRows((_contactId, _categoryId, _search, _askedAgainOnly));
         Raise(string.Empty);
     }
 
@@ -396,6 +418,35 @@ public sealed partial class AllTasksViewModel : Observable
     /// <summary>Contacts with active tasks, most first: the filter menu.</summary>
     public IReadOnlyList<ContactChoice> Contacts { get; private set; } = [];
 
+    /// <summary>User-defined categories, ordered by name: the category filter menu.</summary>
+    public IReadOnlyList<TaskCategory> Categories { get; private set; } = [];
+
+    public Guid? CategoryId => _categoryId;
+    public string CategoryName => _categoryName;
+    public bool IsCategoryFiltered => _categoryId is not null;
+    public bool IsAllCategories => !IsCategoryFiltered;
+
+    public bool IsAddingCategory
+    {
+        get => _isAddingCategory;
+        set
+        {
+            if (!Set(ref _isAddingCategory, value)) return;
+            if (!value) { _newCategoryName = string.Empty; SetCategoryError(null); Raise(nameof(NewCategoryName)); }
+            AddCategoryCommand.RaiseCanExecuteChanged();
+        }
+    }
+
+    public string NewCategoryName
+    {
+        get => _newCategoryName;
+        set { if (!Set(ref _newCategoryName, value ?? string.Empty)) return; SetCategoryError(null); AddCategoryCommand.RaiseCanExecuteChanged(); }
+    }
+
+    public string? CategoryError => _categoryError;
+    public bool HasCategoryError => _categoryError is not null;
+    private void SetCategoryError(string? err) { if (Set(ref _categoryError, err, nameof(CategoryError))) Raise(nameof(HasCategoryError)); }
+
     /// <summary>The same five objects for the view's life, so a refresh never takes keyboard focus from a chip.</summary>
     public IReadOnlyList<WeightChoice> Weights { get; } = [.. TaskService.ContactWeights.Select(w => new WeightChoice(w))];
 
@@ -408,13 +459,15 @@ public sealed partial class AllTasksViewModel : Observable
     public bool IsEmpty => _loaded && (_tab == AllTasksTab.Waiting ? WaitingCount == 0 : Rows.Count == 0);
     public string EmptyText =>
         _tab == AllTasksTab.Waiting
-            ? HasSearch ? $"Nothing waiting matches {Quoted}." : IsFiltered ? $"Nothing waiting on {_contactName}." : "Nothing waiting on an answer."
+            ? HasSearch ? $"Nothing waiting matches {Quoted}." : IsFiltered ? $"Nothing waiting on {_contactName}{InCategory}." : IsCategoryFiltered ? $"Nothing waiting in {_categoryName}." : "Nothing waiting on an answer."
         : _askedAgainOnly
-            ? HasSearch ? $"Nothing asked again matches {Quoted}." : IsFiltered ? $"Nothing asked again from {_contactName}." : "Nothing asked again."
+            ? HasSearch ? $"Nothing asked again matches {Quoted}." : IsFiltered ? $"Nothing asked again from {_contactName}{InCategory}." : IsCategoryFiltered ? $"Nothing asked again in {_categoryName}." : "Nothing asked again."
         : HasSearch
-            ? (_history ? "No open tasks" : "Nothing") + (IsFiltered ? $" from {_contactName}" : "") + $" match{(_history ? "" : "es")} {Quoted}." +
+            ? (_history ? "No open tasks" : "Nothing") + (IsFiltered ? $" from {_contactName}" : "") + InCategory + $" match{(_history ? "" : "es")} {Quoted}." +
               (_history ? "" : " Turn on Include done and dropped to search those too.")
-            : IsFiltered ? $"Nothing active from {_contactName}." : "No active tasks.";
+            : IsFiltered ? $"Nothing active from {_contactName}{InCategory}." : IsCategoryFiltered ? $"No active tasks in {_categoryName}." : "No active tasks.";
+
+    private string InCategory => IsCategoryFiltered ? $" in {_categoryName}" : string.Empty;
 
     /// <summary>What a screen reader announces when the list changes: the empty line, or with a search how many it found.
     /// Null when there is nothing to say (no search and rows showing).</summary>
@@ -454,6 +507,7 @@ public sealed partial class AllTasksViewModel : Observable
         // A fresh page: no search left from last time.
         _typing?.Cancel();
         (_search, _history, _historyLimit, _askedAgainOnly) = (string.Empty, false, HistoryPage, false);
+        (_categoryId, _categoryName, _isAddingCategory, _newCategoryName, _categoryError) = (null, string.Empty, false, string.Empty, null);
         _openRows = [];
         ResetTabs(); // opens on Tasks
         HistoryRows.Clear();
@@ -468,6 +522,32 @@ public sealed partial class AllTasksViewModel : Observable
         _saveError = null;
         Waiting.ClearError();
         return ShowContact(choice);
+    }
+
+    /// <summary>Filters All tasks by one category, or clears the filter when <paramref name="categoryId"/> is null.</summary>
+    public Task ChooseCategoryAsync(Guid? categoryId)
+    {
+        _saveError = null;
+        Waiting.ClearError();
+        (_categoryId, _categoryName, _loaded) = (categoryId, Categories.FirstOrDefault(c => c.Id == categoryId)?.Name ?? string.Empty, false);
+        ResetRows();
+        Raise(string.Empty);
+        return RefreshAsync();
+    }
+
+    private void ResetRows()
+    {
+        Rows.Clear(); _openRows = []; WaitingRows.Clear(); OwnWaitingRows.Clear(); AskedAgainRows.Clear();
+        ClearListRows(); ClearHistory();
+    }
+
+    private async Task AddCategoryAsync()
+    {
+        var name = _newCategoryName;
+        SetCategoryError(null);
+        try { await _core.ActAsync(s => s.AddCategory(name)); IsAddingCategory = false; await RefreshAsync(); }
+        catch (InvalidOperationException ex) { SetCategoryError(ex.Message); }
+        catch (Exception ex) { UiLog.Error("all tasks add category", ex); SetCategoryError(NowViewModel.SaveErrorText); }
     }
 
     /// <summary>A contact was merged away (<paramref name="to"/> is the one kept), undone or deleted
@@ -510,37 +590,46 @@ public sealed partial class AllTasksViewModel : Observable
     public async Task RefreshAsync()
     {
         var seq = ++_refresh;
-        var (contactId, quick, text, history, limit) = (_contactId, _quickWinsFirst(), _search, _history, _historyLimit);
+        var (contactId, categoryId, quick, text, history, limit) = (_contactId, _categoryId, _quickWinsFirst(), _search, _history, _historyLimit);
         var searching = TaskSearch.Words(text).Count > 0;
         try
         {
-            var (ranked, askedAgainHits, counts, everyone, closed, offers, waiting, tracking) = await _core.RunAsync(s =>
+            var (ranked, askedAgainHits, counts, everyone, closed, offers, waiting, tracking, categories, activeCat) = await _core.RunAsync(s =>
             {
+                var cats = s.ListCategories();
+                var effCat = categoryId is { } cid && cats.Any(c => c.Id == cid) ? cid : (Guid?)null;
                 // As on Now: "Quick wins first" with none left keeps the usual order.
                 var energyLow = quick && s.RankActive().Any(r => r.Item.Effort == Effort.Quick && r.Item.Progress != TaskProgress.Waiting);
                 // Without a search the list is the active tasks only; a search also finds snoozed and waiting ones.
                 var hits = searching
-                    ? s.SearchOpen(text, contactId, energyLow)
+                    ? s.SearchOpen(text, contactId, energyLow, effCat)
                     : (contactId is { } id ? s.RankActive(id, energyLow) : s.RankActive(energyLow))
+                        .Where(r => effCat is null || r.Item.CategoryId == effCat)
                         .Select(r => new SearchHit(r.Item, r.Explanation)).ToList();
                 // "Asked again" includes any open task (including New tasks after Done) asked again since the owner's last action.
-                var askedAgain = (searching ? hits : s.SearchOpen(null, contactId, energyLow))
+                var askedAgain = (searching ? hits : s.SearchOpen(null, contactId, energyLow, effCat))
                     .Where(h => h.Item.AskedAgain).ToList();
-                var closed = history ? s.SearchClosed(text, contactId, limit) : null;
+                var closed = history ? s.SearchClosed(text, contactId, limit, categoryId: effCat) : null;
                 // The same filter and search as the owed rows; all empty with waiting off.
                 var waiting = searching
-                    ? s.SearchWaiting(text, contactId)
+                    ? s.SearchWaiting(text, contactId, effCat)
                     : (contactId is { } who ? s.RankWaiting(who) : s.RankWaiting())
+                        .Where(r => effCat is null || r.Item.CategoryId == effCat)
                         .Select(r => new SearchHit(r.Item, r.Explanation)).ToList();
                 var offers = hits.Concat(askedAgain).Select(h => h.Item).Concat(waiting.Select(w => w.Item))
                     .DistinctBy(t => t.Id)
                     .Select(t => (t.Id, Offer: ReplyOffer.For(s, t, _clock)))
                     .Where(o => o.Offer is not null).ToDictionary(o => o.Id, o => o.Offer!);
-                return (hits, askedAgain, s.ActiveTasksByContact(), s.ContactsWithKeys(), closed, offers, waiting, s.Options.TrackWaiting);
+                return (hits, askedAgain, s.ActiveTasksByContact(), s.ContactsWithKeys(), closed, offers, waiting, s.Options.TrackWaiting, cats, effCat);
             });
             if (seq != _refresh) return;
             _loadError = null;
             _loaded = true;
+            Categories = categories;
+            if (activeCat is null && _categoryId is not null) (_categoryId, _categoryName) = (null, string.Empty);
+            else if (activeCat is { } chosenCat) _categoryName = categories.First(c => c.Id == chosenCat).Name;
+            var catNames = categories.ToDictionary(c => c.Id, c => c.Name);
+            string? CatOf(TaskItem t) => t.CategoryId is { } cid ? catNames.GetValueOrDefault(cid) : null;
             Contacts = Choices(counts, ContactNames.For(everyone), tracking);
             // A contact with nothing left active drops out of the counts: keep its name and weight as last seen.
             if (counts.FirstOrDefault(c => c.Contact.Id == contactId) is { } chosen)
@@ -569,6 +658,7 @@ public sealed partial class AllTasksViewModel : Observable
                     IsAskedAgain = chased,
                     AskedAgainSpoken = chased ? TaskText.AskedAgainSpoken(h.Item, TaskText.RequesterOf(h.Item, contactsById), _clock) : null,
                     Urgency = TaskUrgencyClassifier.Of(h.Item, _clock),
+                    CategoryName = CatOf(h.Item),
                 };
             }
             // "Asked again": open tasks asked again since the owner's last action, newest first.
@@ -587,11 +677,11 @@ public sealed partial class AllTasksViewModel : Observable
             Fill(OwnWaitingRows, ranked.Where(h => h.Item.Progress == TaskProgress.Waiting).Select(OwedRow).ToList());
             Fill(WaitingRows, waiting.Select(w =>
                 Waiting.Row(w.Item, w.Explanation ?? OpenState(w.Item), offers.GetValueOrDefault(w.Item.Id),
-                    TaskUrgencyClassifier.Of(w.Item, _clock))).ToList());
+                    TaskUrgencyClassifier.Of(w.Item, _clock)) with { CategoryName = CatOf(w.Item) }).ToList());
             Waiting.Prune();
-            Fill(HistoryRows, closed?.Items.Select(t => new TaskRow(t.Id, t.Summary, ClosedState(t)).Closed(t)).ToList() ?? []);
+            Fill(HistoryRows, closed?.Items.Select(t => (new TaskRow(t.Id, t.Summary, ClosedState(t)) with { CategoryName = CatOf(t) }).Closed(t)).ToList() ?? []);
             _historyMore = closed?.HasMore ?? false;
-            FillListRows((contactId, text, _askedAgainOnly));
+            FillListRows((contactId, activeCat, text, _askedAgainOnly));
         }
         catch (Exception ex)
         {

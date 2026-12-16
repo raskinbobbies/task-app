@@ -45,43 +45,6 @@ public class FocusAfterActionsTests
         return 0;
     });
 
-    [SkippableFact(Skip = NarrowGone.Reason)]
-    public void Coming_back_to_the_window_keeps_the_focus_it_had() => Run(async t =>
-    {
-        t.Add("Send the deck");
-        await t.Open(Screen.AllTasks);
-        await t.Focus("AllTasks.Done"); // in a row, which the reload on coming back must not cost it
-        var row = Keyboard.FocusedElement;
-
-        await t.LeaveAndComeBack();
-
-        Assert.Same(row, Keyboard.FocusedElement);
-    });
-
-    [SkippableFact(Skip = NarrowGone.Reason)]
-    public void Coming_back_with_focus_gone_goes_to_the_main_action() => Run(async t =>
-    {
-        var task = t.Add("Send the deck");
-        await t.Open(Screen.AllTasks);
-        await t.Focus("AllTasks.Done");
-        t.Service.Done(task.Id); // closed elsewhere: the reload drops the row
-
-        await t.LeaveAndComeBack();
-
-        Assert.False(DeferredFocus.IsLost(Keyboard.FocusedElement), $"focus is on {Keyboard.FocusedElement}");
-    });
-
-    [SkippableFact(Skip = NarrowGone.Reason)]
-    public void Undo_in_All_tasks_gives_focus_to_the_list() => Run(async t =>
-    {
-        t.Add("Send the deck");
-        await t.Open(Screen.AllTasks);
-        await t.Press("AllTasks.Done");
-        await t.Press("AllTasks.Undo");
-
-        await t.Until(() => (Keyboard.FocusedElement as FrameworkElement)?.Name == "ListScroll");
-    });
-
     [SkippableFact]
     public void From_Copilot_keeps_focus_through_paste_keep_and_ignore() => Run(async t =>
     {

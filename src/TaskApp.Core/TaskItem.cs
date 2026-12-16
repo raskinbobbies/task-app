@@ -148,6 +148,9 @@ public sealed record TaskItem
     /// </summary>
     public Guid? FollowsTaskId { get; init; }
 
+    /// <summary>Optional user-defined category (<c>task_categories.id</c>); null when uncategorized.</summary>
+    public Guid? CategoryId { get; init; }
+
     public bool IsOpen => State is TaskState.New or TaskState.Active or TaskState.Snoozed;
 
     /// <summary>

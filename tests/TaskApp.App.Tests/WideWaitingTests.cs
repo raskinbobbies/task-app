@@ -28,7 +28,7 @@ public class WideWaitingTests
         Assert.Equal("Done waiting on Confirm the catering numbers", AutomationProperties.GetName(t.Find<Button>("Detail.Done")));
         Assert.All(OnAsk, id => Assert.Contains("Confirm the catering numbers", AutomationProperties.GetName(t.Find<Button>(id))));
         Keyboard.Focus(Row(t, 0)); // the Waiting on tab has no "Include done and dropped" to stand on
-        Assert.Equal([.. OnAsk, "Detail.Comment"], Tabs(t, 6));
+        Assert.Equal([.. OnAsk, "Detail.Category", "Detail.Comment"], Tabs(t, 7));
 
         await Select(t, t.AllTasks.Rows[0].Id);
         Assert.DoesNotContain(Ids(t), id => id is "Detail.Chase" or "Detail.StillWaiting" or "Detail.Drop");
@@ -122,30 +122,6 @@ public class WideWaitingTests
         await Task.Delay(600);
         Assert.True(Press(Key.Enter, repeat: true)); // held
         Assert.False(Press(Key.Enter)); // a new line of their own
-    });
-
-    [SkippableFact(Skip = NarrowGone.Reason)]
-    public void Below_the_breakpoint_rows_and_the_task_page_are_as_they_were() => Asks(async (t, asks, _) =>
-    {
-        await Select(t, asks[0]);
-        await t.Focus("Detail.Chase");
-        t.Window.Width = 800; // focus on the task: its page
-        await t.Settle();
-        Assert.Equal((Screen.Detail, "Detail.Comment"), (t.Window.Screen, t.FocusedId));
-        Assert.StartsWith("from Sam Rivers", t.Detail.Meta);
-        Assert.True(t.Detail.CanSetStatus);
-        Assert.Equal(["Detail.Done"], Ids(t).Where(id => OnAsk.Contains(id)));
-        Assert.Equal(["Detail.Add"], Primaries(t));
-        t.Window.Width = 1280;
-        await t.Settle();
-        Assert.Contains("Detail.Chase", Ids(t));
-
-        await t.Focus("AllTasks.Filter");
-        t.Window.Width = 800;
-        await t.Settle();
-        Assert.Equal(AllTasksTab.Waiting, t.AllTasks.Tab); // the tab is the view model's: it crosses the breakpoint
-        foreach (var id in new[] { "Chase", "StillWaiting", "Done", "Drop" })
-            Assert.Equal(2, Ids(t).Count(i => i == "AllTasks.Waiting." + id));
     });
 
     [SkippableFact]

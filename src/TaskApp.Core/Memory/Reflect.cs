@@ -128,7 +128,7 @@ public static partial class ReflectCheck
     ];
 
     private static readonly MemoryAction[] DoneOrEffort = [MemoryAction.Done, MemoryAction.Effort];
-    private static readonly MemoryAction[] DroppedOrNotMine = [MemoryAction.Dropped, MemoryAction.NotMine];
+    private static readonly MemoryAction[] NotMineOnly = [MemoryAction.NotMine];
 
     /// <param name="isDeleted">The store's tombstone check (<see cref="MemoryStore.IsDeleted"/>).</param>
     /// <param name="contactNames">Names a topic may not contain, beyond the batch's own contacts (9b passes all).</param>
@@ -160,7 +160,7 @@ public static partial class ReflectCheck
         var allowed = c.Kind switch
         {
             MemoryKind.Work or MemoryKind.Person or MemoryKind.Term => DoneOrEffort,
-            MemoryKind.NotMine => DroppedOrNotMine,
+            MemoryKind.NotMine => NotMineOnly,
             _ => null,
         };
         if (allowed is null) return ReflectReject.Kind;

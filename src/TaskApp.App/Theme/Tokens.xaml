@@ -167,6 +167,25 @@
     <Style x:Key="Pill.Badge" TargetType="Border" BasedOn="{StaticResource Pill}">
         <Setter Property="Padding" Value="6,1,6,2"/>
     </Style>
+    <!-- Compact neutral badge for a task's user-defined category on All tasks rows. -->
+    <Style x:Key="Pill.Category" TargetType="Border" BasedOn="{StaticResource Pill.Badge}">
+        <Setter Property="Background" Value="{DynamicResource Brush.ControlFill}"/>
+        <Setter Property="BorderBrush" Value="{DynamicResource Brush.Line}"/>
+        <Style.Triggers>
+            <DataTrigger Binding="{Binding Path=(SystemParameters.HighContrast)}" Value="True">
+                <Setter Property="Background" Value="{DynamicResource Brush.Card}"/>
+                <Setter Property="BorderBrush" Value="{DynamicResource Brush.Stroke}"/>
+            </DataTrigger>
+        </Style.Triggers>
+    </Style>
+    <Style x:Key="Text.CategoryPill" TargetType="TextBlock">
+        <Setter Property="FontSize" Value="{DynamicResource Font.Caption}"/>
+        <Setter Property="LineHeight" Value="{DynamicResource Line.Caption}"/>
+        <Setter Property="FontWeight" Value="Medium"/>
+        <Setter Property="Foreground" Value="{DynamicResource Brush.Muted}"/>
+        <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
+        <Setter Property="MaxWidth" Value="180"/>
+    </Style>
     <Style x:Key="Row" TargetType="Border">
         <Setter Property="BorderBrush" Value="{DynamicResource Brush.Line}"/>
         <Setter Property="BorderThickness" Value="0,1,0,0"/>

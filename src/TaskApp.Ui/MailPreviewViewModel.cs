@@ -1,26 +1,39 @@
 using TaskApp.Core;
+using TaskApp.Extraction;
 using TaskApp.Ui.Now;
 
 namespace TaskApp.Ui;
 
 /// <summary>
 /// The live mail preview under a task (Triage, Now, the task page): sender, time and first lines of the task's mail, read
-/// from Outlook when the task shows. Held in memory for that one task only: never stored, written to the database, a log
-/// or settings. Another task, or <see cref="Clear"/>, drops it and cancels any read still on its way.
+/// from Outlook when the task shows, with an optional short local AI summary above the body. Held in memory only: never
+/// stored, written to the database, a log or settings. Another task, or <see cref="Clear"/>, drops the displayed preview
+/// and cancels any read or summary still on its way; <see cref="Dispose"/> clears the bounded in-memory summary cache too.
 /// </summary>
-public sealed class MailPreviewViewModel(string what, TimeProvider? clock = null) : Observable
+public sealed class MailPreviewViewModel(string what, TimeProvider? clock = null) : Observable, IDisposable
 {
     /// <summary>A backstop for a previewer that ignores its own limit: the Outlook one gives up after 1.5 s of its own (which
     /// includes any wait behind other Outlook work), so this only matters for a seam that doesn't.</summary>
     public static readonly TimeSpan Limit = TimeSpan.FromSeconds(3);
+    public static readonly TimeSpan SummaryLimit = TimeSpan.FromSeconds(15);
+    public const int MinSummaryBodyChars = 160;
+    public const int MaxCachedSummaries = 64;
 
     private readonly TimeProvider _clock = clock ?? TimeProvider.System;
+    private readonly object _cacheGate = new();
+    private readonly Dictionary<string, LinkedListNode<(string EntryId, string Summary)>> _summaryCache = new(StringComparer.Ordinal);
+    private readonly LinkedList<(string EntryId, string Summary)> _summaryOrder = new();
     private IMailPreview? _previewer;
+    private IMailSummarizer? _summarizer;
+    private Func<string, string?>? _subjectOf;
     private Guid? _for;            // the task the preview below was asked for
     private string? _mailId;
     private MailPreview? _preview;
+    private string? _summary;
     private bool _missed;          // asked and got nothing: the quiet line shows
     private CancellationTokenSource? _limit;
+    private CancellationTokenSource? _summaryLimit;
+    private bool _disposed;
 
     /// <summary>Wires the reader. Null (a fake-mail run) shows neither the preview nor the quiet line. Drops what is held;
     /// the owner calls <see cref="Load"/> again.</summary>
@@ -28,6 +41,15 @@ public sealed class MailPreviewViewModel(string what, TimeProvider? clock = null
     {
         _previewer = previewer;
         Clear();
+    }
+
+    /// <summary>Wires the optional local AI summarizer (and optional off-thread subject lookup). Null disables summaries.</summary>
+    public void UseSummarizer(IMailSummarizer? summarizer, Func<string, string?>? subjectOf = null)
+    {
+        (_summarizer, _subjectOf) = (summarizer, subjectOf);
+        CancelSummary();
+        ClearSummaryCache();
+        if (_summary is not null) { _summary = null; RaiseSummary(); }
     }
 
     /// <summary>A reader is wired, so a task with a mail will get a preview or the quiet line.</summary>
@@ -43,28 +65,23 @@ public sealed class MailPreviewViewModel(string what, TimeProvider? clock = null
 
     /// <summary>The first lines of the new text of the mail, one per line; empty when there are none.</summary>
     public string PreviewText => _preview is { } p ? string.Join('\n', p.Lines) : string.Empty;
-
     public bool HasPreview => PreviewHeader.Length > 0 || PreviewText.Length > 0;
+    public string SummaryText => _summary ?? string.Empty;
+    public bool HasSummary => SummaryText.Length > 0;
 
     /// <summary>Quiet line when the mail couldn't be read from Outlook (not running, moved, busy, slow); never an error dialog.</summary>
     public string PreviewNote => _missed && _for is not null ? "Couldn't show this mail here" : string.Empty;
     public bool HasPreviewNote => PreviewNote.Length > 0;
-
-    /// <summary>The preview or its quiet line has something to show.</summary>
     public bool IsShown => HasPreview || HasPreviewNote;
 
     /// <summary>
     /// Reads <paramref name="mailId"/> for <paramref name="taskId"/>, once: asking again for the same task and mail does
-    /// nothing (a refresh must not read the mail again). The answer lands when it comes, and only if this is still the task
-    /// asked about. A null mail id, or no reader, clears. Nothing is logged but the error type.
+    /// nothing (a refresh must not read the mail again). Live preview appears immediately; if <see cref="IMailSummarizer"/>
+    /// is wired and the body is non-trivial, a short local AI summary runs asynchronously without blocking the preview.
     /// </summary>
-    public void Load(Guid taskId, string? mailId)
+    public void Load(Guid taskId, string? mailId, string? subject = null)
     {
-        if (_previewer is not { } previewer || mailId is null)
-        {
-            Clear();
-            return;
-        }
+        if (_disposed || _previewer is not { } previewer || mailId is null) { Clear(); return; }
         if (_for == taskId && _mailId == mailId) return;
         Clear();
         (_for, _mailId) = (taskId, mailId);
@@ -79,27 +96,121 @@ public sealed class MailPreviewViewModel(string what, TimeProvider? clock = null
             catch (OperationCanceledException) { } // the task moved on, or the limit passed: not a failure to log
             catch (Exception ex) { UiLog.Info($"{what} preview: failed ({ex.GetType().Name})"); }
             finally { limit.Dispose(); }
-            // The task moved on (another one, closed) while Outlook answered: this body is not for the one on show.
-            if (!ReferenceEquals(_limit, limit) || _for != taskId) return;
+            if (_disposed || !ReferenceEquals(_limit, limit) || _for != taskId || _mailId != mailId) return;
             _preview = got;
             _missed = got is null;
-            RaiseAll();
+
+            var body = PreviewText;
+            var summarizer = _summarizer;
+            if (got is not null && summarizer is not null && TryGetCachedSummary(mailId, out var cached))
+            {
+                _summary = cached;
+                RaiseAll();
+                return;
+            }
+            RaiseAll(); // live preview renders immediately; never waits for AI
+            if (got is not null && summarizer is not null && body.Length >= MinSummaryBodyChars)
+                StartSummary(taskId, mailId, subject, got.From, body, summarizer, _subjectOf);
         }
     }
 
-    /// <summary>Drops the preview held in memory and any read still on its way.</summary>
+    private void StartSummary(Guid taskId, string mailId, string? subject, string sender, string body,
+        IMailSummarizer summarizer, Func<string, string?>? subjectOf)
+    {
+        var summaryLimit = _summaryLimit = new CancellationTokenSource(SummaryLimit);
+        var summaryToken = summaryLimit.Token;
+        _ = FetchSummary();
+
+        async Task FetchSummary()
+        {
+            string? raw = null;
+            try
+            {
+                raw = await Task.Run(async () =>
+                {
+                    var resolved = subjectOf?.Invoke(mailId);
+                    var subj = string.IsNullOrWhiteSpace(resolved) ? subject ?? string.Empty : resolved;
+                    return await summarizer.SummarizeAsync(subj, sender, body, summaryToken).ConfigureAwait(false);
+                }, summaryToken);
+            }
+            catch (OperationCanceledException) { }
+            catch (Exception ex) { UiLog.Info($"{what} preview summary: failed ({ex.GetType().Name})"); }
+            finally { summaryLimit.Dispose(); }
+
+            if (_disposed || !ReferenceEquals(_summaryLimit, summaryLimit) || _for != taskId || _mailId != mailId) return;
+            if (string.IsNullOrWhiteSpace(raw)) return;
+            var clean = raw.Trim();
+            CacheSummary(mailId, clean);
+            _summary = clean;
+            RaiseSummary();
+        }
+    }
+
+    /// <summary>Drops the preview held in memory and any read or summary still on its way.</summary>
     public void Clear()
     {
         try { _limit?.Cancel(); }
-        catch (ObjectDisposedException) { } // its read already ended and disposed it
-        var had = _for is not null || _preview is not null || _missed;
-        (_limit, _preview, _missed, _for, _mailId) = (null, null, false, null, null);
+        catch (ObjectDisposedException) { }
+        CancelSummary();
+        var had = _for is not null || _preview is not null || _summary is not null || _missed;
+        (_limit, _preview, _summary, _missed, _for, _mailId) = (null, null, null, false, null, null);
         if (had) RaiseAll();
     }
 
+    public void Dispose() { _disposed = true; Clear(); ClearSummaryCache(); }
+
+    private void CancelSummary()
+    {
+        var old = _summaryLimit;
+        _summaryLimit = null;
+        try { old?.Cancel(); }
+        catch (ObjectDisposedException) { }
+    }
+
+    private bool TryGetCachedSummary(string entryId, out string summary)
+    {
+        lock (_cacheGate)
+        {
+            if (_summaryCache.TryGetValue(entryId, out var node))
+            {
+                _summaryOrder.Remove(node);
+                _summaryOrder.AddFirst(node);
+                summary = node.Value.Summary;
+                return true;
+            }
+        }
+        summary = string.Empty;
+        return false;
+    }
+
+    private void CacheSummary(string entryId, string summary)
+    {
+        lock (_cacheGate)
+        {
+            if (_disposed) return;
+            if (_summaryCache.TryGetValue(entryId, out var existing))
+            {
+                existing.Value = (entryId, summary);
+                _summaryOrder.Remove(existing);
+                _summaryOrder.AddFirst(existing);
+                return;
+            }
+            _summaryCache[entryId] = _summaryOrder.AddFirst((entryId, summary));
+            while (_summaryOrder.Count > MaxCachedSummaries && _summaryOrder.Last is { } oldest)
+            {
+                _summaryOrder.RemoveLast();
+                _summaryCache.Remove(oldest.Value.EntryId);
+            }
+        }
+    }
+
+    private void ClearSummaryCache() { lock (_cacheGate) { _summaryCache.Clear(); _summaryOrder.Clear(); } }
+
+    private void RaiseSummary() { Raise(nameof(SummaryText)); Raise(nameof(HasSummary)); }
+
     private void RaiseAll()
     {
-        foreach (var name in new[] { nameof(PreviewHeader), nameof(PreviewText), nameof(HasPreview), nameof(PreviewNote), nameof(HasPreviewNote), nameof(IsShown), nameof(For) })
+        foreach (var name in new[] { nameof(PreviewHeader), nameof(PreviewText), nameof(HasPreview), nameof(SummaryText), nameof(HasSummary), nameof(PreviewNote), nameof(HasPreviewNote), nameof(IsShown), nameof(For) })
             Raise(name);
     }
 }

@@ -83,6 +83,25 @@ public sealed class ReflectPassTests : IDisposable
     }
 
     [Fact]
+    public async Task Dismiss_drop_does_not_feed_not_mine_memory_while_not_mine_does()
+    {
+        History(_lena, _marcus);
+        Act("Holiday rota for March", _lena, 1, TaskState.Dropped, notMine: false);
+        Act("Holiday rota for April", _marcus, 2, TaskState.Dropped, notMine: false);
+
+        await Pass(Fake(candidates: _ => [new ReflectCandidate(MemoryKind.NotMine, "holiday rota", null, null, [1, 2])])).RunAsync(default);
+        Assert.Empty(_memory.All());
+
+        Act("Holiday rota for May", _lena, 3, TaskState.Dropped, notMine: true);
+        Act("Holiday rota for June", _marcus, 4, TaskState.Dropped, notMine: true);
+
+        await Pass(Fake(candidates: _ => [new ReflectCandidate(MemoryKind.NotMine, "holiday rota", null, null, [1, 2])])).RunAsync(default);
+        var learned = Assert.Single(_memory.All());
+        Assert.Equal((MemoryKind.NotMine, "holiday rota"), (learned.Note.Fields.Kind, learned.Note.Fields.Topic));
+        Assert.All(learned.Evidence, e => Assert.Equal(MemoryAction.NotMine, e.Action));
+    }
+
+    [Fact]
     public void A_task_snoozed_three_times_is_not_selected_for_that_alone()
     {
         Act("Snoozed again and again", _lena, 1, TaskState.Snoozed, snoozes: 3);

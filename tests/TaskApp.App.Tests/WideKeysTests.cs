@@ -201,9 +201,10 @@ public class WideKeysTests
         await t.Detail.RefreshAsync();
         t.Find<TextBox>("Detail.Comment").Text = "Half a sentence"; // Add is on
         await t.Focus("AllTasks.Search");
-        Assert.Equal(["AllTasks.Filter", "AllTasks.Row", "AllTasks.History", "Detail.Start", "Detail.Done"], Tabs(t, 5));
-        var rest = Tabs(t, 10);
-        Assert.Equal(["Detail.Comment", "Detail.Add", "Detail.Ask", "Detail.DeleteComment"], rest.Where(id => id is "Detail.Comment" or "Detail.Add" or "Detail.Ask" or "Detail.DeleteComment"));
+        Assert.Equal(["AllTasks.Filter", "AllTasks.CategoryFilter", "AllTasks.Row", "AllTasks.History", "Detail.Start", "Detail.Done"], Tabs(t, 6));
+        var rest = Tabs(t, 14);
+        Assert.Equal(["Detail.Category", "Detail.Comment", "Detail.Add", "Detail.Ask", "Detail.DeleteComment"],
+            rest.Where(id => id is "Detail.Category" or "Detail.Comment" or "Detail.Add" or "Detail.Ask" or "Detail.DeleteComment"));
     });
 
     [SkippableFact]
@@ -214,7 +215,7 @@ public class WideKeysTests
         await t.LeaveAndComeBack(() => { t.Service.Done(id); return Task.CompletedTask; });
         Assert.Null(t.AllTasks.Selected);
         await t.Focus("AllTasks.Filter");
-        Assert.Equal(["AllTasks.Row", "AllTasks.History"], Tabs(t, 2));
+        Assert.Equal(["AllTasks.CategoryFilter", "AllTasks.Row", "AllTasks.History"], Tabs(t, 3));
 
         await t.Focus("Detail.Comment");
         Press(Key.F6);
@@ -276,113 +277,6 @@ public class WideKeysTests
         t.Window.Width = 1280; // not where this side was last
         await t.Settle();
         Assert.Equal(0, Scroll(t).VerticalOffset);
-    });
-
-    [SkippableFact(Skip = NarrowGone.Reason)]
-    public void A_task_page_between_the_two_keeps_the_lists_place() => Wide(async (t, _) =>
-    {
-        await Fill(t);
-        t.Window.Width = 800; // both layouts have been on screen before
-        await t.Settle();
-        Scroll(t).ScrollToVerticalOffset(900);
-        await t.Settle();
-        var top = TopRow(t);
-        await t.Window.ShowDetail(t.AllTasks.ListRows.First(r => r.Id == top).Id);
-        t.Window.Width = 1280;
-        await t.Settle();
-        Assert.Equal((top, top), (TopRow(t), t.AllTasks.SelectedId));
-
-        Scroll(t).ScrollToVerticalOffset(300);
-        await t.Settle();
-        top = TopRow(t);
-        await t.Focus("Detail.Done");
-        foreach (var width in new[] { 800, 1280, 800 })
-        {
-            t.Window.Width = width;
-            await t.Settle();
-            Assert.Equal("Detail.Done", t.FocusedId); // where it was, also when the window gets wide
-            if (width == 1280) Assert.Equal(top, TopRow(t));
-        }
-        t.Service.Done(t.AllTasks.ListRows[0].Id); // above it, while the page covers the list
-        await t.AllTasks.RefreshAsync();
-        await t.Press("Detail.Back");
-        Assert.Equal((Screen.AllTasks, top), (t.Window.Screen, TopRow(t)));
-    });
-
-    [SkippableFact(Skip = NarrowGone.Reason)]
-    public void Narrowed_with_focus_on_a_row_that_row_is_in_view_with_focus_and_widening_selects_it_again() => Wide(async (t, _) =>
-    {
-        await Fill(t);
-        var id = t.AllTasks.ListRows[20].Id;
-        Row(t, 20).IsSelected = true;
-        Keyboard.Focus(Row(t, 20));
-        await t.Until(() => t.Detail.TaskId == id);
-        Scroll(t).ScrollToTop(); // scrolled away from it with the wheel
-        await t.Settle();
-
-        t.Window.Width = 800;
-        await t.Settle();
-        Assert.Equal(("AllTasks.Details", id), (t.FocusedId, ((TaskRow)((FrameworkElement)Keyboard.FocusedElement).DataContext).Id));
-        Assert.True(InView(t, (FrameworkElement)Keyboard.FocusedElement));
-
-        ((UIElement)Keyboard.FocusedElement).MoveFocus(new TraversalRequest(FocusNavigationDirection.Next));
-        await t.Settle();
-        var next = ((TaskRow)((FrameworkElement)Keyboard.FocusedElement).DataContext).Id;
-        Assert.NotEqual(id, next);
-        t.Window.Width = 1280;
-        await t.Settle();
-        Assert.Equal((next, next), (t.AllTasks.Selected?.Id, t.Detail.TaskId));
-        Assert.Same(Row(t, 21), Keyboard.FocusedElement);
-
-        // With focus on the list itself: a row in view, so the list doesn't scroll back to the selected one.
-        t.Window.Width = 800;
-        await t.Settle();
-        Scroll(t).ScrollToTop();
-        Keyboard.Focus(Scroll(t));
-        await t.Settle();
-        t.Window.Width = 1280;
-        await t.Settle();
-        Assert.Equal(0, Scroll(t).VerticalOffset);
-        Assert.Same(Row(t, 0), Keyboard.FocusedElement);
-    });
-
-    [SkippableFact(Skip = NarrowGone.Reason)]
-    public void Narrowed_while_another_app_is_in_front_the_row_has_focus_on_coming_back() => Wide(async (t, _) =>
-    {
-        t.AllTasks.UseMailOpener(new NoOutlook());
-        await t.AllTasks.RefreshAsync(); // "Open in Outlook" comes first in a row now
-        await t.Settle();
-        Row(t, 2).IsSelected = true;
-        Keyboard.Focus(Row(t, 2));
-        var id = t.AllTasks.SelectedId;
-        await t.LeaveAndComeBack(() => { t.Window.Width = 800; return Task.CompletedTask; });
-        Assert.Equal(("AllTasks.Details", id), (t.FocusedId, ((TaskRow)((FrameworkElement)Keyboard.FocusedElement).DataContext).Id));
-        await t.Focus("AllTasks.Search");
-        Keyboard.ClearFocus();
-        await t.LeaveAndComeBack();
-        Assert.Equal("AllTasks.Filter", t.FocusedId); // only that once
-    });
-
-    private sealed class NoOutlook : IMailOpener
-    {
-        public Task<MailOpenResult> OpenAsync(string entryId, CancellationToken cancellationToken) => throw new NotSupportedException();
-    }
-
-    [SkippableFact(Skip = NarrowGone.Reason)]
-    public void An_ask_without_Details_gets_focus_on_its_first_button() => Wide(async (t, tasks) =>
-    {
-        t.Service.Options = t.Service.Options with { TrackWaiting = true };
-        var ask = Guid.NewGuid();
-        t.Store.Save(tasks[1] with { Id = ask, SourceIds = ["sent-1"], Summary = "Confirm the catering numbers", Direction = TaskDirection.Waiting }, TaskEventCause.Owner, tasks[1].CreatedAt);
-        await t.AllTasks.RefreshAsync();
-        t.AllTasks.SetTab(AllTasksTab.Waiting);
-        await t.Settle();
-        Row(t, 0).IsSelected = true;
-        Keyboard.Focus(Row(t, 0));
-        await t.Until(() => t.Detail.TaskId == ask);
-        t.Window.Width = 800;
-        await t.Settle();
-        Assert.Equal("AllTasks.Waiting.StillWaiting", t.FocusedId);
     });
 
     [SkippableFact]

@@ -5,6 +5,9 @@ using TaskApp.Extraction.Eval;
 // Usage (memory replay: see Memory/MemoryBench.cs): dotnet run --project tools/ExtractionBench -c Release -- --memory [model.gguf] [--fake-model] [--daily]
 // Usage (draft reply: see DraftReply/DraftBench.cs): dotnet run --project tools/ExtractionBench -c Release -- --draft-reply [model.gguf] [--heldout] [--cpu] [--show]
 // Usage (sent items: see Sent/SentBench.cs): dotnet run --project tools/ExtractionBench -c Release -- --sent [model.gguf] [--heldout] [--cpu] [--show]
+// Usage (sent items quality eval: see Sent/SentItemsEvalRunner.cs): dotnet run --project tools/ExtractionBench -c Release -- --sent-quality [model.gguf] [--cpu] [--show]
+if (args.Contains("--sent-quality")) return await TaskApp.Extraction.Bench.SentItemsEvalRunner.RunAsync(args, Console.Out, Console.Error);
+
 if (args.Contains("--sent")) return await TaskApp.Extraction.Bench.SentBench.RunAsync(args, Console.Out, Console.Error);
 
 if (args.Contains("--draft-reply")) return await TaskApp.Extraction.Bench.DraftBench.RunAsync(args, Console.Out, Console.Error);

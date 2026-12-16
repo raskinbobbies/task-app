@@ -293,6 +293,16 @@ public sealed partial class TaskStore : IDisposable
         ALTER TABLE task_events_v16 RENAME TO task_events;
         CREATE INDEX ix_task_events_task ON task_events(task_id, seq);
         """,
+        // v17: user-defined task categories and optional task.category_id.
+        """
+        CREATE TABLE task_categories (
+            id         TEXT PRIMARY KEY,
+            name       TEXT NOT NULL COLLATE NOCASE UNIQUE,
+            created_at TEXT NOT NULL
+        );
+        ALTER TABLE tasks ADD COLUMN category_id TEXT NULL REFERENCES task_categories(id) ON DELETE SET NULL;
+        CREATE INDEX ix_tasks_category ON tasks(category_id);
+        """,
     ];
 
     public static int LatestVersion => Migrations.Length;
@@ -341,7 +351,7 @@ public sealed partial class TaskStore : IDisposable
         "id, summary, requester, source_kind, conversation_id, created_at, asked_at, due_at, effort, state, " +
         "snoozed_until, last_surfaced_at, last_touched_at, chased_at, closed_at, not_mine, notes, carried_over_to, flagged_at, " +
         "contact_id, requester_address, owner_snoozes, model_effort, newest_source_at, progress, replied_at, reply_id, " +
-        "direction, chase_at, chases, answered_at, follows_task_id, answered_id";
+        "direction, chase_at, chases, answered_at, follows_task_id, answered_id, category_id";
 
     private readonly SqliteConnection _db;
     private readonly object _gate = new();
@@ -350,6 +360,9 @@ public sealed partial class TaskStore : IDisposable
 
     /// <summary>Raised after a committed save changes a task's <see cref="TaskState"/> (outside the store lock).</summary>
     public event Action<Guid, TaskState, TaskState>? TaskStateChanged;
+
+    /// <summary>Raised after a committed save inserts a new task (outside the store lock).</summary>
+    public event Action<TaskItem>? TaskCreated;
 
     private readonly string? _path;
 
@@ -669,7 +682,8 @@ public sealed partial class TaskStore : IDisposable
             INSERT INTO tasks ({Columns}) VALUES ($id, $summary, $requester, $kind, $conv, $created, $asked,
                 $due, $effort, $state, $snoozed, $surfaced, $touched, $chased, $closed, $notMine, $notes, $carried, $flagged,
                 (SELECT id FROM contacts WHERE id = $contact), $address, $snoozes, $modelEffort, $newest, $progress, $repliedAt, $replyId,
-                $direction, $chaseAt, $chases, $answeredAt, (SELECT id FROM tasks WHERE id = $follows), $answeredId)
+                $direction, $chaseAt, $chases, $answeredAt, (SELECT id FROM tasks WHERE id = $follows), $answeredId,
+                (SELECT id FROM task_categories WHERE id = $category))
             ON CONFLICT(id) DO UPDATE SET summary = $summary, requester = $requester, source_kind = $kind,
                 conversation_id = $conv, created_at = $created, asked_at = $asked, due_at = $due,
                 effort = $effort, state = $state, snoozed_until = $snoozed, last_surfaced_at = $surfaced,
@@ -679,7 +693,7 @@ public sealed partial class TaskStore : IDisposable
                 model_effort = $modelEffort, newest_source_at = $newest, progress = $progress,
                 replied_at = $repliedAt, reply_id = $replyId, direction = $direction, chase_at = $chaseAt,
                 chases = $chases, answered_at = $answeredAt, follows_task_id = excluded.follows_task_id,
-                answered_id = $answeredId;
+                answered_id = $answeredId, category_id = excluded.category_id;
             """,
             ("$id", task.Id.ToString()),
             ("$summary", task.Summary),
@@ -713,14 +727,20 @@ public sealed partial class TaskStore : IDisposable
             ("$chases", task.Chases),
             ("$answeredAt", Write(task.AnsweredAt)),
             ("$follows", (object?)task.FollowsTaskId?.ToString() ?? DBNull.Value),
-            ("$answeredId", (object?)task.AnsweredId ?? DBNull.Value));
+            ("$answeredId", (object?)task.AnsweredId ?? DBNull.Value),
+            ("$category", (object?)task.CategoryId?.ToString() ?? DBNull.Value));
 
         Exec("DELETE FROM task_sources WHERE task_id = $id;", ("$id", task.Id.ToString()));
         for (var i = 0; i < task.SourceIds.Count; i++)
             Exec("INSERT INTO task_sources (source_id, task_id, ordinal) VALUES ($s, $id, $o);",
                 ("$s", task.SourceIds[i]), ("$id", task.Id.ToString()), ("$o", i));
         foreach (var e in events) AppendEvent(e);
-        if (existing is not null && existing.State != task.State)
+        if (existing is null)
+        {
+            var created = task;
+            (_afterCommit ??= []).Add(() => TaskCreated?.Invoke(created));
+        }
+        else if (existing.State != task.State)
         {
             var oldState = existing.State;
             var newState = task.State;
@@ -879,7 +899,7 @@ public sealed partial class TaskStore : IDisposable
     /// <paramref name="direction"/> (null: both) keeps one side of F7's owed / waiting split.
     /// </summary>
     public IReadOnlyList<TaskItem> Search(string? text, Guid? contactId, bool closed, TaskDirection? direction, int limit = int.MaxValue,
-        int offset = 0)
+        int offset = 0, Guid? categoryId = null)
     {
         var states = closed ? (TaskState[])[TaskState.Done, TaskState.Dropped] : [TaskState.New, TaskState.Active, TaskState.Snoozed];
         var args = new List<(string Name, object Value)>();
@@ -893,6 +913,11 @@ public sealed partial class TaskStore : IDisposable
         {
             sql.Append(" AND contact_id = $contact");
             args.Add(("$contact", contact.ToString()));
+        }
+        if (categoryId is { } category)
+        {
+            sql.Append(" AND category_id = $category");
+            args.Add(("$category", category.ToString()));
         }
         foreach (var (word, i) in TaskSearch.Words(text).Select((w, i) => (w, i)))
         {
@@ -968,6 +993,115 @@ public sealed partial class TaskStore : IDisposable
             ("$task", taskId is { } id ? id.ToString() : DBNull.Value),
             ("$at", Write(at))) == 1);
 
+    // ---- Categories ----
+
+    public const int MaxCategoryNameLength = 60;
+
+    /// <summary>All user-defined categories, ordered by name (case-insensitive).</summary>
+    public IReadOnlyList<TaskCategory> ListCategories()
+    {
+        lock (_gate)
+        {
+            using var cmd = Command("SELECT id, name, created_at FROM task_categories ORDER BY name COLLATE NOCASE, id;");
+            using var r = cmd.ExecuteReader();
+            var list = new List<TaskCategory>();
+            while (r.Read()) list.Add(ReadCategory(r));
+            return list;
+        }
+    }
+
+    public TaskCategory? GetCategory(Guid id)
+    {
+        lock (_gate)
+        {
+            using var cmd = Command("SELECT id, name, created_at FROM task_categories WHERE id = $id;", ("$id", id.ToString()));
+            using var r = cmd.ExecuteReader();
+            return r.Read() ? ReadCategory(r) : null;
+        }
+    }
+
+    public TaskCategory AddCategory(string name, DateTimeOffset? createdAt = null)
+    {
+        var clean = CleanCategoryName(name);
+        return Atomic(() =>
+        {
+            EnsureUniqueCategory(clean, excludeId: null);
+            var cat = new TaskCategory(Guid.NewGuid(), clean, (createdAt ?? DateTimeOffset.UtcNow).ToUniversalTime());
+            Exec("INSERT INTO task_categories (id, name, created_at) VALUES ($id, $name, $at);",
+                ("$id", cat.Id.ToString()), ("$name", cat.Name), ("$at", Write(cat.CreatedAt)));
+            return cat;
+        });
+    }
+
+    public TaskCategory RenameCategory(Guid id, string newName)
+    {
+        var clean = CleanCategoryName(newName);
+        return Atomic(() =>
+        {
+            var existing = GetCategory(id) ?? throw new KeyNotFoundException($"No category {id}.");
+            EnsureUniqueCategory(clean, excludeId: id);
+            Exec("UPDATE task_categories SET name = $name WHERE id = $id;", ("$name", clean), ("$id", id.ToString()));
+            return existing with { Name = clean };
+        });
+    }
+
+    /// <summary>Deletes a category; SQLite's <c>ON DELETE SET NULL</c> clears <c>tasks.category_id</c> cleanly.</summary>
+    public bool DeleteCategory(Guid id) => Atomic(() =>
+        Exec("DELETE FROM task_categories WHERE id = $id;", ("$id", id.ToString())) == 1);
+
+    /// <summary>Sets or clears a task's category via <see cref="Save"/>.</summary>
+    public TaskItem SetCategory(Guid taskId, Guid? categoryId, DateTimeOffset? at = null) => Atomic(() =>
+    {
+        var task = Get(taskId) ?? throw new KeyNotFoundException($"No task {taskId}.");
+        if (categoryId is { } cid && GetCategory(cid) is null) throw new KeyNotFoundException($"No category {cid}.");
+        if (task.CategoryId == categoryId) return task;
+        var updated = task with { CategoryId = categoryId };
+        Save(updated, TaskEventCause.Owner, at ?? DateTimeOffset.UtcNow);
+        return updated;
+    });
+
+    /// <summary>Up to <paramref name="limit"/> recent user-categorized tasks (excluding "not mine") for few-shot classification.</summary>
+    public IReadOnlyList<CategorizedTaskExample> RecentCategorizedExamples(int limit = 12)
+    {
+        if (limit <= 0) return [];
+        lock (_gate)
+        {
+            using var cmd = Command("""
+                SELECT t.summary, t.requester, c.name
+                FROM tasks t
+                JOIN task_categories c ON c.id = t.category_id
+                WHERE t.not_mine = 0
+                ORDER BY t.last_touched_at DESC, t.created_at DESC, t.id
+                LIMIT $limit;
+                """, ("$limit", limit));
+            using var r = cmd.ExecuteReader();
+            var list = new List<CategorizedTaskExample>();
+            while (r.Read())
+                list.Add(new CategorizedTaskExample(r.GetString(0), r.IsDBNull(1) ? null : r.GetString(1), r.GetString(2)));
+            return list;
+        }
+    }
+
+    private static TaskCategory ReadCategory(SqliteDataReader r) =>
+        new(Guid.Parse(r.GetString(0)), r.GetString(1), ReadTime(r, 2)!.Value);
+
+    private void EnsureUniqueCategory(string clean, Guid? excludeId)
+    {
+        var sql = excludeId is null
+            ? "SELECT 1 FROM task_categories WHERE name = $name COLLATE NOCASE;"
+            : "SELECT 1 FROM task_categories WHERE name = $name COLLATE NOCASE AND id != $id;";
+        using var check = excludeId is null ? Command(sql, ("$name", clean)) : Command(sql, ("$name", clean), ("$id", excludeId.Value.ToString()));
+        if (check.ExecuteScalar() is not null) throw new InvalidOperationException($"Category “{clean}” already exists.");
+    }
+
+    private static string CleanCategoryName(string name)
+    {
+        var trimmed = (name ?? string.Empty).Trim();
+        if (trimmed.Length == 0) throw new InvalidOperationException("Category name can't be blank.");
+        if (trimmed.Length > MaxCategoryNameLength) throw new InvalidOperationException($"Category name can't exceed {MaxCategoryNameLength} characters.");
+        return trimmed;
+    }
+
     private List<TaskItem> Query(string where, params (string Name, object Value)[] args)
     {
         lock (_gate)
@@ -1013,6 +1147,7 @@ public sealed partial class TaskStore : IDisposable
                         AnsweredAt = ReadTime(r, 30),
                         FollowsTaskId = r.IsDBNull(31) ? null : Guid.Parse(r.GetString(31)),
                         AnsweredId = r.IsDBNull(32) ? null : r.GetString(32),
+                        CategoryId = r.IsDBNull(33) ? null : Guid.Parse(r.GetString(33)),
                     });
                 }
             }

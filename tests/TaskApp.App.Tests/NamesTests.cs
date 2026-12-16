@@ -62,8 +62,14 @@ public class NamesTests
         {
             ("Now.Start", "Launch in Focus (F or Enter)"), ("Now.Start.WithReply", "Launch in Focus (F)"),
             ("Now.KeepGoing", "Keep going (F or Enter)"), ("Detail.Start", "Launch this task in Focus"),
+            ("Now.NotForMe", "Drop this task, mute future asks on this thread, and teach Task"),
+            ("Detail.Dismiss", "Drop just this task (keeps watching this thread)"),
+            ("Detail.NotForMe", "Drop this task, mute future asks on this thread, and teach Task"),
             ("Triage.Undo", "Undo (U)"), ("Triage.OpenInOutlook", "Open in Outlook (O)"), ("Triage.Keep", "Keep (K or Enter)"),
-            ("Triage.Snooze", "Snooze till tomorrow (S)"), ("Triage.NotForMe", "Not for me (N)"), ("Triage.Done", "Already done (D)"),
+            ("Triage.Snooze", "Snooze till tomorrow (S)"),
+            ("Triage.Dismiss", "Drop just this task (keeps watching this thread)"),
+            ("Triage.NotForMe", "Drop this task, mute future asks on this thread, and teach Task"),
+            ("Triage.Done", "Already done (D)"),
             ("Triage.KeepGoing", "Keep going (G)"), ("EndOfDay.Carry", "Carry over (C or Enter)"), ("EndOfDay.Undo", "Undo (U)"),
             ("Copilot.Card.Dismiss", "Not for me"), ("Copilot.DismissRest", "Skip every task still waiting"),
         })
@@ -82,8 +88,8 @@ public class NamesTests
 
         var rows = t.Menu(t.Window.NowView).Items.Cast<object>()
             .Select(i => i is MenuItem item ? (string)item.Header : (string?)((Separator)i).Tag ?? "---").ToList();
-        Assert.Equal(["---", "Add update…", "Draft a reply…", "---", "Not for me"], rows.TakeLast(5));
-        Assert.Equal("Set status", rows[rows.FindLastIndex(rows.Count - 6, r => r == "---") + 1]);
+        Assert.Equal(["---", "Add update…", "Draft a reply…", "---", "Dismiss", "Not for me"], rows.TakeLast(6));
+        Assert.Equal("Set status", rows[rows.FindLastIndex(rows.Count - 7, r => r == "---") + 1]);
     });
 
     [SkippableTheory]

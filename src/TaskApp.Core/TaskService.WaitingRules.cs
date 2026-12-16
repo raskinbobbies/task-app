@@ -29,10 +29,10 @@ public sealed partial class TaskService
     /// orders them, then the others, last touched first. The search the full list runs beside <see cref="SearchOpen"/>,
     /// which keeps to the tasks the owner owes. Empty with <see cref="CoreOptions.TrackWaiting"/> off.
     /// </summary>
-    public IReadOnlyList<SearchHit> SearchWaiting(string? text, Guid? contactId = null) => !Options.TrackWaiting ? [] : store.Atomic(() =>
+    public IReadOnlyList<SearchHit> SearchWaiting(string? text, Guid? contactId = null, Guid? categoryId = null) => !Options.TrackWaiting ? [] : store.Atomic(() =>
     {
         var ranked = RankWaiting(); // wakes snoozed tasks first
-        var found = store.Search(text, contactId, closed: false, TaskDirection.Waiting);
+        var found = store.Search(text, contactId, closed: false, TaskDirection.Waiting, categoryId: categoryId);
         var ids = found.Select(t => t.Id).ToHashSet();
         return (IReadOnlyList<SearchHit>)ranked.Where(r => ids.Contains(r.Item.Id)).Select(r => new SearchHit(r.Item, r.Explanation))
             .Concat(found.Where(t => t.State != TaskState.Active).OrderByDescending(t => t.LastTouchedAt).ThenBy(t => t.Id)

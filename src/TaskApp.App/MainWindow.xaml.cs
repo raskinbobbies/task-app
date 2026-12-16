@@ -60,7 +60,6 @@ public partial class MainWindow : Window
         Activated += (_, _) => _ = ComeBackAsync();
         Shell.HeldKeys.IgnoreRepeats(this);
         AddWideKeys();
-        Layout.PropertyChanged += (_, _) => Cross();
         allTasks.ShowTask += id => { if (_side) _ = ShowBeside(id); };
         allTasks.OnTask = () => _side && _onTask;
         AllTasksView.TakesFocus = () => !_onTask;
@@ -69,33 +68,17 @@ public partial class MainWindow : Window
         SetResourceReference(TextScaleProperty, "TextScale");
         FrameGrid.SizeChanged += (_, _) =>
         {
-            if (!_moving) Layout.WindowWidth = ActualWidth;
+            Layout.WindowWidth = ActualWidth;
             Arrange();
         };
         Root.SizeChanged += (_, _) => Arrange();
     }
 
-    /// <summary>Whether the window is past the wide breakpoint.</summary>
+    /// <summary>Wide mode's layout sizes (always wide).</summary>
     public WideLayout Layout { get; } = new();
 
     private static readonly DependencyProperty TextScaleProperty = DependencyProperty.Register("TextScale", typeof(double),
         typeof(MainWindow), new PropertyMetadata(1d, (d, e) => ((MainWindow)d).Layout.TextScale = (double)e.NewValue));
-
-    private bool _moving; // being dragged by its title bar: the layout switches when the drag ends
-
-    private IntPtr OnMoveOrSize(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
-    {
-        switch (msg)
-        {
-            case 0x0231: _moving = true; break; // WM_ENTERSIZEMOVE
-            case 0x0214: _moving = false; break; // WM_SIZING: an edge drag switches as it goes
-            case 0x0232: // WM_EXITSIZEMOVE
-                _moving = false;
-                Layout.WindowWidth = ActualWidth;
-                break;
-        }
-        return IntPtr.Zero;
-    }
 
     private bool _side; // All tasks is wide: the list with the selected task beside it
     private bool _onTask; // of those two, the task had focus last
@@ -122,50 +105,16 @@ public partial class MainWindow : Window
         return Task.CompletedTask;
     }
 
-    /// <summary>The window crossed the breakpoint. A task opened from All tasks moves beside the list; back below it, the side the
-    /// owner was on stays. Both layouts share the views, so text, focus and the Copilot panel are kept.</summary>
-    private void Cross()
-    {
-        if (_detail is not null && Layout.IsWide && Screen == Screen.Detail && _detailFrom == Screen.AllTasks)
-        {
-            _allTasks.SelectShown(_detail.OpenId);
-            AllTasksView.KeepPlace();
-            Screen = Screen.AllTasks;
-            ShowViews();
-            _ = _allTasks.RefreshAsync(); // not kept up while the page covered it
-        }
-        else if (_detail is not null && Layout.IsWide && Screen == Screen.AllTasks)
-        {
-            _detail.Clear(); // what an earlier visit left on it
-            if (AllTasksView.RowToSelect() is { } row) _allTasks.SelectShown(row);
-            AllTasksView.KeepPlace();
-            ShowViews();
-            _ = ShowBeside(_allTasks.SelectedId);
-        }
-        else if (_side)
-        {
-            _allTasks.ShowNow();
-            AllTasksView.KeepPlace();
-            if (_detail?.OpenId is not null && (_onTask || _detail.HasComment)) (Screen, _detailFrom) = (Screen.Detail, Screen.AllTasks);
-            else AllTasksView.ReturnTo(AllTasksView.FocusedRow ?? _allTasks.SelectedId, AllTasksView.ListHasFocus);
-            ShowViews();
-        }
-        else Arrange();
-        Shell.DeferredFocus.RepairIfLost(this, () => MainAction);
-    }
-
-    /// <summary>The column's width and where things start in it, for the screen shown. Changes sizes only, so crossing the
-    /// breakpoint keeps the view, its focus, scroll position and text.</summary>
+    /// <summary>The column's width and where things start in it, for the screen shown.</summary>
     private void Arrange()
     {
-        var wide = Layout.IsWide;
-        Sidebar.Visibility = wide ? Visibility.Visible : Visibility.Collapsed;
-        SidebarColumn.Width = wide ? new GridLength(WideLayout.Sidebar) : new GridLength(0);
-        var workspace = wide ? Math.Max(0, FrameGrid.ActualWidth - WideLayout.Sidebar) : FrameGrid.ActualWidth;
+        Sidebar.Visibility = Visibility.Visible;
+        SidebarColumn.Width = new GridLength(WideLayout.Sidebar);
+        var workspace = Math.Max(0, FrameGrid.ActualWidth - WideLayout.Sidebar);
         if (workspace <= 0) workspace = Root.ActualWidth;
 
-        var wideNow = wide && Screen == Screen.Now;
-        var column = !wide ? WideLayout.Narrow : Screen switch
+        var wideNow = Screen == Screen.Now;
+        var column = Screen switch
         {
             Screen.Now => WideLayout.NowCanvas,
             Screen.Copilot => WideLayout.Column,
@@ -191,9 +140,9 @@ public partial class MainWindow : Window
         AllTasksView.Width = _side ? list - pad.Left - pad.Right : double.NaN;
         DetailView.Margin = _side ? new Thickness(list - pad.Left + 1, 1 - pad.Top, -pad.Right, -pad.Bottom) : default;
 
-        NowView.Wide = wide;
-        TriageView.Wide = wide;
-        WeekView.Wide = wide;
+        NowView.Wide = true;
+        TriageView.Wide = true;
+        WeekView.Wide = true;
 
         // Wide Now fills the raised workspace canvas so its ScrollViewer and centered 680 px column own their padding.
         NowView.VerticalAlignment = VerticalAlignment.Stretch;
@@ -201,20 +150,19 @@ public partial class MainWindow : Window
 
         // Top-level sidebar screens hide their redundant ← Back button in wide mode (Esc still returns to Now).
         // Triage, Ask Copilot and TaskDetailView are subviews under Now, so they keep ← Back visible.
-        var backVisibility = wide ? Visibility.Collapsed : Visibility.Visible;
-        AllTasksView.BackButton.Visibility = backVisibility;
-        WeekView.BackButton.Visibility = backVisibility;
-        ContactsView.BackButton.Visibility = backVisibility;
+        AllTasksView.BackButton.Visibility = Visibility.Collapsed;
+        WeekView.BackButton.Visibility = Visibility.Collapsed;
+        ContactsView.BackButton.Visibility = Visibility.Collapsed;
         TriageView.BackButton.Visibility = Visibility.Visible;
         CopilotView.BackButton.Visibility = Visibility.Visible;
 
         // Triage and From Copilot start 8 % down; From Copilot ends with its content.
         var top = Math.Round(ActualHeight * 0.08);
-        CopilotView.VerticalAlignment = wide ? VerticalAlignment.Top : VerticalAlignment.Stretch;
-        TriageView.Margin = CopilotView.Margin = wide ? new Thickness(0, top, 0, 0) : default;
+        CopilotView.VerticalAlignment = VerticalAlignment.Top;
+        TriageView.Margin = CopilotView.Margin = new Thickness(0, top, 0, 0);
 
         // Back stays at the workspace's top left while the column under it is centred.
-        var left = wide ? Math.Max(0, Math.Floor((workspace - Column.Margin.Left - Column.Margin.Right - column) / 2)) : 0;
+        var left = Math.Max(0, Math.Floor((workspace - Column.Margin.Left - Column.Margin.Right - column) / 2));
         foreach (var back in new[]
         {
             DetailView.BackButton, AllTasksView.BackButton, TriageView.BackButton,
@@ -278,8 +226,6 @@ public partial class MainWindow : Window
     protected override void OnSourceInitialized(EventArgs e)
     {
         base.OnSourceInitialized(e);
-        // After base, whose SourceInitialized adds ScreenPlacement's hook: the newest runs first, and that one takes WM_SIZING.
-        HwndSource.FromHwnd(new WindowInteropHelper(this).Handle)?.AddHook(OnMoveOrSize);
         Controls.MaximiseFrame.Attach(this);
     }
 
@@ -462,7 +408,7 @@ public partial class MainWindow : Window
         if (focusWrapUp) screen = Screen.Plan;
         if (screen == Screen.Plan) screen = Screen.Now; // Today lives on Now, beside the card
         if (screen == Screen.AllTasks && !(preloaded && Screen == Screen.Detail && _detailFrom == Screen.AllTasks)) AllTasksView.ForgetPlace(); // opened fresh, not Back
-        if (screen == Screen.AllTasks && Screen != screen && Layout.IsWide) _detail?.Clear(); // never the last task while the list loads
+        if (screen == Screen.AllTasks && Screen != screen) _detail?.Clear(); // never the last task while the list loads
         Screen = screen;
         _navigations++;
         _onTask = false;
@@ -485,7 +431,7 @@ public partial class MainWindow : Window
     /// <summary>Wide Now shows Today's plan and Done today beside the card: made when Now comes up (the first time, after one
     /// that failed, or for the end-of-day reminder), remade otherwise, so the page is never blanked while it reloads.</summary>
     private Task LoadTodayAsync(bool wrapUp = false) =>
-        _plan is not { } plan || !Layout.IsWide ? Task.CompletedTask
+        _plan is not { } plan ? Task.CompletedTask
         : wrapUp || !plan.HasPlan && !plan.HasStatus ? plan.LoadAsync(wrapUp) : plan.RefreshAsync();
 
     /// <summary>A task changed: remakes Today beside the card, only for a window someone sees on Now (no calendar read while hidden).</summary>
@@ -494,7 +440,7 @@ public partial class MainWindow : Window
 
     private void ShowViews()
     {
-        _side = _detail is not null && Layout.IsWide && Screen == Screen.AllTasks;
+        _side = _detail is not null && Screen == Screen.AllTasks;
         NowView.Visibility = Screen == Screen.Now ? Visibility.Visible : Visibility.Collapsed;
         TriageView.Visibility = Screen == Screen.Triage ? Visibility.Visible : Visibility.Collapsed;
         AllTasksView.Visibility = Screen == Screen.AllTasks ? Visibility.Visible : Visibility.Collapsed;

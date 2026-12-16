@@ -490,7 +490,7 @@ public partial class NowView : UserControl
     private void OnMoreClick(object sender, RoutedEventArgs e) =>
         OpenMoreMenu((FrameworkElement)sender, fromKeyboard: Keyboard.IsKeyDown(Key.Enter) || Keyboard.IsKeyDown(Key.Space));
 
-    /// <summary>The More menu: the snooze choices, "Pick a day…", the effort, "Set status", then "Add update…" and "Draft a reply…", then "Not for me". From the keyboard the first item
+    /// <summary>The More menu: the snooze choices, "Pick a day…", the effort, "Set status", then "Add update…" and "Draft a reply…", then "Dismiss" and "Not for me". From the keyboard the first item
     /// takes focus, so arrows, Enter and Esc work straight away.</summary>
     private void OpenMoreMenu(FrameworkElement anchor, bool fromKeyboard)
     {
@@ -542,7 +542,12 @@ public partial class NowView : UserControl
             menu.Items.Add(reply);
         }
         menu.Items.Add(new Separator());
-        var notMine = new MenuItem { Header = "Not for me", InputGestureText = "N" };
+        var dismiss = new MenuItem { Header = "Dismiss", ToolTip = "Drop just this task (keeps watching this thread)" };
+        AutomationProperties.SetAutomationId(dismiss, "MoreMenu.Dismiss");
+        dismiss.Click += (_, _) => vm.DismissCommand.Execute(null);
+        menu.Items.Add(dismiss);
+        var notMine = new MenuItem { Header = "Not for me", InputGestureText = "N", ToolTip = "Drop this task, mute future asks on this thread, and teach Task" };
+        AutomationProperties.SetAutomationId(notMine, "MoreMenu.NotForMe");
         notMine.Click += (_, _) => vm.NotMineCommand.Execute(null);
         menu.Items.Add(notMine);
         if (fromKeyboard) menu.Opened += (_, _) => (menu.Items[0] as MenuItem)?.Focus();

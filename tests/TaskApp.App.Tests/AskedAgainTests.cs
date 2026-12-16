@@ -145,13 +145,13 @@ public class AskedAgainTests
         var badge = t.Find<Border>("Triage.AskedAgain");
         Assert.True(badge.IsVisible);
         Assert.StartsWith("Asked again by Jo Park,", AutomationProperties.GetName((TextBlock)badge.Child));
-        var chasedSizes = new[] { "Triage.Keep", "Triage.Snooze", "Triage.NotForMe", "Triage.Done" }
+        var chasedSizes = new[] { "Triage.Keep", "Triage.Snooze", "Triage.Dismiss", "Triage.NotForMe", "Triage.Done" }
             .Select(id => t.Find<Button>(id).RenderSize).ToArray();
 
         await t.Press("Triage.Keep");
         await t.Settle();
         Assert.DoesNotContain("Triage.AskedAgain", Ids(t));
-        var plainSizes = new[] { "Triage.Keep", "Triage.Snooze", "Triage.NotForMe", "Triage.Done" }
+        var plainSizes = new[] { "Triage.Keep", "Triage.Snooze", "Triage.Dismiss", "Triage.NotForMe", "Triage.Done" }
             .Select(id => t.Find<Button>(id).RenderSize).ToArray();
         Assert.Equal(chasedSizes, plainSizes);
     });

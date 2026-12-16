@@ -1,7 +1,6 @@
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
-using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
 using TaskApp.App.Rituals;
@@ -102,7 +101,7 @@ public class TriageLayoutTests
     {
         await t.Show(height, closed);
 
-        foreach (var id in new[] { "Triage.Keep", "Triage.Snooze", "Triage.NotForMe", "Triage.Done" })
+        foreach (var id in new[] { "Triage.Keep", "Triage.Snooze", "Triage.Dismiss", "Triage.NotForMe", "Triage.Done" })
             t.AssertInView(t.Find<Button>(id));
     });
 
@@ -117,34 +116,6 @@ public class TriageLayoutTests
         var keep = t.Find<Button>("Triage.Keep");
         Assert.InRange(t.Top(keep) - t.Top(scroll) - scroll.ActualHeight, 15, 17); // directly under the content
         Assert.True(t.Top(keep) < 600, $"Keep is pinned to the bottom: {t.Top(keep)}");
-    });
-
-    [Fact(Skip = NarrowGone.Reason)]
-    public void In_a_short_window_the_content_scrolls_by_keyboard_and_by_the_wheel_over_the_preview() => Run(1, async t =>
-    {
-        await t.Show(420, closed: false);
-        var scroll = t.Scroll;
-        Assert.True(scroll.ScrollableHeight > 0, "nothing to scroll");
-        Assert.True(scroll.Focusable && KeyboardNavigation.GetIsTabStop(scroll), "the scrolling part is no tab stop");
-
-        var preview = t.Find<TextBox>("Triage.PreviewText");
-        preview.ScrollToEnd(); // the box itself has nothing more to give
-        await t.Settle();
-        // Where the pointer is over the text: inside the box's own ScrollViewer, which must not swallow the wheel.
-        var text = (UIElement)preview.InputHitTest(new Point(20, 8));
-        text.RaiseEvent(new MouseWheelEventArgs(Mouse.PrimaryDevice, 0, -120) { RoutedEvent = UIElement.MouseWheelEvent });
-        await t.Settle();
-        Assert.True(scroll.VerticalOffset > 0, "the wheel stopped at the preview");
-
-        scroll.ScrollToTop();
-        await t.Vm.OpenInOutlookCommand.ExecuteAsync(); // no mail there: a line appears under the link, below what shows
-        await t.Settle();
-        var line = t.Find<TextBlock>(null, "OpenLine");
-        Assert.InRange(t.Top(line) + line.ActualHeight, t.Top(scroll), t.Top(scroll) + scroll.ActualHeight + 1);
-
-        await t.Vm.KeepCommand.ExecuteAsync();
-        await t.Settle();
-        Assert.Equal(0, scroll.VerticalOffset); // the next card starts at its title
     });
 
     internal sealed class Gated : IMailPreview

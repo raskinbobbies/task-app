@@ -27,7 +27,6 @@ public partial class AllTasksView : UserControl
         GotKeyboardFocus += (_, e) =>
         {
             if (e.NewFocus is not Button { Name: "ShowMoreButton" }) _moreFocused = false;
-            _returnTo = null;
         };
         // "/" by what it types, so it works on layouts where it needs Shift. In the search box it is just a character.
         PreviewTextInput += (_, e) =>
@@ -152,7 +151,7 @@ public partial class AllTasksView : UserControl
         if (MainAction is { } target) Shell.DeferredFocus.InActiveWindow(this, target);
     }
 
-    public IInputElement? MainAction => Vm is null ? null : SelectedRow() ?? ReturnButton() ?? Filter;
+    public IInputElement? MainAction => Vm is null ? null : SelectedRow() ?? Filter;
 
     private IInputElement Filter => Vm?.IsFiltered == true ? ContactChip : FilterButton;
 
@@ -209,6 +208,7 @@ public partial class AllTasksView : UserControl
             if (Keyboard.Modifiers == ModifierKeys.None && vm.EscapeInSearch(SearchBox.Text)) e.Handled = true;
             if (e.Handled) return;
         }
+        if (Keyboard.FocusedElement is TextBoxBase && Keyboard.FocusedElement != SearchBox) return;
         if (Keyboard.Modifiers != ModifierKeys.None) return;
         if (e.Key == Key.Escape)
         {
@@ -294,5 +294,44 @@ public partial class AllTasksView : UserControl
         Shell.HeldKeys.IgnoreRepeats(menu); // the Enter that opened it, still held, must not choose the focused contact
         _menu = menu;
         menu.IsOpen = true;
+    }
+
+    private void OnCategoryFilterClick(object sender, RoutedEventArgs e)
+    {
+        if (Vm is not { } vm) return;
+        var menu = new ContextMenu { PlacementTarget = CategoryFilterButton, Placement = PlacementMode.Bottom, MaxHeight = 360 };
+        var allItem = new MenuItem { Header = "All categories", IsCheckable = true, IsChecked = !vm.IsCategoryFiltered };
+        allItem.Click += (_, _) => _ = vm.ChooseCategoryAsync(null);
+        menu.Items.Add(allItem);
+        foreach (var cat in vm.Categories)
+        {
+            var item = new MenuItem
+            {
+                Header = new TextBlock { Text = cat.Name, MaxWidth = 260, TextTrimming = TextTrimming.CharacterEllipsis },
+                IsCheckable = true,
+                IsChecked = cat.Id == vm.CategoryId,
+            };
+            AutomationProperties.SetAutomationId(item, "AllTasks.Category." + cat.Id.ToString("N"));
+            item.Click += (_, _) => _ = vm.ChooseCategoryAsync(cat.Id);
+            menu.Items.Add(item);
+        }
+        menu.Items.Add(new Separator());
+        var addItem = new MenuItem { Header = "+ New category" };
+        AutomationProperties.SetAutomationId(addItem, "AllTasks.Category.New");
+        addItem.Click += (_, _) => { vm.IsAddingCategory = true; Shell.DeferredFocus.InActiveWindow(this, NewCategoryBox); };
+        menu.Items.Add(addItem);
+        var manage = new MenuItem { Header = "Manage categories…", Command = vm.ManageCategoriesCommand };
+        AutomationProperties.SetAutomationId(manage, "AllTasks.Category.Manage");
+        menu.Items.Add(manage);
+        Shell.HeldKeys.IgnoreRepeats(menu);
+        _menu = menu;
+        menu.IsOpen = true;
+    }
+
+    private void OnNewCategoryKey(object sender, KeyEventArgs e)
+    {
+        if (Vm is not { } vm) return;
+        if (e.Key == Key.Enter && vm.AddCategoryCommand.CanExecute(null)) { vm.AddCategoryCommand.Execute(null); e.Handled = true; }
+        else if (e.Key == Key.Escape) { vm.IsAddingCategory = false; e.Handled = true; }
     }
 }

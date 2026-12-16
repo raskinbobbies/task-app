@@ -162,6 +162,18 @@
                 </DataTrigger>
             </Style.Triggers>
         </Style>
+        <Style x:Key="Fold.PickerCard" TargetType="Border">
+            <Setter Property="Background" Value="{DynamicResource Brush.ControlFill}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource Brush.Line}"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="CornerRadius" Value="{StaticResource Radius.Small}"/>
+            <Setter Property="Padding" Value="12,10"/>
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding Path=(SystemParameters.HighContrast)}" Value="True">
+                    <Setter Property="BorderBrush" Value="{DynamicResource Brush.Stroke}"/>
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
         <DataTemplate x:Key="TimelineLineTemplate" DataType="{x:Type now:TimelineLine}">
             <Grid>
                 <Grid.ColumnDefinitions>
@@ -330,9 +342,17 @@
                                 Command="{Binding DoneForNow.ToggleCommand}" Visibility="{Binding CanDoneForNow, Converter={StaticResource Show}}"
                                 ToolTip="Save progress and shift this task"
                                 AutomationProperties.Name="Done for now" AutomationProperties.AutomationId="Detail.DoneForNow"/>
+                        <Button Style="{StaticResource Button.Quiet}" Content="Fold into…" Margin="0,0,6,6"
+                                Command="{Binding OpenFoldPickerCommand}" Visibility="{Binding CanFold, Converter={StaticResource Show}}"
+                                ToolTip="Fold this task into another open task"
+                                AutomationProperties.Name="Fold into another task" AutomationProperties.AutomationId="Detail.FoldInto"/>
+                        <Button Style="{StaticResource Button.Ghost}" Content="Dismiss" Margin="0,0,6,6"
+                                Command="{Binding DismissCommand}" Visibility="{Binding CanDismiss, Converter={StaticResource Show}}"
+                                ToolTip="Drop just this task (keeps watching this thread)"
+                                AutomationProperties.Name="Dismiss" AutomationProperties.AutomationId="Detail.Dismiss"/>
                         <Button Style="{StaticResource Button.Ghost}" Content="Not for me" Margin="0,0,6,6"
                                 Command="{Binding NotForMeCommand}" Visibility="{Binding CanNotForMe, Converter={StaticResource Show}}"
-                                ToolTip="Dismiss: not for me"
+                                ToolTip="Drop this task, mute future asks on this thread, and teach Task"
                                 AutomationProperties.Name="Not for me" AutomationProperties.AutomationId="Detail.NotForMe"/>
                         <Button Style="{StaticResource Button.Secondary}" Content="Drop" Margin="0,0,6,6" ToolTip="Stop waiting for an answer"
                                 Command="{Binding DropCommand}" Visibility="{Binding IsOpenAsk, Converter={StaticResource Show}}"
@@ -349,6 +369,42 @@
                     </WrapPanel>
                     <local:DoneForNowStrip x:Name="DoneForNowStrip" DataContext="{Binding DoneForNow}" Margin="0,12,0,0"
                                            IsVisibleChanged="OnDoneForNowVisibleChanged"/>
+                    <Border x:Name="FoldPicker" Style="{StaticResource Fold.PickerCard}" Margin="0,12,0,0"
+                            Visibility="{Binding FoldPickerOpen, Converter={StaticResource Show}}"
+                            IsVisibleChanged="OnFoldPickerVisibleChanged"
+                            AutomationProperties.AutomationId="Detail.Fold.Strip" KeyboardNavigation.TabNavigation="Local">
+                        <StackPanel>
+                            <DockPanel Margin="0,0,0,8">
+                                <Button DockPanel.Dock="Right" Style="{StaticResource Button.Ghost.Small}" Content="Cancel"
+                                        Command="{Binding CancelFoldPickerCommand}" ToolTip="Cancel (Esc)" AutomationProperties.AutomationId="Detail.Fold.Cancel"/>
+                                <TextBlock Style="{StaticResource Text.Label}" Text="Fold into another open task" VerticalAlignment="Center"/>
+                            </DockPanel>
+                            <TextBox x:Name="FoldSearchBox" Text="{Binding FoldQuery, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="False"
+                                     Padding="10,6" ui:Placeholder.Text="Search open tasks…"
+                                     AutomationProperties.AutomationId="Detail.Fold.Query" AutomationProperties.Name="Search open tasks to fold into"/>
+                            <TextBlock Style="{StaticResource Text.Hint}" Text="{Binding FoldEmptyText}" Margin="2,8,0,2"
+                                       Visibility="{Binding HasFoldEmpty, Converter={StaticResource Show}}"
+                                       AutomationProperties.LiveSetting="Polite" AutomationProperties.AutomationId="Detail.Fold.Empty"/>
+                            <ScrollViewer MaxHeight="220" Margin="0,6,0,0" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                                          Focusable="False" Visibility="{Binding HasFoldCandidates, Converter={StaticResource Show}}">
+                                <ItemsControl ItemsSource="{Binding FoldCandidates}" Focusable="False" AutomationProperties.AutomationId="Detail.Fold.List">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate DataType="{x:Type now:FoldCandidate}">
+                                            <Button Style="{StaticResource Button.Row}" Padding="8,6" Margin="0,1,0,1"
+                                                    Command="{Binding DataContext.FoldIntoCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                    CommandParameter="{Binding}" AutomationProperties.Name="{Binding FoldName}" AutomationProperties.AutomationId="Detail.Fold.Item">
+                                                <StackPanel>
+                                                    <TextBlock Style="{StaticResource Text.Body}" Text="{Binding Summary}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap"/>
+                                                    <TextBlock Style="{StaticResource Text.Hint}" Text="{Binding Meta}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap"
+                                                               Visibility="{Binding HasMeta, Converter={StaticResource Show}}"/>
+                                                </StackPanel>
+                                            </Button>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </ScrollViewer>
+                        </StackPanel>
+                    </Border>
                     <StackPanel Orientation="Horizontal" Margin="0,12,0,0" Visibility="{Binding HasUndo, Converter={StaticResource Show}}">
                         <TextBlock Text="{Binding UndoText}" VerticalAlignment="Center" AutomationProperties.AutomationId="Detail.UndoText"
                                    Foreground="{DynamicResource Brush.Muted}" FontSize="{DynamicResource Font.Small}" LineHeight="{DynamicResource Line.Small}"
@@ -379,6 +435,20 @@
                                 </DataTemplate>
                             </ItemsControl.ItemTemplate>
                         </ItemsControl>
+                    </StackPanel>
+
+                    <!-- Category: compact picker row ("None" clears) for open and closed tasks alike. -->
+                    <StackPanel Orientation="Horizontal" Margin="0,10,0,0" VerticalAlignment="Center">
+                        <TextBlock Style="{StaticResource Text.Muted}" Text="Category:" VerticalAlignment="Center" Margin="2,0,8,0"/>
+                        <Button x:Name="CategoryButton" Style="{StaticResource Button.Secondary}" Padding="10,4" Click="OnCategoryClick"
+                                ToolTip="Set or clear this task's category"
+                                AutomationProperties.AutomationId="Detail.Category"
+                                AutomationProperties.Name="{Binding CategoryLabel, StringFormat='Category: {0}. Opens a menu'}">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="{Binding CategoryLabel}" MaxWidth="220" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+                                <ui:Icon Data="{StaticResource Icon.ChevronDown}" Size="16" Margin="4,0,-2,0" VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </Button>
                     </StackPanel>
 
                     <!-- The comment box: the one place to write. Add is the page's one primary button. -->

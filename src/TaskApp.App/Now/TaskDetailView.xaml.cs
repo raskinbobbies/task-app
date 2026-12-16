@@ -32,6 +32,7 @@ public partial class TaskDetailView : UserControl
 
     private UIElement? _focused;
     private bool _side;
+    private ContextMenu? _categoryMenu;
 
     /// <summary>Wide All tasks: the page fills the sheet beside the list. The list has Back, and the text is centred at 680.</summary>
     public bool Side
@@ -191,8 +192,10 @@ public partial class TaskDetailView : UserControl
         }
         else if (e.Key == Key.Escape && Keyboard.Modifiers == ModifierKeys.None)
         {
-            // The first Esc closes the Done for now strip, then empties a draft, then closes the Copilot panel, then goes back.
-            if (vm.DoneForNow.IsOpen) vm.DoneForNow.Close();
+            // The first Esc closes an open menu, the fold picker, or Done for now strip, then empties a draft, then closes Copilot, then goes back.
+            if (_categoryMenu?.IsOpen == true) _categoryMenu.IsOpen = false;
+            else if (vm.FoldPickerOpen) vm.CancelFoldPickerCommand.Execute(null);
+            else if (vm.DoneForNow.IsOpen) vm.DoneForNow.Close();
             else if (vm.HasComment) vm.CommentText = string.Empty;
             else if (vm.Ask is { IsOpen: true } ask) ask.IsOpen = false;
             else if (vm.CanGoBack) vm.CloseCommand.Execute(null);
@@ -208,9 +211,41 @@ public partial class TaskDetailView : UserControl
         else Shell.DeferredFocus.InActiveWindow(this, DoneForNowStrip.FocusNote);
     }
 
+    private void OnFoldPickerVisibleChanged(object sender, DependencyPropertyChangedEventArgs e)
+    {
+        if (e.NewValue is not true) Shell.DeferredFocus.RepairIfLost(this, () => MainAction);
+        else Shell.DeferredFocus.InActiveWindow(this, FoldSearchBox);
+    }
+
     /// <summary>Pressing the chip sets it; "No status" clears it (the view model decides).</summary>
     private void OnStatusClick(object sender, RoutedEventArgs e) =>
         Vm?.SetStatusCommand.Execute(((FrameworkElement)sender).DataContext);
+
+    private void OnCategoryClick(object sender, RoutedEventArgs e)
+    {
+        if (Vm is not { } vm) return;
+        var menu = new ContextMenu { PlacementTarget = CategoryButton, Placement = PlacementMode.Bottom, MaxHeight = 320 };
+        foreach (var choice in vm.CategoryChoices)
+        {
+            var item = new MenuItem
+            {
+                Header = new TextBlock { Text = choice.Label, MaxWidth = 260, TextTrimming = TextTrimming.CharacterEllipsis },
+                IsCheckable = true,
+                IsChecked = choice.IsCurrent,
+                Command = vm.SetCategoryCommand,
+                CommandParameter = choice,
+            };
+            AutomationProperties.SetAutomationId(item, "Detail." + choice.AutomationId);
+            menu.Items.Add(item);
+        }
+        menu.Items.Add(new Separator());
+        var manage = new MenuItem { Header = "Manage categories…", Command = vm.ManageCategoriesCommand };
+        AutomationProperties.SetAutomationId(manage, "Detail.Category.Manage");
+        menu.Items.Add(manage);
+        Shell.HeldKeys.IgnoreRepeats(menu);
+        _categoryMenu = menu;
+        menu.IsOpen = true;
+    }
 
     /// <summary>Back to writing: Add was pressed (either of its two looks), so the next update starts in the box.</summary>
     private void OnAddClick(object sender, RoutedEventArgs e) => Shell.DeferredFocus.InActiveWindow(this, CommentBox);

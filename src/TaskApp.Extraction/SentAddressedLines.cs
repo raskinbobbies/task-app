@@ -233,8 +233,9 @@ public static partial class SentAddressedLines
                     || next.Index != gEnd)
                     break;
                 var nextName = next.Groups["n"].Value.TrimStart('@').Trim();
-                if (StartsWithNotAName(nextName)
-                    || (!IsGroupWord(nextName) && AskedOfMatch.Recipient(nextName, recipients, owners, addrs) is null))
+                if (!IsGroupWord(nextName)
+                    && (nextName.Length == 0 || !char.IsUpper(nextName[0]) || StartsWithNotAName(nextName)
+                        || AskedOfMatch.Recipient(nextName, recipients, owners, addrs) is null))
                     break;
                 (gRec, gGrp) = (null, true);
                 gEnd = next.Index + next.Length;
@@ -246,7 +247,7 @@ public static partial class SentAddressedLines
         foreach (Match m in ListOpener().Matches(line))
         {
             var names = m.Groups["n"].Captures.Select(c => c.Value.TrimStart('@').Trim()).ToList();
-            if (names.Count < 2 || names.Any(StartsWithNotAName)) continue;
+            if (names.Count < 2 || names.Any(n => !IsGroupWord(n) && StartsWithNotAName(n))) continue;
             if (!names.Any(n => IsGroupWord(n) || AskedOfMatch.Recipient(n, recipients, owners, addrs) is not null)) continue;
             found.RemoveAll(f => f.Index >= m.Index && f.Index < m.Index + m.Length);
             found.Add((m.Index, m.Index + m.Length, null, true));
@@ -256,9 +257,9 @@ public static partial class SentAddressedLines
         {
             if (found.Any(f => m.Index >= f.Index && m.Index < f.End)) continue;
             var name = m.Groups["n"].Value.Trim();
+            if (IsGroupWord(name)) { found.Add((m.Index, m.Index + m.Length, null, true)); continue; }
             if (StartsWithNotAName(name)) continue;
-            if (IsGroupWord(name)) found.Add((m.Index, m.Index + m.Length, null, true));
-            else if (AskedOfMatch.Recipient(name, recipients, owners, addrs) is { } rec)
+            if (AskedOfMatch.Recipient(name, recipients, owners, addrs) is { } rec)
                 found.Add((m.Index, m.Index + m.Length, rec, false));
         }
 
@@ -269,16 +270,17 @@ public static partial class SentAddressedLines
         string raw, List<string> recipients, List<string> owners, List<string> addrs, out string? recipient, out bool isGroup)
     {
         (recipient, isGroup) = (null, false);
-        if (string.IsNullOrWhiteSpace(raw) || StartsWithNotAName(raw)) return false;
+        if (string.IsNullOrWhiteSpace(raw)) return false;
         if (IsGroupWord(raw)) { isGroup = true; return true; }
+        if (StartsWithNotAName(raw)) return false;
         if (!ExplicitConjunction().IsMatch(raw) && AskedOfMatch.Recipient(raw, recipients, owners, addrs) is { } match)
         {
             recipient = match;
             return true;
         }
         var segments = MultiNameSep().Split(raw).Select(s => s.Trim().TrimStart('@').Trim()).Where(s => s.Length > 0).ToList();
-        if (segments.Count >= 2 && segments.All(s => !StartsWithNotAName(s)
-            && (IsGroupWord(s) || AskedOfMatch.Recipient(s, recipients, owners, addrs) is not null)))
+        if (segments.Count >= 2 && segments.All(s => IsGroupWord(s)
+            || (!StartsWithNotAName(s) && AskedOfMatch.Recipient(s, recipients, owners, addrs) is not null)))
         {
             isGroup = true;
             return true;
@@ -329,7 +331,7 @@ public static partial class SentAddressedLines
     [GeneratedRegex(@"\s*,\s*(?:(?i:and|or|und|oder)\s+|&\s*)?|\s+(?i:and|or|und|oder)\s+|\s*[&/+]\s*")]
     private static partial Regex MultiNameSep();
 
-    [GeneratedRegex(@"(?:(?i:and|or|und|oder)\s+|&\s*)?(?<n>@?\p{Lu}[\p{L}\p{M}'’-]*(?: \p{Lu}[\p{L}\p{M}'’-]*){0,2})\s*(?:[,:]|\s[-—–])\s*(?=\S)")]
+    [GeneratedRegex(@"(?:(?i:and|or|und|oder)\s+|&\s*)?(?<n>@?\p{Lu}[\p{L}\p{M}'’-]*(?: \p{Lu}[\p{L}\p{M}'’-]*){0,2}|@?\p{Ll}[\p{L}\p{M}'’-]*)\s*(?:[,:]|\s[-—–])\s*(?=\S)")]
     private static partial Regex NextGreetingRecipient();
 
     [GeneratedRegex(@"<<<\s*MESSAGE|MESSAGE\s*>>>", RegexOptions.IgnoreCase)]

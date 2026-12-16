@@ -2,6 +2,7 @@ using System.Collections.ObjectModel;
 using System.Text.RegularExpressions;
 using TaskApp.Ui;
 using TaskApp.Core;
+using TaskApp.Extraction;
 using TaskApp.Ui.Copilot;
 
 namespace TaskApp.Ui.Now;
@@ -121,6 +122,7 @@ public sealed class NowViewModel : Observable
         KeepGoingCommand = new AsyncCommand(() => StartFocus(openWorkspace: false), () => ShowCard && !IsWaiting);
         StopFocusCommand = new AsyncCommand(StopFocus);
         DoneCommand = new AsyncCommand(() => Act((s, id) => s.Done(id), "Done"), () => ShowCard);
+        DismissCommand = new AsyncCommand(() => Act((s, id) => s.Drop(id), "Dismissed"), () => ShowCard && !IsWaiting);
         NotMineCommand = new AsyncCommand(() =>
         {
             var drop = IsWaiting; // read here, on the UI thread: a waiting task is dropped, an owed one is "not for me"
@@ -308,12 +310,16 @@ public sealed class NowViewModel : Observable
         SyncPreview();
     }
 
+    /// <summary>Wires the optional local AI summarizer for the idle card's live mail preview.</summary>
+    public void UseSummarizer(IMailSummarizer? summarizer, Func<string, string?>? subjectOf = null) =>
+        Preview.UseSummarizer(summarizer, subjectOf);
+
     /// <summary>The idle card's mail preview, held in memory for that card only: another card or a focus clears it.</summary>
     public MailPreviewViewModel Preview { get; }
 
     private void SyncPreview()
     {
-        if (IsIdle && _top is { } top) Preview.Load(top.Item.Id, TaskMail.PreviewIdOf(top.Item));
+        if (IsIdle && _top is { } top) Preview.Load(top.Item.Id, TaskMail.PreviewIdOf(top.Item), top.Item.Summary);
         else Preview.Clear();
     }
 
@@ -340,6 +346,8 @@ public sealed class NowViewModel : Observable
     public AsyncCommand KeepGoingCommand { get; }
     public AsyncCommand StopFocusCommand { get; }
     public AsyncCommand DoneCommand { get; }
+    /// <summary>"Dismiss": drops just this owed task without muting future asks on the conversation, with Undo.</summary>
+    public AsyncCommand DismissCommand { get; }
     public AsyncCommand NotMineCommand { get; }
 
     /// <summary>Parameter: a <see cref="SnoozeChoice"/> from <see cref="SnoozeChoices"/>.</summary>
@@ -975,7 +983,7 @@ public sealed class NowViewModel : Observable
         Raise(string.Empty);
         SyncPreview();
         DoneForNow.RaiseCanExecuteChanged();
-        foreach (var c in new[] { StartFocusCommand, KeepGoingCommand, DoneCommand, NotMineCommand, SnoozeCommand, SnoozeTomorrowCommand,
+        foreach (var c in new[] { StartFocusCommand, KeepGoingCommand, DoneCommand, DismissCommand, NotMineCommand, SnoozeCommand, SnoozeTomorrowCommand,
                      SetEffortCommand, UndoCommand, RetryCommand, OpenInOutlookCommand, OpenLatestInThreadCommand, SetStatusCommand, OpenDetailCommand, OpenAskCopilotCommand,
                      NotYetCommand, ShowReplyCommand, ChaseCommand, OpenLatestWaitingCommand, StillWaitingCommand, OpenReplyPanelCommand })
             c.RaiseCanExecuteChanged();

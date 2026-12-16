@@ -68,6 +68,7 @@ public class MailPreviewEverywhereTests : IDisposable
         Assert.Equal("Second", vm.Summary);
         Assert.False(vm.Preview.HasPreview);
         Assert.Equal("", vm.Preview.PreviewText);
+        await Until(() => { lock (_preview.Asked) return _preview.Asked.Contains("BBB2"); });
         Assert.Contains("BBB2", _preview.Asked);
     }
 

@@ -49,7 +49,7 @@ public sealed class ListRow(TaskRow row) : Observable
     public bool IsFirst { get => _first; internal set => Set(ref _first, value); }
 
     /// <summary>What a screen reader hears for the row; it adds the position itself.</summary>
-    public string SpokenName => string.Join(". ", new[] { Row.AskedAgainSpoken, Row.Summary, Row.Explanation, Row.ReplyLine }.Where(s => s is { Length: > 0 }));
+    public string SpokenName => string.Join(". ", new[] { Row.AskedAgainSpoken, Row.CategorySpoken, Row.Summary, Row.Explanation, Row.ReplyLine }.Where(s => s is { Length: > 0 }));
 }
 
 /// <summary>Wide mode (docs/ui/WIDE-MODE.md): every section as one list with one selected row, whose task the window shows
@@ -63,7 +63,7 @@ public sealed partial class AllTasksViewModel
     private Guid? _selectedId; // outlives its row while the owner is still on that task
     private bool _filling;
     private bool _kept; // the selected task left the list but stays on the right
-    private (Guid?, string, bool) _listed; // the contact, search and Asked-again filter the rows are for
+    private (Guid?, Guid?, string, bool) _listed; // the contact, category, search and Asked-again filter the rows are for
     private CancellationTokenSource? _pause;
 
     /// <summary>Every row of the open tab in the order shown: on Tasks the open ones, then done and dropped; on Waiting on the asks you
@@ -139,9 +139,9 @@ public sealed partial class AllTasksViewModel
     }
 
     /// <summary>Puts the sections just loaded into <see cref="ListRows"/> and settles which row is selected.</summary>
-    internal void FillListRows((Guid?, string) listed) => FillListRows((listed.Item1, listed.Item2, _askedAgainOnly));
+    internal void FillListRows((Guid?, string) listed) => FillListRows((listed.Item1, _categoryId, listed.Item2, _askedAgainOnly));
 
-    internal void FillListRows((Guid?, string, bool) listed)
+    internal void FillListRows((Guid?, Guid?, string, bool) listed)
     {
         var before = ListRows.ToList();
         var wasClosed = _selected is { IsClosed: true };

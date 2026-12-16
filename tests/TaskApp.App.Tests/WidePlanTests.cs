@@ -109,64 +109,6 @@ public class WidePlanTests
         Assert.True(t.Vm.WrapUpFirst);
     });
 
-    [Theory(Skip = NarrowGone.Reason)]
-    [InlineData("Plan.Line.2.Prep.Copy")]
-    [InlineData("Plan.Copilot.Prompt")]
-    [InlineData("Plan.Copilot.Copy")]
-    public void Crossing_the_breakpoint_keeps_the_elements_focus_and_the_open_prep_and_announces_nothing(string focus) => Run(1, async t =>
-    {
-        await t.Show(440, 600);
-        Keyboard.Focus(t.Find<Button>("Plan.Back"));
-        await t.Settle();
-        t.Find<Button>("Plan.Line.2.Prep").Command.Execute(null);
-        t.Vm.IsPromptPreviewOpen = true;
-        await t.Vm.CopyPlanCommand.ExecuteAsync();
-        await t.Settle();
-        var on = t.Find<FrameworkElement>(focus);
-        Assert.Same(on, Keyboard.Focus(on));
-        var box = t.Find<TextBox>("Plan.Copilot.Prompt");
-        var prep = t.Find<TextBox>("Plan.Line.2.Prep.Prompt");
-        box.Select(5, 20);
-        var text = box.Text;
-        var said = 0;
-        void Count(UIElement _) => said++;
-        LiveRegion.Raised += Count;
-        try
-        {
-            foreach (var width in new[] { 1000, 440, 1000 })
-            {
-                await t.Resize(width);
-                Assert.Same(on, t.Find<FrameworkElement>(focus));
-                Assert.Same(on, Keyboard.FocusedElement);
-                Assert.Same(box, t.Find<TextBox>("Plan.Copilot.Prompt"));
-                Assert.Same(prep, t.Find<TextBox>("Plan.Line.2.Prep.Prompt"));
-                Assert.Equal((text, 5, 20), (box.Text, box.SelectionStart, box.SelectionLength));
-            }
-        }
-        finally { LiveRegion.Raised -= Count; }
-        Assert.Equal(0, said);
-    });
-
-    [Fact(Skip = NarrowGone.Reason)]
-    public void Below_the_breakpoint_the_page_is_one_scrolled_column_as_before() => Run(1, async t =>
-    {
-        await t.Show(1000, 600);
-        await t.Resize(899);
-        var page = t.Find<ScrollViewer>("Plan.Scroll");
-        var day = t.Find<NamedSide>(null, "DaySide");
-        var wrapUp = t.Find<NamedSide>(null, "WrapUpSide");
-        Assert.Equal(392, page.ActualWidth);
-        Assert.True(page.ScrollableHeight > 0);
-        Assert.True(t.At(wrapUp).Y > t.At(day).Y);
-        Assert.False(UIElementAutomationPeer.CreatePeerForElement(day).IsControlElement());
-        Assert.False(UIElementAutomationPeer.CreatePeerForElement(wrapUp).IsControlElement());
-
-        t.Find<FrameworkElement>("Plan.Line.1").RaiseEvent(new MouseWheelEventArgs(Mouse.PrimaryDevice, Environment.TickCount, -120)
-        { RoutedEvent = UIElement.MouseWheelEvent });
-        await t.Settle();
-        Assert.True(page.VerticalOffset > 0);
-    });
-
     [Fact]
     public void Focus_stays_in_Today_after_Carry_over_so_U_undoes_and_Esc_in_PromptBox_returns_to_toggle() => Run(1, async t =>
     {
@@ -448,12 +390,6 @@ public class WidePlanTests
         {
             protected override KeyStates GetKeyStatesFromSystem(System.Windows.Input.Key key) =>
                 key == System.Windows.Input.Key.LeftAlt ? KeyStates.Down : KeyStates.None;
-        }
-
-        public async Task Resize(double width)
-        {
-            Window.Width = width;
-            await Settle();
         }
 
         public async Task Settle()

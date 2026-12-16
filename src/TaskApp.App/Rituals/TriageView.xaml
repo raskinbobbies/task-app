@@ -14,8 +14,12 @@
             <Setter Property="Padding" Value="0,12,0,10"/>
             <Setter Property="Margin" Value="0,0,6,0"/>
             <Style.Triggers>
-                <!-- Two and two: a gap between the rows, and less padding, as two rows are tall in a low window. -->
+                <!-- Wrapped rows: a gap between the rows, and less padding, as multiple rows are tall in a low window. -->
                 <DataTrigger Binding="{Binding Columns, RelativeSource={RelativeSource AncestorType=UniformGrid}}" Value="2">
+                    <Setter Property="Margin" Value="0,0,6,6"/>
+                    <Setter Property="Padding" Value="0,4"/>
+                </DataTrigger>
+                <DataTrigger Binding="{Binding Columns, RelativeSource={RelativeSource AncestorType=UniformGrid}}" Value="3">
                     <Setter Property="Margin" Value="0,0,6,6"/>
                     <Setter Property="Padding" Value="0,4"/>
                 </DataTrigger>
@@ -25,8 +29,12 @@
             <Setter Property="Padding" Value="0,12,0,10"/>
             <Setter Property="Margin" Value="0,0,6,0"/>
             <Style.Triggers>
-                <!-- Two and two: a gap between the rows, and less padding, as two rows are tall in a low window. -->
+                <!-- Wrapped rows: a gap between the rows, and less padding, as multiple rows are tall in a low window. -->
                 <DataTrigger Binding="{Binding Columns, RelativeSource={RelativeSource AncestorType=UniformGrid}}" Value="2">
+                    <Setter Property="Margin" Value="0,0,6,6"/>
+                    <Setter Property="Padding" Value="0,4"/>
+                </DataTrigger>
+                <DataTrigger Binding="{Binding Columns, RelativeSource={RelativeSource AncestorType=UniformGrid}}" Value="3">
                     <Setter Property="Margin" Value="0,0,6,6"/>
                     <Setter Property="Padding" Value="0,4"/>
                 </DataTrigger>
@@ -205,16 +213,20 @@
                         </Grid>
                     </StackPanel>
                     </ScrollViewer>
-                        <!-- Two and two at a large Text size (OnChoicesSized). Wide, each is as wide as its text in one line. -->
-                        <local:ChoiceRow x:Name="Choices" Grid.Row="1" Columns="4" Margin="0,16,-6,0" SizeChanged="OnChoicesSized">
+                        <!-- Wraps to 3+2 or 2+2+1 when tight (OnChoicesSized). Wide, each is as wide as its text in one line. -->
+                        <local:ChoiceRow x:Name="Choices" Grid.Row="1" Columns="5" Margin="0,16,-6,0" SizeChanged="OnChoicesSized">
                             <Button x:Name="KeepButton" AutomationProperties.AutomationId="Triage.Keep" Style="{StaticResource Big.Primary}" Command="{Binding KeepCommand}"
                                     IsDefault="True" Content="Keep" ToolTip="Keep (K or Enter)" ui:ButtonIcon.Data="{StaticResource Icon.Check}"/>
                             <Button x:Name="SnoozeButton" Style="{StaticResource Big}" AutomationProperties.AutomationId="Triage.Snooze" Command="{Binding SnoozeCommand}" ToolTip="Snooze till tomorrow (S)"
                                     AutomationProperties.Name="Snooze till tomorrow">
                                 <StackPanel><TextBlock Text="Snooze" HorizontalAlignment="Center"/><TextBlock Text="till tomorrow" Style="{StaticResource Key}" TextWrapping="Wrap" TextAlignment="Center"/></StackPanel>
                             </Button>
-                            <Button Style="{StaticResource Big}" AutomationProperties.AutomationId="Triage.NotForMe" Command="{Binding NotForMeCommand}" ToolTip="Not for me (N)"
-                                    AutomationProperties.Name="Not for me">
+                            <Button Style="{StaticResource Big}" AutomationProperties.AutomationId="Triage.Dismiss" Command="{Binding DismissCommand}"
+                                    ToolTip="Drop just this task (keeps watching this thread)" AutomationProperties.Name="Dismiss">
+                                <TextBlock Text="Dismiss" TextAlignment="Center" TextWrapping="Wrap"/>
+                            </Button>
+                            <Button Style="{StaticResource Big}" AutomationProperties.AutomationId="Triage.NotForMe" Command="{Binding NotForMeCommand}"
+                                    ToolTip="Drop this task, mute future asks on this thread, and teach Task" AutomationProperties.Name="Not for me">
                                 <TextBlock Text="Not for me" TextAlignment="Center" TextWrapping="Wrap"/>
                             </Button>
                             <!-- The task was dealt with outside Task: closes it, in place of a decision (Undo brings it back). -->

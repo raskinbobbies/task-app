@@ -64,6 +64,13 @@ public partial class SettingsWindow : Window
         }, DispatcherPriority.Background);
     }
 
+    /// <summary>Opens General and focuses the New category box ("Manage categories…").</summary>
+    public void ShowCategories()
+    {
+        _vm.SelectedTab = SettingsTab.General;
+        Shell.DeferredFocus.InActiveWindow(this, () => { NewCategoryBox.BringIntoView(); Keyboard.Focus(NewCategoryBox); }, DispatcherPriority.Background);
+    }
+
     /// <summary>Up/Down (and Left/Right, Home and End) move along the left nav rail and wrap; with Ctrl, Alt or Shift
     /// held they are left alone. Ctrl+Tab and Ctrl+Shift+Tab are the TabControl's own (it also moves focus to the tab
     /// it selects).</summary>
@@ -220,6 +227,20 @@ public partial class SettingsWindow : Window
     }
 
     private void OnRecordLostFocus(object sender, KeyboardFocusChangedEventArgs e) => FieldOf(sender)?.CancelRecording();
+
+    private void OnNewCategoryKey(object sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Enter || !_vm.AddCategoryCommand.CanExecute(null)) return;
+        _vm.AddCategoryCommand.Execute(null);
+        e.Handled = true;
+    }
+
+    private void OnRenameCategoryKey(object sender, KeyEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.DataContext is not CategoryRow row) return;
+        if (e.Key == Key.Enter) { _vm.SaveRenameCategoryCommand.Execute(row); e.Handled = true; }
+        else if (e.Key == Key.Escape) { _vm.CancelRenameCategoryCommand.Execute(row); e.Handled = true; }
+    }
 
     protected override void OnClosing(CancelEventArgs e)
     {

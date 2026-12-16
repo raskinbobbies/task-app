@@ -425,6 +425,44 @@
                     <ToggleButton Style="{StaticResource Settings.Switch}" IsChecked="{Binding OpenFocusOnStart}" AutomationProperties.AutomationId="Settings.OpenFocusOnStart"
                                   Content="{x:Static vm:SettingsViewModel.OpenFocusOnStartLabel}"/>
                     <TextBlock Style="{StaticResource Settings.Help}" Text="{x:Static vm:SettingsViewModel.OpenFocusOnStartHelp}" TextWrapping="Wrap"/>
+
+                    <StackPanel Visibility="{Binding ShowCategories, Converter={StaticResource Settings.BoolVisible}}">
+                        <TextBlock Style="{StaticResource Settings.Heading}" Text="Categories"/>
+                        <TextBlock Style="{StaticResource Settings.Help}" Margin="0" Text="{x:Static vm:SettingsViewModel.CategoriesHelp}" TextWrapping="Wrap"/>
+                        <Grid Margin="0,8,0,0">
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                            <TextBox x:Name="NewCategoryBox" Text="{Binding NewCategoryName, UpdateSourceTrigger=PropertyChanged}" MaxLength="60"
+                                     ui:Placeholder.Text="New category (e.g. Finance)" PreviewKeyDown="OnNewCategoryKey"
+                                     AutomationProperties.AutomationId="Settings.Categories.New" AutomationProperties.Name="New category name"/>
+                            <Button Grid.Column="1" Margin="8,0,0,0" Style="{StaticResource Button.Secondary}" Content="Add"
+                                    Command="{Binding AddCategoryCommand}" AutomationProperties.AutomationId="Settings.Categories.Add"/>
+                        </Grid>
+                        <TextBlock Style="{StaticResource Settings.Error}" Text="{Binding CategoryError, TargetNullValue=''}" AutomationProperties.AutomationId="Settings.Categories.Error"/>
+                        <TextBlock Margin="0,8,0,0" Text="{x:Static vm:SettingsViewModel.NoCategoriesText}" AutomationProperties.AutomationId="Settings.Categories.Empty"
+                                   Visibility="{Binding HasNoCategories, Converter={StaticResource Settings.BoolVisible}}" Style="{StaticResource Settings.Help}"/>
+                        <ItemsControl ItemsSource="{Binding Categories}" Focusable="False" Margin="0,6,0,0"
+                                      AutomationProperties.Name="Task categories" AutomationProperties.AutomationId="Settings.Categories.List">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate DataType="{x:Type vm:CategoryRow}">
+                                    <Grid Margin="0,2">
+                                        <DockPanel Visibility="{Binding IsNotRenaming, Converter={StaticResource Settings.BoolVisible}}">
+                                            <Button DockPanel.Dock="Right" Style="{StaticResource Button.Icon}" ui:ButtonIcon.Data="{StaticResource Icon.Trash}" ToolTip="Delete category" VerticalAlignment="Center" Margin="4,0,0,0"
+                                                    Command="{Binding DataContext.DeleteCategoryCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}" CommandParameter="{Binding}" AutomationProperties.Name="{Binding SpokenDelete}" AutomationProperties.AutomationId="{Binding DeleteAutomationId}"/>
+                                            <Button DockPanel.Dock="Right" Style="{StaticResource Button.Ghost.Small}" Content="Rename" VerticalAlignment="Center" Margin="8,0,0,0"
+                                                    Command="{Binding DataContext.StartRenameCategoryCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}" CommandParameter="{Binding}" AutomationProperties.Name="{Binding SpokenRename}" AutomationProperties.AutomationId="{Binding RenameAutomationId}"/>
+                                            <TextBlock Text="{Binding Name}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" ToolTip="{Binding Name}"/>
+                                        </DockPanel>
+                                        <Grid Visibility="{Binding IsRenaming, Converter={StaticResource Settings.BoolVisible}}">
+                                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                            <TextBox Text="{Binding EditName, UpdateSourceTrigger=PropertyChanged}" MaxLength="60" PreviewKeyDown="OnRenameCategoryKey" AutomationProperties.Name="Rename category"/>
+                                            <Button Grid.Column="1" Margin="6,0,0,0" Style="{StaticResource Button.Secondary}" Content="Save" Command="{Binding DataContext.SaveRenameCategoryCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}" CommandParameter="{Binding}"/>
+                                            <Button Grid.Column="2" Margin="4,0,0,0" Style="{StaticResource Button.Ghost.Small}" Content="Cancel" Command="{Binding DataContext.CancelRenameCategoryCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}" CommandParameter="{Binding}"/>
+                                        </Grid>
+                                    </Grid>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
                 </StackPanel>
             </TabItem>
             <TabItem Header="Shortcuts" AutomationProperties.AutomationId="Settings.Tab.Shortcuts" AutomationProperties.Name="Shortcuts" Tag="{Binding ShortcutsHasProblem}">

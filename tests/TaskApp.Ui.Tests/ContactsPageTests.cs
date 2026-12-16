@@ -91,4 +91,77 @@ public class ContactsPageTests : IDisposable
         Assert.NotNull(jumped);
         Assert.Equal(sam.Id, jumped!.Id);
     }
+
+    [Fact]
+    public async Task Inline_add_creates_contact_with_or_without_email_sets_priority_and_displays_with_zero_tasks()
+    {
+        var changed = 0;
+        _h.Core.Changed += () => changed++;
+        var vm = new ContactsPageViewModel(_h.Core);
+        await vm.OpenAsync();
+
+        // Add with name + email + Top priority
+        await vm.ToggleAddCommand.ExecuteAsync(null);
+        Assert.Equal((true, "Normal"), (vm.IsAdding, vm.NewPriority.Label));
+        vm.NewName = "  Sarah Chen ";
+        vm.NewEmail = "Sarah.Chen@Example.Test";
+        await vm.SelectNewPriorityCommand.ExecuteAsync(vm.NewPriorities.Single(p => p.Label == "Top"));
+        await vm.SaveNewContactCommand.ExecuteAsync(null);
+
+        Assert.Equal((false, "", "", "Normal", (string?)null, "Added Sarah Chen.", 1),
+            (vm.IsAdding, vm.NewName, vm.NewEmail, vm.NewPriority.Label, vm.AddError, vm.Notice, changed));
+        var sarah = Assert.Single(vm.Rows);
+        Assert.Equal(("Sarah Chen", "sarah.chen@example.test", "sarah.chen@example.test · No open tasks", "Top"),
+            (sarah.Name, sarah.Email, sarah.DetailText, sarah.Priorities.Single(p => p.IsSelected).Label));
+        var stored = _h.Service.ContactsWithKeys().Single(c => c.Contact.Id == sarah.Id);
+        Assert.Equal((3.0, "sarah.chen@example.test"), (stored.Contact.Weight, stored.Address));
+
+        // Add name-only contact (no email, default Normal priority)
+        await vm.ToggleAddCommand.ExecuteAsync(null);
+        vm.NewName = "Priya Patel";
+        await vm.SaveNewContactCommand.ExecuteAsync(null);
+
+        Assert.Equal((2, "Added Priya Patel."), (changed, vm.Notice));
+        var priya = vm.Rows.Single(r => r.Name == "Priya Patel");
+        Assert.Equal(("", "No open tasks", "Normal"),
+            (priya.Email, priya.DetailText, priya.Priorities.Single(p => p.IsSelected).Label));
+    }
+
+    [Fact]
+    public async Task Inline_add_validates_inputs_and_cancel_clears_form()
+    {
+        AddContact("Alex Rivera", "alex.rivera@example.test", isOwner: true);
+        AddContact("Sam Rivers", "sam@example.test");
+        var changed = 0;
+        _h.Core.Changed += () => changed++;
+
+        var vm = new ContactsPageViewModel(_h.Core);
+        await vm.OpenAsync();
+        await vm.ToggleAddCommand.ExecuteAsync(null);
+
+        await vm.SaveNewContactCommand.ExecuteAsync(null);
+        Assert.Equal((true, ContactsViewModel.NeedsNameText), (vm.IsAdding, vm.AddError));
+
+        vm.NewName = "Jo Park";
+        Assert.Null(vm.AddError); // editing clears stale error
+        vm.NewEmail = "not-an-email";
+        await vm.SaveNewContactCommand.ExecuteAsync(null);
+        Assert.Equal(ContactsViewModel.BadAddressText, vm.AddError);
+
+        vm.NewEmail = "ALEX.RIVERA@example.test";
+        await vm.SaveNewContactCommand.ExecuteAsync(null);
+        Assert.Equal(ContactsViewModel.OwnAddressText, vm.AddError);
+
+        vm.NewEmail = "SAM@example.test";
+        await vm.SaveNewContactCommand.ExecuteAsync(null);
+        Assert.Equal("That email already belongs to Sam Rivers.", vm.AddError);
+
+        (vm.NewName, vm.NewEmail) = ("Alex Rivera", "");
+        await vm.SaveNewContactCommand.ExecuteAsync(null);
+        Assert.Equal(ContactsViewModel.OwnNameText, vm.AddError);
+        Assert.Equal(0, changed);
+
+        await vm.CancelAddCommand.ExecuteAsync(null);
+        Assert.Equal((false, "", "", (string?)null), (vm.IsAdding, vm.NewName, vm.NewEmail, vm.AddError));
+    }
 }

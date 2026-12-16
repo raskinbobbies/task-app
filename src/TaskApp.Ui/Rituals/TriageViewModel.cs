@@ -3,13 +3,13 @@ using TaskApp.Ui.Now;
 
 namespace TaskApp.Ui.Rituals;
 
-public enum TriageDecision { Keep, Snooze, NotForMe, Done }
+public enum TriageDecision { Keep, Snooze, Dismiss, NotForMe, Done }
 
 /// <summary>
-/// Morning triage: one New item at a time → Keep / Snooze (tomorrow morning) / Not for me, the same verbs as the Now
-/// card. A sitting stops after <see cref="SittingSize"/> decisions so it never turns into a chore; the rest wait for
-/// tomorrow unless the owner chooses to keep going. Items that arrive mid-triage are appended. The finished screen
-/// stays until the owner closes it, so the last decision can still be undone.
+/// Morning triage: one New item at a time → Keep / Snooze (tomorrow morning) / Dismiss / Not for me / Already done,
+/// the same verbs as the Now card. A sitting stops after <see cref="SittingSize"/> decisions so it never turns into a
+/// chore; the rest wait for tomorrow unless the owner chooses to keep going. Items that arrive mid-triage are appended.
+/// The finished screen stays until the owner closes it, so the last decision can still be undone.
 /// </summary>
 public sealed class TriageViewModel : Observable
 {
@@ -47,6 +47,7 @@ public sealed class TriageViewModel : Observable
         // One shared gate: K then S before Core answers must not apply two decisions to one task.
         KeepCommand = new AsyncCommand(() => Gated(() => Decide(TriageDecision.Keep)), () => !_busy && HasCurrent);
         SnoozeCommand = new AsyncCommand(() => Gated(() => Decide(TriageDecision.Snooze)), () => !_busy && HasCurrent);
+        DismissCommand = new AsyncCommand(() => Gated(() => Decide(TriageDecision.Dismiss)), () => !_busy && HasCurrent);
         NotForMeCommand = new AsyncCommand(() => Gated(() => Decide(TriageDecision.NotForMe)), () => !_busy && HasCurrent);
         UndoCommand = new AsyncCommand(() => Gated(Undo), () => !_busy && _undo.Count > 0);
         KeepGoingCommand = new AsyncCommand(() => Gated(() => { _sittingStart = _pos; return ShowAsync(); }), () => !_busy && IsPaused);
@@ -88,6 +89,8 @@ public sealed class TriageViewModel : Observable
 
     public AsyncCommand KeepCommand { get; }
     public AsyncCommand SnoozeCommand { get; }
+    /// <summary>"Dismiss": drops just this task without muting future asks on the conversation; Undo brings it back.</summary>
+    public AsyncCommand DismissCommand { get; }
     public AsyncCommand NotForMeCommand { get; }
     public AsyncCommand UndoCommand { get; }
     public AsyncCommand KeepGoingCommand { get; }
@@ -235,6 +238,7 @@ public sealed class TriageViewModel : Observable
                 {
                     TriageDecision.Keep => s.Keep(id),
                     TriageDecision.Snooze => s.SnoozeUntilTomorrowMorning(id),
+                    TriageDecision.Dismiss => s.Drop(id),
                     TriageDecision.Done => s.Done(id),
                     _ => s.NotMine(id),
                 };
@@ -344,7 +348,7 @@ public sealed class TriageViewModel : Observable
 
     private void RaiseCommands()
     {
-        foreach (var c in new[] { KeepCommand, SnoozeCommand, NotForMeCommand, UndoCommand, KeepGoingCommand, RetryCommand, OpenInOutlookCommand, OpenLatestInThreadCommand, DoneCommand })
+        foreach (var c in new[] { KeepCommand, SnoozeCommand, DismissCommand, NotForMeCommand, UndoCommand, KeepGoingCommand, RetryCommand, OpenInOutlookCommand, OpenLatestInThreadCommand, DoneCommand })
             c.RaiseCanExecuteChanged();
     }
 

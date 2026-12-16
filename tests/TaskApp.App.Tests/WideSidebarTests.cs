@@ -148,25 +148,6 @@ public class WideSidebarTests
         Assert.Equal((1, 1), (added, settings));
     });
 
-    [Fact(Skip = NarrowGone.Reason)]
-    public void Narrowing_while_focused_on_a_sidebar_button_moves_focus_to_the_active_view() => Run(async t =>
-    {
-        t.AddActive("Send weekly status");
-        await t.Now.RefreshAsync();
-        await t.Resize(1280);
-
-        var nav = t.Nav("Nav.Week");
-        Assert.Same(nav, Keyboard.Focus(nav));
-        Assert.Same(nav, Keyboard.FocusedElement);
-
-        await t.Resize(899);
-        Assert.Equal(Visibility.Collapsed, ((Border)t.Window.FindName("Sidebar")).Visibility);
-        var focused = Keyboard.FocusedElement as FrameworkElement;
-        Assert.NotNull(focused);
-        Assert.True(focused!.IsVisible);
-        Assert.True(t.Window.NowView.IsAncestorOf(focused), $"Expected focus inside NowView, got {focused.GetType().Name} {focused.Name}");
-    });
-
     [Fact]
     public void Top_level_sidebar_screens_hide_Back_and_Now_subviews_keep_it() => Run(async t =>
     {

@@ -428,4 +428,48 @@ public class ContactEditorTests : IDisposable
         Assert.Null(_store.Get(task.Id)!.ContactId);
         Assert.Equal("Team Inbox", _store.Get(task.Id)!.Requester);
     }
+
+    // ---- Proactive add ----
+
+    [Fact]
+    public void AddContact_saves_name_normalised_email_and_weight_and_matches_later_mail()
+    {
+        var added = _svc.AddContact("  Sarah Chen ", " SMTP:Sarah.Chen@Contoso.Example ", 3.0);
+        Assert.Equal(AddContactError.None, added.Error);
+        var c = Assert.IsType<Contact>(added.Contact);
+        Assert.Equal(("Sarah Chen", 3.0, true), (c.DisplayName, c.Weight, c.Confirmed));
+        Assert.Equal(["Sarah Chen"], Keys(c.Id, ContactKeyKind.Name));
+        Assert.Equal(["sarah.chen@contoso.example"], Keys(c.Id, ContactKeyKind.Address));
+
+        // Incoming email from that address resolves straight to the proactive contact and uses its weight.
+        var mail = Mail("Chen, Sarah", "sarah.chen@contoso.example");
+        Assert.Equal(c.Id, C(mail));
+
+        // Name-only contact with Normal (1.0) weight stores unset weight and attaches address on first mail.
+        var nameOnly = _svc.AddContact("Priya Patel");
+        Assert.Equal(AddContactError.None, nameOnly.Error);
+        Assert.Null(nameOnly.Contact!.Weight);
+        Assert.Empty(Keys(nameOnly.Contact.Id, ContactKeyKind.Address));
+        var priyaMail = Mail("Priya Patel", "priya@contoso.example");
+        Assert.Equal(nameOnly.Contact.Id, C(priyaMail));
+    }
+
+    [Fact]
+    public void AddContact_rejects_blank_or_invalid_name_owner_identity_malformed_and_duplicate_email()
+    {
+        var sam = _svc.AddContact("Sam Lee", "sam.lee@contoso.example", 2.0).Contact!;
+
+        Assert.Equal(AddContactError.BlankName, _svc.AddContact("   ").Error);
+        Assert.Equal(AddContactError.InvalidName, _svc.AddContact("---").Error);
+        Assert.Equal(AddContactError.OwnName, _svc.AddContact("Alex Rivera").Error);
+        Assert.Equal(AddContactError.OwnName, _svc.AddContact("Lex").Error);
+        Assert.Equal(AddContactError.OwnAddress, _svc.AddContact("alex.rivera@example.test").Error);
+        Assert.Equal(AddContactError.InvalidEmail, _svc.AddContact("Jo Park", "not-an-email").Error);
+        Assert.Equal(AddContactError.OwnAddress, _svc.AddContact("Jo Park", "ALEX.RIVERA@example.test").Error);
+
+        var dup = _svc.AddContact("Another Sam", "SAM.LEE@contoso.example");
+        Assert.Equal(AddContactError.DuplicateEmail, dup.Error);
+        Assert.Equal(sam.Id, dup.ExistingHolder?.Id);
+        Assert.Equal(2, _contacts.All().Count); // owner + Sam only; no partial writes
+    }
 }

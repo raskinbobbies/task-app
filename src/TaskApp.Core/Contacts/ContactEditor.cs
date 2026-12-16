@@ -13,6 +13,12 @@ public enum DuplicateReason
 /// <summary>Two contacts that might be one person. Never merged until the owner says so.</summary>
 public sealed record DuplicateSuggestion(Guid A, Guid B, DuplicateReason Reason);
 
+/// <summary>Why <see cref="ContactEditor.AddContact"/> refused to create a contact.</summary>
+public enum AddContactError { None, BlankName, InvalidName, OwnName, InvalidEmail, OwnAddress, DuplicateEmail }
+
+/// <summary>Outcome of <see cref="ContactEditor.AddContact"/>: either the created contact or the reason it was refused.</summary>
+public sealed record AddContactResult(Contact? Contact, AddContactError Error = AddContactError.None, Contact? ExistingHolder = null);
+
 /// <summary>What <see cref="ContactEditor.Merge"/> changed, kept in memory so <see cref="ContactEditor.Undo"/> can put
 /// it back. Nothing of it is stored.</summary>
 public sealed class MergeUndo
@@ -320,6 +326,60 @@ public sealed class ContactEditor(TaskStore store, TimeProvider clock, Action<st
         var contact = NotOwner(contactId);
         return _contacts.Update(contact with { Shared = shared, Confirmed = true, UpdatedAt = UtcNow });
     });
+
+    /// <summary>Proactively creates a confirmed contact with optional normalised email and weight (1 = unset), in one transaction.</summary>
+    public AddContactResult AddContact(string name, string? email = null, double weight = 1.0, CoreOptions? options = null)
+    {
+        if (!TaskService.ContactWeights.Contains(weight))
+            throw new ArgumentOutOfRangeException(nameof(weight), "Not one of the contact weights.");
+        return store.Atomic(() =>
+        {
+            if (Clean(name) is not { } cleanName) return new AddContactResult(null, AddContactError.BlankName);
+            string? normEmail = null;
+            if (Clean(email) is { } rawEmail && (normEmail = ContactKeys.NormalizeAddress(rawEmail)) is null)
+                return new AddContactResult(null, AddContactError.InvalidEmail);
+
+            if (ContactKeys.NormalizeAddress(cleanName) is { } nameAddr)
+            {
+                if (IsOwnerAddress(nameAddr, options)) return new AddContactResult(null, AddContactError.OwnAddress);
+                normEmail ??= nameAddr;
+            }
+            else if (!cleanName.Any(char.IsLetterOrDigit) || ContactKeys.NormalizeName(cleanName) is not { } normName)
+                return new AddContactResult(null, AddContactError.InvalidName);
+            else if (IsOwnerName(normName, options))
+                return new AddContactResult(null, AddContactError.OwnName);
+
+            if (normEmail is not null)
+            {
+                if (IsOwnerAddress(normEmail, options)) return new AddContactResult(null, AddContactError.OwnAddress);
+                if (_contacts.FindByKey(ContactKeyKind.Address, normEmail).FirstOrDefault() is { } holder)
+                    return new AddContactResult(null, AddContactError.DuplicateEmail, holder);
+            }
+
+            var now = UtcNow;
+            var contact = new Contact
+            {
+                Id = Guid.NewGuid(), DisplayName = cleanName, Weight = weight == 1 ? null : weight,
+                Confirmed = true, CreatedAt = now, UpdatedAt = now,
+            };
+            _contacts.Add(contact);
+            if (!IsAddress(cleanName))
+                _contacts.AddKey(new ContactKey(contact.Id, ContactKeyKind.Name, cleanName, ContactKeyOrigin.Owner, now));
+            if (normEmail is not null)
+                _contacts.AddKey(new ContactKey(contact.Id, ContactKeyKind.Address, normEmail, ContactKeyOrigin.Owner, now));
+            log?.Invoke($"contact added: email={(normEmail is not null ? 1 : 0)}");
+            return new AddContactResult(contact);
+        });
+    }
+
+    private bool IsOwnerAddress(string normAddress, CoreOptions? options) =>
+        options?.OwnerAddresses.Any(a => ContactKeys.NormalizeAddress(a) == normAddress) == true
+        || _contacts.FindByKey(ContactKeyKind.Address, normAddress).Any(c => c.IsOwner);
+
+    private bool IsOwnerName(string normName, CoreOptions? options) =>
+        (options is not null && options.OwnerAliases.Prepend(options.OwnerName).Any(o => ContactKeys.NormalizeName(o) == normName))
+        || (_contacts.Owner() is { } owner && (ContactKeys.NormalizeName(owner.DisplayName) == normName
+            || _contacts.Keys(owner.Id).Any(k => k.Kind != ContactKeyKind.Address && ContactKeys.NormalizeName(k.Value) == normName)));
 
     /// <summary>Deletes the contact, its keys and pairs; its tasks keep their requester text. The owner contact is
     /// refused (it is made again from settings). False if there was none.</summary>

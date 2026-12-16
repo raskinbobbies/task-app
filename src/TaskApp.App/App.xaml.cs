@@ -179,6 +179,7 @@ public partial class App : Application
         var week = new WeekViewModel(core, Clock, workdays: () => (_rituals?.Settings ?? new RitualSettings()).Workdays);
         allTasks.Closed += () => _ = _main?.SwitchTo(Screen.Now);
         allTasks.ContactsRequested += () => ShowContacts();
+        allTasks.ManageCategoriesRequested += () => { ShowSettings(); _settings?.ShowCategories(); };
         triage.Closed += () => _ = _main?.SwitchTo(Screen.Now);
         endOfDay.Closed += () => _ = _main?.SwitchTo(Screen.Now);
         week.Closed += () => _ = _main?.SwitchTo(Screen.Now);
@@ -215,6 +216,7 @@ public partial class App : Application
                 if (_main?.Screen == Screen.Contacts && _contactsPage is not null) await _contactsPage.RefreshAsync();
                 if (_main?.ShowsTask == true && _detailVm is { } detailVm) await detailVm.RefreshAsync();
                 if (_contactsVm is { } contacts) await contacts.RefreshAsync();
+                if (_settingsVm is { } settingsVm) await settingsVm.LoadCategoriesAsync();
                 await NotifyNewTriageAsync();
             }
             catch (OperationCanceledException) { } // quitting: not an error
@@ -251,10 +253,12 @@ public partial class App : Application
         _sync.Status.SetUpAddress = () => { ShowSettings(); _settings?.ShowAddresses(); };
         _sync.Status.NeedsOwnAddress = settings.OwnerAddresses.Count == 0;
         IMailOpener? mailOpener = _sync.CanOpenMail ? _sync : null; // a fake-mail run has no mailbox to open
-        triage.UseMail(id => _sync?.Session.Host?.SubjectOf(id), mailOpener);
+        Func<string, string?> subjectOf = id => _sync?.Session.Host?.SubjectOf(id);
+        triage.UseMail(subjectOf, mailOpener);
         _now.UseReplyPanel(copilotHost, id => _sync?.Session.Host?.MailOf(id)); // Draft a reply: a prompt to copy into Copilot; Task writes no draft
         triage.UsePreview(_sync.CanOpenMail ? _sync : null); // a live read of the card's mail; a fake-mail run has none
         _now.UsePreview(_sync.CanOpenMail ? _sync : null);
+        _now.UseSummarizer(_sync.CanOpenMail ? _sync.MailSummarizer : null, subjectOf);
         // "Show my reply" needs an opener even in a fake-mail run (which has no mailbox): its own writes the id it was asked for.
         _now.UseMailOpener(mailOpener, mailOpener ?? (_seams.FakeMailDir is { } fakeDir ? new RecordingMailOpener(fakeDir) : null));
         // The contacts page's Chase opens sent mail the same way (and a fake-mail run records it, as for the list).
@@ -271,8 +275,10 @@ public partial class App : Application
         _main.SettingsRequested += ShowSettings;
         // The task page: from a Now menu item or an All tasks row. A change elsewhere refreshes it while it shows.
         var detail = _detailVm = new TaskDetailViewModel(core, Clock);
+        detail.ManageCategoriesRequested += () => { ShowSettings(); _settings?.ShowCategories(); };
         detail.UseMailOpener(mailOpener);
         detail.UsePreview(_sync.CanOpenMail ? _sync : null);
+        detail.UseSummarizer(_sync.CanOpenMail ? _sync.MailSummarizer : null, subjectOf);
         detail.UseCopilot(copilotHost); // Ask Copilot about this: Copy and Paste by the owner's click; Task never calls Copilot
         _main.SetDetail(detail);
         _now.DetailRequested += id => _ = _main.ShowDetail(id);
@@ -1088,7 +1094,7 @@ public partial class App : Application
                 exePath: Environment.ProcessPath, openFile: OpenFile, resumeReading: () => _reading?.Resume(), modelInstall: _sync?.Status,
                 subfolders: _sync is { } folders ? folders.SubfolderInfo : null,
                 findOutlookAddress: _sync is { CanFindOutlookAddress: true } outlook ? outlook.FindOutlookAddressAsync : null,
-                workspaceOpener: _focusOpener);
+                workspaceOpener: _focusOpener, core: _core);
             vm.Applied += ApplySettings;
             // While a field records, Task's own shortcuts are released: Windows would otherwise swallow them (and
             // run them), so one Task already holds could never be picked for another action.
@@ -1357,6 +1363,8 @@ public partial class App : Application
             catch (Exception ex) { AppLog.Error("exit: usage log", ex); }
             BusyActivity.Meter = null;
             // Stop sync first (it writes tasks), then release the model, the queue and Outlook's COM objects.
+            _now?.Preview.Dispose();
+            _detailVm?.Preview.Dispose();
             try
             {
                 var limit = ExitLimit(ExitTimeouts.Sync);

@@ -29,6 +29,19 @@ public sealed class ContactPriorityChip(ContactPageRow owner, string label, doub
     }
 }
 
+/// <summary>One priority chip in the inline "Add contact" form (Low / Normal / High / Top).</summary>
+public sealed class NewContactPriorityChip(PriorityTier tier, bool isSelected) : Observable
+{
+    private bool _selected = isSelected;
+
+    public PriorityTier Tier { get; } = tier;
+    public string Label => Tier.Label;
+    public double Weight => Tier.Weight;
+    public string AutomationId => $"ContactsPage.NewPriority.{Label}";
+    public string SpokenName => $"Set new contact priority to {Label}";
+    public bool IsSelected { get => _selected; set => Set(ref _selected, value); }
+}
+
 /// <summary>One contact on the Contacts sidebar page: name, email, quiet task counts, plain-English priority, and a View tasks link.</summary>
 public sealed class ContactPageRow
 {
@@ -95,6 +108,8 @@ public sealed class ContactsPageViewModel : Observable
         new("Top", 3.0),
     ];
 
+    public static PriorityTier DefaultPriority => PriorityTiers[1];
+
     /// <summary>Maps any stored weight (including legacy 1.5 or null) onto the nearest plain-English tier without crashing.</summary>
     public static double MapWeightToTier(double? weight) => weight switch
     {
@@ -112,10 +127,17 @@ public sealed class ContactsPageViewModel : Observable
     private int _refresh;
     private string? _loadError;
     private string? _saveError;
+    private string? _notice;
+    private bool _isAdding;
+    private string _newName = string.Empty;
+    private string _newEmail = string.Empty;
+    private PriorityTier _newPriority = DefaultPriority;
+    private string? _addError;
 
     public ContactsPageViewModel(CoreGateway core)
     {
         _core = core;
+        NewPriorities = [.. PriorityTiers.Select(t => new NewContactPriorityChip(t, t == _newPriority))];
         ClearSearchCommand = new AsyncCommand(() => { SearchText = string.Empty; return Task.CompletedTask; }, () => HasSearch);
         CloseCommand = new AsyncCommand(() => { Closed?.Invoke(); return Task.CompletedTask; });
         SetPriorityCommand = new AsyncCommand(p => SetPriorityAsync(p as ContactPriorityChip));
@@ -124,16 +146,30 @@ public sealed class ContactsPageViewModel : Observable
             if (p is ContactPageRow row) ContactTasksRequested?.Invoke(row.ToChoice());
             return Task.CompletedTask;
         });
+        ToggleAddCommand = new AsyncCommand(() => { ToggleAdd(); return Task.CompletedTask; });
+        CancelAddCommand = new AsyncCommand(() => { ResetAddForm(open: false); return Task.CompletedTask; });
+        SaveNewContactCommand = new AsyncCommand(SaveNewContactAsync);
+        SelectNewPriorityCommand = new AsyncCommand(p =>
+        {
+            if (p is NewContactPriorityChip chip) NewPriority = chip.Tier;
+            else if (p is PriorityTier tier) NewPriority = tier;
+            return Task.CompletedTask;
+        });
     }
 
     public event Action? Closed;
     public event Action<ContactChoice>? ContactTasksRequested;
 
     public ObservableCollection<ContactPageRow> Rows { get; } = [];
+    public IReadOnlyList<NewContactPriorityChip> NewPriorities { get; }
     public AsyncCommand ClearSearchCommand { get; }
     public AsyncCommand CloseCommand { get; }
     public AsyncCommand SetPriorityCommand { get; }
     public AsyncCommand ViewTasksCommand { get; }
+    public AsyncCommand ToggleAddCommand { get; }
+    public AsyncCommand CancelAddCommand { get; }
+    public AsyncCommand SaveNewContactCommand { get; }
+    public AsyncCommand SelectNewPriorityCommand { get; }
 
     public string SearchText
     {
@@ -156,16 +192,45 @@ public sealed class ContactsPageViewModel : Observable
         ? $"No contacts match \u201c{_search.Trim()}\u201d."
         : "No contacts yet. Task adds the people who ask you for things.";
 
+    public bool IsAdding { get => _isAdding; private set => Set(ref _isAdding, value); }
+
+    public string NewName
+    {
+        get => _newName;
+        set { if (Set(ref _newName, value ?? string.Empty)) ClearAddError(); }
+    }
+
+    public string NewEmail
+    {
+        get => _newEmail;
+        set { if (Set(ref _newEmail, value ?? string.Empty)) ClearAddError(); }
+    }
+
+    public PriorityTier NewPriority
+    {
+        get => _newPriority;
+        set
+        {
+            var tier = PriorityTiers.First(t => t.Weight == MapWeightToTier(value?.Weight));
+            if (!Set(ref _newPriority, tier)) return;
+            foreach (var chip in NewPriorities) chip.IsSelected = chip.Tier == tier;
+        }
+    }
+
+    public string? AddError => _addError;
+    public bool HasAddError => _addError is not null;
+    public string? Notice => _notice;
+    public bool HasNotice => _notice is not null;
     public string? Status => _saveError ?? _loadError;
     public bool HasStatus => Status is not null;
 
     public Task OpenAsync()
     {
-        _saveError = null;
+        _saveError = _notice = null;
         _search = string.Empty;
-        Raise(nameof(SearchText));
-        Raise(nameof(HasSearch));
+        ResetAddForm(open: false);
         ClearSearchCommand.RaiseCanExecuteChanged();
+        Raise(string.Empty);
         return RefreshAsync();
     }
 
@@ -224,6 +289,7 @@ public sealed class ContactsPageViewModel : Observable
     {
         if (chip is null) return;
         _saveError = null;
+        _notice = null;
         try
         {
             var saved = await _core.ActAsync(s => s.SetContactWeight(chip.Owner.Id, chip.Weight));
@@ -244,5 +310,73 @@ public sealed class ContactsPageViewModel : Observable
         }
         Raise(nameof(Status));
         Raise(nameof(HasStatus));
+        Raise(nameof(Notice));
+        Raise(nameof(HasNotice));
+    }
+
+    private void ToggleAdd()
+    {
+        if (_isAdding) { ResetAddForm(open: false); return; }
+        _notice = null;
+        ResetAddForm(open: true);
+    }
+
+    private void ResetAddForm(bool open)
+    {
+        (_newName, _newEmail, _newPriority, _addError, _isAdding) = (string.Empty, string.Empty, DefaultPriority, null, open);
+        foreach (var chip in NewPriorities) chip.IsSelected = chip.Tier == DefaultPriority;
+        Raise(string.Empty);
+    }
+
+    private void ClearAddError()
+    {
+        if (_addError is null) return;
+        _addError = null;
+        Raise(nameof(AddError));
+        Raise(nameof(HasAddError));
+    }
+
+    private async Task SaveNewContactAsync()
+    {
+        _addError = null;
+        var (name, email, weight) = (_newName, _newEmail, _newPriority.Weight);
+        try
+        {
+            var (result, holderName) = await _core.RunAsync(s =>
+            {
+                var r = s.AddContact(name, email, weight);
+                var existing = r.ExistingHolder is { } h
+                    ? ContactNames.For(s.ContactsWithKeys()).GetValueOrDefault(h.Id, h.DisplayName)
+                    : null;
+                return (r, existing);
+            });
+
+            if (result.Contact is { } added)
+            {
+                _notice = $"Added {added.DisplayName}.";
+                ResetAddForm(open: false);
+                _core.NotifyChanged();
+                await RefreshAsync();
+                return;
+            }
+
+            _addError = result.Error switch
+            {
+                AddContactError.BlankName => ContactsViewModel.NeedsNameText,
+                AddContactError.InvalidName => ContactsViewModel.BadAliasText,
+                AddContactError.OwnName => ContactsViewModel.OwnNameText,
+                AddContactError.InvalidEmail => ContactsViewModel.BadAddressText,
+                AddContactError.OwnAddress => ContactsViewModel.OwnAddressText,
+                AddContactError.DuplicateEmail => $"That email already belongs to {holderName}.",
+                _ => NowViewModel.SaveErrorText,
+            };
+        }
+        catch (Exception ex)
+        {
+            UiLog.Error("add contact", ex);
+            _addError = NowViewModel.SaveErrorText;
+        }
+        Raise(nameof(AddError));
+        Raise(nameof(HasAddError));
     }
 }

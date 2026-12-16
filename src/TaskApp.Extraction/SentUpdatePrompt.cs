@@ -107,12 +107,17 @@ public static partial class SentUpdatePrompt
 
         var cleaned = ThinkBlock().Replace(raw, "");
         cleaned = UnclosedThink().Replace(cleaned, "").Trim();
-        if (cleaned.Length == 0)
+        if (cleaned.Length == 0 || cleaned.StartsWith('['))
+            return new SentUpdateResult(SentUpdateOutcome.Invalid);
+
+        var start = cleaned.IndexOf('{');
+        var end = cleaned.LastIndexOf('}');
+        if (start < 0 || end <= start)
             return new SentUpdateResult(SentUpdateOutcome.Invalid);
 
         try
         {
-            using var doc = JsonDocument.Parse(cleaned);
+            using var doc = JsonDocument.Parse(cleaned.AsMemory(start, end - start + 1));
             if (doc.RootElement.ValueKind != JsonValueKind.Object)
                 return new SentUpdateResult(SentUpdateOutcome.Invalid);
 

@@ -135,6 +135,12 @@ public sealed class DoneForNowViewTests
         Assert.False(vm.DoneForNow.IsOpen);
         Assert.False(closed);
 
+        await ((AsyncCommand)FindById<Button>(view, "Detail.Dismiss").Command).ExecuteAsync(null);
+        Assert.Equal((TaskState.Dropped, false), (core.Service.Get(item.Id)!.State, core.Service.Get(item.Id)!.NotMine));
+        Assert.Equal("Dismissed · ", vm.UndoText);
+        await vm.UndoCommand.ExecuteAsync(null);
+        Assert.Equal(TaskState.Active, core.Service.Get(item.Id)!.State);
+
         await ((AsyncCommand)FindById<Button>(view, "Detail.NotForMe").Command).ExecuteAsync(null);
         Assert.True(core.Service.Get(item.Id)!.NotMine);
         Assert.Equal("Not for me · ", vm.UndoText);

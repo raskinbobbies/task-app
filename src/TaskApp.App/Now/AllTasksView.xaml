@@ -65,13 +65,17 @@
                     <Border DockPanel.Dock="Left" Style="{StaticResource UrgencyBar}" Tag="{Binding Urgency}"
                             Margin="0,2,8,2" AutomationProperties.AutomationId="AllTasks.Row.Urgency"/>
                     <StackPanel VerticalAlignment="Center">
-                        <Border Style="{StaticResource Pill.Badge}" Margin="0,0,0,4"
-                                Visibility="{Binding IsAskedAgain, Converter={StaticResource Show}}"
-                                AutomationProperties.AutomationId="AllTasks.Row.AskedAgain">
-                            <TextBlock Text="Asked again" FontSize="{DynamicResource Font.Caption}" LineHeight="{DynamicResource Line.Caption}"
-                                       FontWeight="Medium" Foreground="{DynamicResource Brush.Nudge}"
-                                       AutomationProperties.Name="{Binding AskedAgainSpoken}"/>
-                        </Border>
+                        <WrapPanel>
+                            <Border Style="{StaticResource Pill.Badge}" Margin="0,0,6,4" Visibility="{Binding IsAskedAgain, Converter={StaticResource Show}}"
+                                    AutomationProperties.AutomationId="AllTasks.Row.AskedAgain">
+                                <TextBlock Text="Asked again" FontSize="{DynamicResource Font.Caption}" LineHeight="{DynamicResource Line.Caption}"
+                                           FontWeight="Medium" Foreground="{DynamicResource Brush.Nudge}" AutomationProperties.Name="{Binding AskedAgainSpoken}"/>
+                            </Border>
+                            <Border Style="{StaticResource Pill.Category}" Margin="0,0,0,4" Visibility="{Binding HasCategory, Converter={StaticResource Show}}"
+                                    AutomationProperties.AutomationId="AllTasks.Row.Category">
+                                <TextBlock Style="{StaticResource Text.CategoryPill}" Text="{Binding CategoryName}" AutomationProperties.Name="{Binding CategorySpoken}"/>
+                            </Border>
+                        </WrapPanel>
                         <TextBlock Text="{Binding Summary}" TextWrapping="Wrap" TextTrimming="CharacterEllipsis"
                                    ui:TextLines.Max="2" ui:TextLines.ToolTipIfTrimmed="True"/>
                         <TextBlock Style="{StaticResource Text.Hint}" Text="{Binding Explanation}" TextWrapping="Wrap"/>
@@ -223,13 +227,17 @@
                                 <Border x:Name="ClosedMarker" Style="{StaticResource ClosedBar}" Tag="{Binding ClosedKind}"
                                         Margin="4,8,0,8" AutomationProperties.AutomationId="AllTasks.Row.Closed"/>
                                 <StackPanel Margin="14,10,14,9">
-                                    <Border Style="{StaticResource Pill.Badge}" Margin="0,0,0,4"
-                                            Visibility="{Binding Row.IsAskedAgain, Converter={StaticResource Show}}"
-                                            AutomationProperties.AutomationId="AllTasks.Row.AskedAgain">
-                                        <TextBlock Text="Asked again" FontSize="{DynamicResource Font.Caption}" LineHeight="{DynamicResource Line.Caption}"
-                                                   FontWeight="Medium" Foreground="{DynamicResource Brush.Nudge}"
-                                                   AutomationProperties.Name="{Binding Row.AskedAgainSpoken}"/>
-                                    </Border>
+                                    <WrapPanel>
+                                        <Border Style="{StaticResource Pill.Badge}" Margin="0,0,6,4" Visibility="{Binding Row.IsAskedAgain, Converter={StaticResource Show}}"
+                                                AutomationProperties.AutomationId="AllTasks.Row.AskedAgain">
+                                            <TextBlock Text="Asked again" FontSize="{DynamicResource Font.Caption}" LineHeight="{DynamicResource Line.Caption}"
+                                                       FontWeight="Medium" Foreground="{DynamicResource Brush.Nudge}" AutomationProperties.Name="{Binding Row.AskedAgainSpoken}"/>
+                                        </Border>
+                                        <Border Style="{StaticResource Pill.Category}" Margin="0,0,0,4" Visibility="{Binding Row.HasCategory, Converter={StaticResource Show}}"
+                                                AutomationProperties.AutomationId="AllTasks.Row.Category">
+                                            <TextBlock Style="{StaticResource Text.CategoryPill}" Text="{Binding Row.CategoryName}" AutomationProperties.Name="{Binding Row.CategorySpoken}"/>
+                                        </Border>
+                                    </WrapPanel>
                                     <TextBlock x:Name="Summary" LineHeight="{DynamicResource Line.Body}" Text="{Binding Row.Summary}" TextWrapping="Wrap" TextTrimming="CharacterEllipsis"
                                                ui:TextLines.Max="2" ui:TextLines.ToolTipIfTrimmed="True"/>
                                     <DockPanel>
@@ -386,16 +394,42 @@
                 </ToggleButton>
             </Grid>
 
-            <StackPanel Visibility="{Binding IsFiltered, Converter={StaticResource Show}}">
+            <WrapPanel>
                 <!-- The chosen contact, drawn as a checked chip; pressing it clears the filter. -->
-                <Button x:Name="ContactChip" AutomationProperties.AutomationId="AllTasks.Clear" Style="{StaticResource Button.Chip.On}"
-                        HorizontalAlignment="Left" Command="{Binding ClearCommand}" ToolTip="{Binding ContactFullName}"
+                <Button x:Name="ContactChip" Margin="0,0,6,6" AutomationProperties.AutomationId="AllTasks.Clear" Style="{StaticResource Button.Chip.On}"
+                        Command="{Binding ClearCommand}" ToolTip="{Binding ContactFullName}" Visibility="{Binding IsFiltered, Converter={StaticResource Show}}"
                         AutomationProperties.Name="{Binding ContactFullName, StringFormat='Showing {0}. Clear the filter'}">
                     <DockPanel>
                         <ui:Icon DockPanel.Dock="Right" Data="{StaticResource Icon.Close}" Size="16" Margin="6,0,-4,0" VerticalAlignment="Center"/>
-                        <TextBlock Text="{Binding ContactName}" MaxWidth="330" TextTrimming="CharacterEllipsis"/>
+                        <TextBlock Text="{Binding ContactName}" MaxWidth="200" TextTrimming="CharacterEllipsis"/>
                     </DockPanel>
                 </Button>
+                <Button x:Name="CategoryFilterButton" Margin="0,0,6,6" AutomationProperties.AutomationId="AllTasks.CategoryFilter" Style="{StaticResource Button.Secondary}"
+                        Click="OnCategoryFilterClick" ToolTip="Filter by category" AutomationProperties.Name="Categories: filter by category, opens a menu"
+                        Visibility="{Binding IsAllCategories, Converter={StaticResource Show}}">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Text="Categories" VerticalAlignment="Center"/>
+                        <ui:Icon Data="{StaticResource Icon.ChevronDown}" Size="16" Margin="4,0,-2,0" VerticalAlignment="Center"/>
+                    </StackPanel>
+                </Button>
+                <Button x:Name="CategoryChip" Margin="0,0,6,6" AutomationProperties.AutomationId="AllTasks.CategoryClear" Style="{StaticResource Button.Chip.On}"
+                        Command="{Binding ClearCategoryCommand}" ToolTip="Clear category filter" Visibility="{Binding IsCategoryFiltered, Converter={StaticResource Show}}"
+                        AutomationProperties.Name="{Binding CategoryName, StringFormat='Category {0}. Clear the filter'}">
+                    <DockPanel>
+                        <ui:Icon DockPanel.Dock="Right" Data="{StaticResource Icon.Close}" Size="16" Margin="6,0,-4,0" VerticalAlignment="Center"/>
+                        <TextBlock Text="{Binding CategoryName}" MaxWidth="200" TextTrimming="CharacterEllipsis"/>
+                    </DockPanel>
+                </Button>
+            </WrapPanel>
+            <StackPanel Margin="0,2,0,4" Visibility="{Binding IsAddingCategory, Converter={StaticResource Show}}">
+                <Grid>
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                    <TextBox x:Name="NewCategoryBox" Text="{Binding NewCategoryName, UpdateSourceTrigger=PropertyChanged}" MaxLength="60" Padding="8,6"
+                             ui:Placeholder.Text="New category name" PreviewKeyDown="OnNewCategoryKey" AutomationProperties.AutomationId="AllTasks.NewCategory"/>
+                    <Button Grid.Column="1" Margin="6,0,0,0" Style="{StaticResource Button.Secondary}" Content="Add" Command="{Binding AddCategoryCommand}" AutomationProperties.AutomationId="AllTasks.NewCategory.Add"/>
+                    <Button Grid.Column="2" Margin="4,0,0,0" Style="{StaticResource Button.Icon}" ui:ButtonIcon.Data="{StaticResource Icon.Close}" Command="{Binding CancelAddCategoryCommand}" ToolTip="Cancel" AutomationProperties.Name="Cancel adding category"/>
+                </Grid>
+                <TextBlock Style="{StaticResource Text.Error}" Text="{Binding CategoryError}" Margin="0,4,0,0" Visibility="{Binding HasCategoryError, Converter={StaticResource Show}}"/>
             </StackPanel>
 
             <TextBlock Style="{StaticResource Text.Hint}" Text="{Binding OpenMessage}" Margin="0,8,0,0" TextWrapping="Wrap"
@@ -448,6 +482,12 @@
                                         <Border DockPanel.Dock="Left" Style="{StaticResource UrgencyBar}" Tag="{Binding Urgency}"
                                                 Margin="0,2,8,2" AutomationProperties.AutomationId="AllTasks.Waiting.Urgency"/>
                                         <StackPanel KeyboardNavigation.TabNavigation="Local">
+                                            <Border Style="{StaticResource Pill.Category}" Margin="0,0,0,4"
+                                                    Visibility="{Binding HasCategory, Converter={StaticResource Show}}"
+                                                    AutomationProperties.AutomationId="AllTasks.Row.Category">
+                                                <TextBlock Style="{StaticResource Text.CategoryPill}" Text="{Binding CategoryName}"
+                                                           AutomationProperties.Name="{Binding CategorySpoken}"/>
+                                            </Border>
                                             <TextBlock Text="{Binding Summary}" TextWrapping="Wrap" TextTrimming="CharacterEllipsis"
                                                        ui:TextLines.Max="2" ui:TextLines.ToolTipIfTrimmed="True"/>
                                             <TextBlock Style="{StaticResource Text.Hint}" Text="{Binding Explanation}" TextWrapping="Wrap"/>
@@ -489,6 +529,12 @@
                                             <Border DockPanel.Dock="Left" Style="{StaticResource ClosedBar}" Tag="{Binding ClosedKind}"
                                                     Margin="0,2,8,2" AutomationProperties.AutomationId="AllTasks.History.Bar"/>
                                             <StackPanel VerticalAlignment="Center">
+                                                <Border Style="{StaticResource Pill.Category}" Margin="0,0,0,4"
+                                                        Visibility="{Binding HasCategory, Converter={StaticResource Show}}"
+                                                        AutomationProperties.AutomationId="AllTasks.Row.Category">
+                                                    <TextBlock Style="{StaticResource Text.CategoryPill}" Text="{Binding CategoryName}"
+                                                               AutomationProperties.Name="{Binding CategorySpoken}"/>
+                                                </Border>
                                                 <TextBlock Style="{StaticResource Text.Body}" Text="{Binding Summary}" TextWrapping="Wrap"
                                                            TextTrimming="CharacterEllipsis" Foreground="{DynamicResource Brush.Muted}"
                                                            FontWeight="Normal" ui:TextLines.Max="2" ui:TextLines.ToolTipIfTrimmed="True"/>

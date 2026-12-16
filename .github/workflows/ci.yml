@@ -46,7 +46,6 @@ jobs:
             A_held_Enter_chooses_nothing_in_a_menu
             A_background_refresh_that_swaps_the_card_closes_More_and_its_day_picker
             Coming_back_to_another_task_closes_More_and_leaves_the_header_menu
-            In_a_short_window_the_content_scrolls_by_keyboard_and_by_the_wheel_over_the_preview
             # Windows wider than 1024 px (clamped by the 1024x768 virtual display)
             WideAllTasksTests.The_list_is_beside_the_task
             The_buttons_are_in_view_on_a_low_screen_and_with_larger_text
@@ -65,9 +64,6 @@ jobs:
             TextFitTests.End_of_day_fits
             TextFitTests.Plan_fits
             WideWeekTests.Header_centers_week_label_between_previous_and_next_buttons
-            # Exact Windows 11 pixel snapshot (1 px Segoe UI metric difference on Windows Server)
-            The_narrow_card_is_as_before
-            Narrow_Now_is_as_before
           )
           filter="Tier!=UI&Tier!=Slow"
           for name in "${skips[@]}"; do

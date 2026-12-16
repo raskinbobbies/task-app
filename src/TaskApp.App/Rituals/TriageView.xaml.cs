@@ -57,34 +57,37 @@ public partial class TriageView : UserControl
     /// text, with a little air.</summary>
     private const double ButtonWord = 54;
 
-    /// <summary>Four in a row, or two and two when a larger Text size leaves a quarter narrower than a word. Code, because
-    /// XAML can't compare the width with the text size; a change of either changes the row's size.</summary>
+    /// <summary>All buttons in one row, or wrapped when a larger Text size or narrower card leaves a column narrower than a word.
+    /// Code, because XAML can't compare the width with the text size; a change of either changes the row's size.</summary>
     private void OnChoicesSized(object sender, SizeChangedEventArgs e)
     {
         var choices = (ChoiceRow)sender;
         var scale = TryFindResource("TextScale") as double? ?? 1;
         if (!choices.Fit)
         {
-            choices.Columns = choices.ActualWidth / 4 - 6 >= ButtonWord * scale ? 4 : 2; // 6: each button's margin
+            var count = choices.Children.Count;
+            choices.Columns = choices.ActualWidth / count - 6 >= ButtonWord * scale ? count
+                : choices.ActualWidth / 3 - 6 >= ButtonWord * scale ? 3 : 2; // 6: each button's margin
             return;
         }
         FitCard();
     }
 
-    /// <summary>Wide: the card as wide as the four in one line need, 500 at least and at most 62 % of the pair (the mail keeps
-    /// the rest). When even that is too narrow they go two and two in 500, as in the card below the breakpoint. Run when
-    /// the row or the pair changes size.</summary>
+    /// <summary>Wide: the card as wide as the buttons in one line need, 500 at least and at most 62 % of the pair (the mail keeps
+    /// the rest). When even that is too narrow they wrap into two rows (3 + 2), never three, so all buttons stay in view in a
+    /// low window even at 200 % text. Run when the row or the pair changes size.</summary>
     private void FitCard()
     {
         if (!Choices.Fit) return;
+        var count = Choices.Children.Count;
         // What the card takes beside its row, as laid out: layout rounding at 150 % or 175 % display scaling moves its
         // edges by a fraction of a pixel, either way.
         var chrome = Choices.ActualWidth > 0 && CardSide.ActualWidth > 0 ? CardSide.ActualWidth - Choices.ActualWidth : CardChrome;
-        var need = Choices.Natural + 4 * ButtonAir + chrome;
+        var need = Choices.Natural + count * ButtonAir + chrome;
         var baseCard = Pair.ActualWidth > 0 ? Math.Min(WideCard, Math.Round(Pair.ActualWidth * 0.58)) : WideCard;
         var card = need <= Pair.ActualWidth * 0.62 ? Math.Max(baseCard, need) : baseCard;
         if (Math.Abs(CardColumn.Width.Value - card) > RoundingSlack) CardColumn.Width = new GridLength(card);
-        Choices.Columns = Choices.Natural + 4 * ButtonAir <= Choices.ActualWidth + RoundingSlack ? 4 : 2;
+        Choices.Columns = Choices.Natural + count * ButtonAir <= Choices.ActualWidth + RoundingSlack ? count : 3;
     }
 
     /// <summary>What layout rounding may take off the row: a pixel each side at up to 2x.</summary>
@@ -93,8 +96,8 @@ public partial class TriageView : UserControl
     /// <summary>The card's width in the wide layout when its buttons need no more.</summary>
     private const double WideCard = 500;
 
-    /// <summary>Room around each button's words, wide (8 each side).</summary>
-    private const double ButtonAir = 16;
+    /// <summary>Room around each button's words, wide (7 each side).</summary>
+    private const double ButtonAir = 14;
 
     /// <summary>The card's width less its row of buttons: padding and edge each side, less the row's 6 into the right edge.</summary>
     private const double CardChrome = 2 * 21 - 6;
@@ -252,33 +255,78 @@ public sealed class ChoiceRow : UniformGrid
             _natural[i] = InternalChildren[i].DesiredSize.Width;
         }
         Natural = _natural.Sum();
-        if (Columns != 4 || double.IsInfinity(constraint.Width)) return base.MeasureOverride(constraint);
-        var widths = Widths(constraint.Width);
-        var height = 0d;
-        for (var i = 0; i < widths.Length; i++)
+        if (Columns <= 0 || double.IsInfinity(constraint.Width)) return base.MeasureOverride(constraint);
+        var perRow = Math.Min(Columns, InternalChildren.Count);
+        var totalHeight = 0d;
+        var maxNatural = 0d;
+        for (var start = 0; start < InternalChildren.Count; start += perRow)
         {
-            InternalChildren[i].Measure(new Size(widths[i], constraint.Height));
-            height = Math.Max(height, InternalChildren[i].DesiredSize.Height);
+            var len = Math.Min(perRow, InternalChildren.Count - start);
+            var slice = _natural.AsSpan(start, len);
+            var widths = RowWidths(slice, constraint.Width);
+            var rowHeight = 0d;
+            var rowNatural = 0d;
+            for (var i = 0; i < len; i++)
+            {
+                InternalChildren[start + i].Measure(new Size(widths[i], double.PositiveInfinity));
+                rowHeight = Math.Max(rowHeight, InternalChildren[start + i].DesiredSize.Height);
+                rowNatural += slice[i];
+            }
+            totalHeight += rowHeight;
+            maxNatural = Math.Max(maxNatural, rowNatural);
         }
-        return new Size(Math.Min(Natural, constraint.Width), height);
+        return new Size(Math.Min(maxNatural, constraint.Width), totalHeight);
     }
 
     protected override Size ArrangeOverride(Size arrangeSize)
     {
-        if (!Fit || Columns != 4 || _natural.Length != InternalChildren.Count) return base.ArrangeOverride(arrangeSize);
-        var x = 0d;
-        var widths = Widths(arrangeSize.Width);
-        for (var i = 0; i < widths.Length; i++)
+        if (!Fit || Columns <= 0 || _natural.Length != InternalChildren.Count) return base.ArrangeOverride(arrangeSize);
+        var perRow = Math.Min(Columns, InternalChildren.Count);
+        var y = 0d;
+        for (var start = 0; start < InternalChildren.Count; start += perRow)
         {
-            InternalChildren[i].Arrange(new Rect(x, 0, widths[i], arrangeSize.Height));
-            x += widths[i];
+            var len = Math.Min(perRow, InternalChildren.Count - start);
+            var widths = RowWidths(_natural.AsSpan(start, len), arrangeSize.Width);
+            var rowHeight = perRow == InternalChildren.Count ? arrangeSize.Height : 0d;
+            if (perRow < InternalChildren.Count)
+                for (var i = 0; i < len; i++) rowHeight = Math.Max(rowHeight, InternalChildren[start + i].DesiredSize.Height);
+            var x = 0d;
+            for (var i = 0; i < len; i++)
+            {
+                InternalChildren[start + i].Arrange(new Rect(x, y, widths[i], rowHeight));
+                x += widths[i];
+            }
+            y += rowHeight;
         }
         return arrangeSize;
     }
 
-    private double[] Widths(double total)
+    private static double[] RowWidths(ReadOnlySpan<double> natural, double total)
     {
-        var extra = (total - Natural) / Math.Max(1, _natural.Length);
-        return extra >= 0 ? [.. _natural.Select(n => n + extra)] : [.. _natural.Select(n => n * total / Natural)];
+        var count = natural.Length;
+        if (count == 0) return [];
+        var sum = 0d;
+        foreach (var n in natural) sum += n;
+        if (sum <= total)
+        {
+            var extra = (total - sum) / count;
+            var result = new double[count];
+            for (var i = 0; i < count; i++) result[i] = natural[i] + extra;
+            return result;
+        }
+        // Keep short buttons (single words / icon+word) whole up to an equal share so wide multi-word buttons wrap instead.
+        var cap = total / count;
+        var widths = new double[count];
+        var fixedTotal = 0d;
+        var wideSum = 0d;
+        for (var i = 0; i < count; i++)
+        {
+            if (natural[i] <= cap) { widths[i] = natural[i]; fixedTotal += natural[i]; }
+            else wideSum += natural[i];
+        }
+        var rest = Math.Max(0, total - fixedTotal);
+        for (var i = 0; i < count; i++)
+            if (natural[i] > cap) widths[i] = wideSum > 0 ? natural[i] * rest / wideSum : cap;
+        return widths;
     }
 }

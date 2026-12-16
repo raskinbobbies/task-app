@@ -1,14 +1,11 @@
-using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Input;
-using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Threading;
 using TaskApp.App.Theme;
 using TaskApp.Core;
-using TaskApp.App.Shell;
 using TaskApp.Ui;
 using TaskApp.Ui.Copilot;
 using TaskApp.Ui.Meetings;
@@ -22,32 +19,6 @@ namespace TaskApp.App.Tests;
 /// <summary>The real main window on both sides of the wide breakpoint. Shown off screen and never activated for real.</summary>
 public class WideModeTests
 {
-    public static TheoryData<Screen, double> Columns => new()
-    {
-        // Now fills the raised workspace canvas (WideNowTests); Week and Today (Plan/EndOfDay): WideWeekTests, WidePlanTests.
-        { Screen.Copilot, 560 },
-    };
-
-    [Theory(Skip = NarrowGone.Reason)]
-    [MemberData(nameof(Columns))]
-    public void Each_screens_column_is_todays_below_900_and_its_own_from_900(Screen screen, double wide) => Run(async stage =>
-    {
-        await stage.Window.SwitchTo(screen);
-        await stage.Resize(899);
-        Assert.Equal(392, stage.Column.ActualWidth);
-        await stage.Resize(900);
-        Assert.Equal(Math.Min(wide, stage.Window.ActualWidth - WideLayout.Sidebar - 48), stage.Column.ActualWidth, 1); // less sidebar and window padding
-        await stage.Resize(899);
-        Assert.Equal(392, stage.Column.ActualWidth);
-
-        await stage.Resize(1000); // switching screens in a window already wide
-        await stage.Window.SwitchTo(screen is Screen.Now or Screen.EndOfDay or Screen.Copilot ? Screen.Week : Screen.Now);
-        await stage.Resize(1001); // arranged for the other screen
-        await stage.Window.SwitchTo(screen);
-        await stage.Settle();
-        Assert.Equal(Math.Min(wide, stage.Window.ActualWidth - WideLayout.Sidebar - 48), stage.Column.ActualWidth, 1);
-    });
-
     [Fact]
     public void A_task_page_opened_from_Now_is_680() => Run(async stage =>
     {
@@ -56,44 +27,6 @@ public class WideModeTests
         Assert.Equal(632, stage.Column.ActualWidth); // 900 - 220 sidebar - 48 padding
         await stage.Resize(1000);
         Assert.Equal(680, stage.Column.ActualWidth);
-    });
-
-    [Theory(Skip = NarrowGone.Reason)]
-    [InlineData(Screen.Triage)]
-    [InlineData(Screen.EndOfDay)]
-    [InlineData(Screen.AllTasks)]
-    [InlineData(Screen.Week)]
-    [InlineData(Screen.Plan)]
-    [InlineData(Screen.Copilot)]
-    [InlineData(Screen.Detail)]
-    public void Back_stays_at_the_windows_top_left_past_the_breakpoint_and_can_be_hit(Screen screen) => Run(async stage =>
-    {
-        if (screen == Screen.Detail) await stage.OpenTask(Screen.Now);
-        else await stage.Window.SwitchTo(screen);
-        await stage.Resize(440);
-        var home = stage.Origin(stage.Back);
-        await stage.Resize(899);
-        Assert.Equal(new Point(home.X + (899 - 440) / 2.0, home.Y), stage.Origin(stage.Back), Near);
-        foreach (var height in new[] { 600, 420 })
-        {
-            stage.Window.Height = height;
-            await stage.Resize(1000);
-            if (screen == Screen.Detail)
-            {
-                var at = stage.Origin(stage.Back);
-                Assert.Equal(new Point(home.X + WideLayout.Sidebar, home.Y), at, Near);
-                var hit = stage.Window.InputHitTest(new Point(at.X + 4, at.Y + stage.Back.ActualHeight / 2)) as DependencyObject;
-                while (hit is not null && hit != stage.Back) hit = VisualTreeHelper.GetParent(hit);
-                Assert.Same(stage.Back, hit); // nothing cuts it off outside the column
-            }
-            else
-            {
-                // Top-level sidebar screens hide their redundant ← Back button in wide mode.
-                Assert.DoesNotContain(stage.ShownButtons(), b => b.Name == "BackButton");
-            }
-        }
-        await stage.Resize(440);
-        Assert.NotNull(stage.Back); // Back returns in narrow mode
     });
 
     [Fact]
@@ -153,26 +86,6 @@ public class WideModeTests
         }
     });
 
-    [Fact(Skip = NarrowGone.Reason)]
-    public void A_new_Windows_text_size_moves_the_breakpoint_while_running() => Run(async stage =>
-    {
-        var resources = Application.Current.Resources;
-        var was = resources["TextScale"];
-        try
-        {
-            await stage.Resize(1000);
-            Assert.True(stage.Window.Layout.IsWide);
-            resources["TextScale"] = 1.5;
-            await stage.Settle();
-            Assert.False(stage.Window.Layout.IsWide);
-            Assert.Equal(392, stage.Column.ActualWidth);
-            resources["TextScale"] = 1.0;
-            await stage.Settle();
-            Assert.Equal(stage.Window.ActualWidth - WideLayout.Sidebar - 48, stage.Column.ActualWidth, 1); // Now's card and Today, less sidebar and window padding
-        }
-        finally { resources["TextScale"] = was ?? 1.0; }
-    });
-
     [Fact]
     public void The_theme_publishes_the_text_size_the_breakpoint_reads() => WpfHost.Run(() =>
     {
@@ -182,34 +95,6 @@ public class WideModeTests
         Assert.InRange((double)resources["TextScale"], 1.0, 2.25);
         return 0;
     });
-
-    [Fact(Skip = NarrowGone.Reason)]
-    public void Dragged_by_its_title_it_switches_when_let_go_and_dragged_by_an_edge_at_once() => Run(async stage =>
-    {
-        var hwnd = new WindowInteropHelper(stage.Window).Handle;
-        await stage.Resize(440);
-        SendMessage(hwnd, 0x0231, 0, 0); // WM_ENTERSIZEMOVE
-        await stage.Resize(1000);
-        Assert.False(stage.Window.Layout.IsWide);
-        SendMessage(hwnd, 0x0232, 0, 0); // WM_EXITSIZEMOVE
-        await stage.Settle();
-        Assert.True(stage.Window.Layout.IsWide);
-
-        var rect = Marshal.AllocHGlobal(16);
-        try
-        {
-            Marshal.StructureToPtr(new PixelRect(0, 0, 400, 400), rect, false);
-            SendMessage(hwnd, 0x0231, 0, 0);
-            SendMessage(hwnd, 0x0214, 2, rect); // WM_SIZING, right edge
-            await stage.Resize(440);
-            Assert.False(stage.Window.Layout.IsWide);
-            SendMessage(hwnd, 0x0232, 0, 0);
-        }
-        finally { Marshal.FreeHGlobal(rect); }
-    });
-
-    private static readonly IEqualityComparer<Point> Near =
-        EqualityComparer<Point>.Create((a, b) => Math.Abs(a.X - b.X) <= 1 && Math.Abs(a.Y - b.Y) <= 1, _ => 0);
 
     private sealed class Stage
     {
@@ -254,8 +139,6 @@ public class WideModeTests
         }
 
         private IEnumerable<FrameworkElement> Shown() => Descendants(Window).OfType<FrameworkElement>().Where(e => e.IsVisible);
-        public IEnumerable<Button> ShownButtons() => Shown().OfType<Button>();
-        public Button Back => Shown().OfType<Button>().Single(b => b.Name == "BackButton");
         public FrameworkElement Label(string text) => Descendants(Column).OfType<TextBlock>().First(t => t.IsVisible && t.Text == text);
 
         public FrameworkElement Find(string id) => id == "Now.Footer"
@@ -321,6 +204,4 @@ public class WideModeTests
             foreach (var inner in Descendants(child)) yield return inner;
         }
     }
-
-    [DllImport("user32.dll")] private static extern nint SendMessage(nint hWnd, uint msg, nint wParam, nint lParam);
 }

@@ -273,7 +273,8 @@
                             <!-- One click, no menu: tomorrow morning, or not for me. More keeps the other days, effort, status and a reply. -->
                             <Button Style="{StaticResource Button.Secondary}" AutomationProperties.AutomationId="Now.Tomorrow" Content="Tomorrow" ToolTip="Snooze to tomorrow morning"
                                     Command="{Binding SnoozeTomorrowCommand}" Margin="0,0,6,6" AutomationProperties.Name="Tomorrow: snooze this task until tomorrow morning"/>
-                            <Button Style="{StaticResource Button.Quiet}" AutomationProperties.AutomationId="Now.NotForMe" Content="Not for me" ToolTip="Not for me (N)"
+                            <Button Style="{StaticResource Button.Quiet}" AutomationProperties.AutomationId="Now.NotForMe" Content="Not for me"
+                                    ToolTip="Drop this task, mute future asks on this thread, and teach Task"
                                     Command="{Binding NotMineCommand}" Margin="0,0,6,6"/>
                             <Button Style="{StaticResource Button.Secondary}" AutomationProperties.AutomationId="Now.More" ToolTip="Another day, effort, status or a reply (S or M)" Click="OnMoreClick" Margin="0,0,6,6"
                                     Content="{StaticResource MoreContent}" AutomationProperties.Name="More actions"/>
@@ -374,7 +375,8 @@
                             <Button Style="{StaticResource Button.Secondary}" AutomationProperties.AutomationId="Now.EndedDoneForNow" Content="Done for now" ToolTip="Save progress and shift this task" Command="{Binding DoneForNow.ToggleCommand}" Margin="0,0,6,6"/>
                             <Button Style="{StaticResource Button.Secondary}" AutomationProperties.AutomationId="Now.EndedTomorrow" Content="Tomorrow" ToolTip="Snooze to tomorrow morning"
                                     Command="{Binding SnoozeTomorrowCommand}" Margin="0,0,6,6" AutomationProperties.Name="Tomorrow: snooze this task until tomorrow morning"/>
-                            <Button Style="{StaticResource Button.Quiet}" AutomationProperties.AutomationId="Now.EndedNotForMe" Content="Not for me" ToolTip="Not for me"
+                            <Button Style="{StaticResource Button.Quiet}" AutomationProperties.AutomationId="Now.EndedNotForMe" Content="Not for me"
+                                    ToolTip="Drop this task, mute future asks on this thread, and teach Task"
                                     Command="{Binding NotMineCommand}" Margin="0,0,6,6"/>
                             <Button Style="{StaticResource Button.Secondary}" AutomationProperties.AutomationId="Now.EndedMore" ToolTip="Another day, effort, status or a reply (S or M)" Click="OnMoreClick" Margin="0,0,6,6"
                                     Content="{StaticResource MoreContent}" AutomationProperties.Name="More actions"/>

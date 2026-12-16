@@ -1,8 +1,22 @@
 using System.Collections.ObjectModel;
 using TaskApp.Core;
+using TaskApp.Extraction;
 using TaskApp.Ui.Copilot;
 
 namespace TaskApp.Ui.Now;
+
+/// <summary>One category option in the task detail picker ("None" has null Id).</summary>
+public sealed record CategoryChoice(Guid? Id, string Label, bool IsCurrent)
+{
+    public string AutomationId => Id is { } id ? $"Category.{id:N}" : "Category.None";
+}
+
+/// <summary>One open task the shown task can be folded into.</summary>
+public sealed record FoldCandidate(Guid Id, string Summary, string Meta)
+{
+    public bool HasMeta => Meta.Length > 0;
+    public string FoldName => $"Fold into “{Summary}”";
+}
 
 /// <summary>
 /// One task's page: its status, a comment box and the timeline of everything that happened to it
@@ -30,10 +44,16 @@ public sealed class TaskDetailViewModel : Observable
     private bool _loaded;
     private int _refresh;
     private (TaskItem Before, TaskItem After, string Label, TaskEvent? Comment)? _undo;
+    private FoldUndo? _foldUndo;
+    private bool _foldPickerOpen;
+    private string _foldQuery = string.Empty;
+    private List<(FoldCandidate Candidate, string Searchable)> _foldPool = [];
+    private int _foldLoad;
     private TaskEvent? _deleted; // the comment just deleted, kept in memory only while its Undo shows
     private TaskItem? _earlier; // the done task this one follows (TaskItem.FollowsTaskId)
     private string? _chasedFrom;
     private bool _earlierExpanded;
+    private IReadOnlyList<TaskCategory> _categories = [];
     private readonly Stack<Guid> _backStack = new();
 
     public TaskDetailViewModel(CoreGateway core, TimeProvider clock)
@@ -45,13 +65,19 @@ public sealed class TaskDetailViewModel : Observable
         AddCommentCommand = new AsyncCommand(AddComment, () => HasComment);
         DeleteCommentCommand = new AsyncCommand(p => DeleteComment(p as TimelineLine));
         SetStatusCommand = new AsyncCommand(p => SetStatus(p as StatusChoice), () => CanSetStatus);
+        SetCategoryCommand = new AsyncCommand(p => SetCategoryAsync(p switch { CategoryChoice c => c.Id, TaskCategory cat => cat.Id, Guid g => g, _ => null }), () => HasTask);
+        ManageCategoriesCommand = new AsyncCommand(() => { ManageCategoriesRequested?.Invoke(); return Task.CompletedTask; });
         OpenInOutlookCommand = new AsyncCommand(p => OpenInOutlook((p as TimelineLine)?.MailId));
         OpenTaskMailCommand = new AsyncCommand(() => OpenInOutlook(_task is null ? null : TaskMail.IdOf(_task)));
         OpenLatestInThreadCommand = new AsyncCommand(OpenLatestInThread, () => CanOpenInOutlook);
         StartCommand = new AsyncCommand(Start, () => CanStart);
         DoneCommand = new AsyncCommand(Done, () => CanDone);
+        DismissCommand = new AsyncCommand(Dismiss, () => CanDismiss);
         NotForMeCommand = new AsyncCommand(NotForMe, () => CanNotForMe);
-        UndoCommand = new AsyncCommand(Undo, () => _undo is not null);
+        OpenFoldPickerCommand = new AsyncCommand(OpenFoldPickerAsync, () => CanFold);
+        CancelFoldPickerCommand = new AsyncCommand(() => { CloseFoldPicker(); return Task.CompletedTask; }, () => _foldPickerOpen);
+        FoldIntoCommand = new AsyncCommand(FoldIntoAsync, () => CanFold);
+        UndoCommand = new AsyncCommand(Undo, () => HasUndo);
         RestoreCommentCommand = new AsyncCommand(RestoreComment, () => _deleted is not null);
         OpenEarlierCommand = new AsyncCommand(OpenEarlier, () => _earlier is not null);
         ChaseCommand = OnRow(list => list.ChaseCommand);
@@ -70,12 +96,19 @@ public sealed class TaskDetailViewModel : Observable
     /// <summary>"Launch in Focus": pins this task on Now, starts the focus timer, and switches to Now.</summary>
     public event Action<Guid>? StartRequested;
 
+    /// <summary>The Category menu's way to Settings &gt; Categories.</summary>
+    public event Action? ManageCategoriesRequested;
+
     /// <summary>Wires "Open in Outlook" on mail lines (null: no buttons). Set before <see cref="OpenAsync"/>.</summary>
     public void UseMailOpener(IMailOpener? opener) => _opener = opener;
 
     /// <summary>Wires the live mail preview (the task's mail, or the ask a waiting task sent). Null (a fake-mail run) shows none.
     /// Set before <see cref="OpenAsync"/>.</summary>
     public void UsePreview(IMailPreview? previewer) => Preview.UsePreview(previewer);
+
+    /// <summary>Wires the optional local AI summarizer for the task page's live mail preview.</summary>
+    public void UseSummarizer(IMailSummarizer? summarizer, Func<string, string?>? subjectOf = null) =>
+        Preview.UseSummarizer(summarizer, subjectOf);
 
     /// <summary>The shown task's mail preview, held in memory while that task shows: another task, Back or Clear drops it.</summary>
     public MailPreviewViewModel Preview { get; }
@@ -98,6 +131,11 @@ public sealed class TaskDetailViewModel : Observable
     /// <summary>Parameter: a <see cref="StatusChoice"/> from <see cref="StatusChoices"/>. The current one does nothing; "No status" clears.</summary>
     public AsyncCommand SetStatusCommand { get; }
 
+    /// <summary>Sets or clears the task's category (parameter: <see cref="CategoryChoice"/>, <see cref="TaskCategory"/>, <see cref="Guid"/>, or null).</summary>
+    public AsyncCommand SetCategoryCommand { get; }
+
+    public AsyncCommand ManageCategoriesCommand { get; }
+
     /// <summary>Parameter: a mail <see cref="TimelineLine"/>.</summary>
     public AsyncCommand OpenInOutlookCommand { get; }
 
@@ -111,21 +149,55 @@ public sealed class TaskDetailViewModel : Observable
     /// <summary>Inline "Done for now" progress/shift strip for open owed tasks.</summary>
     public DoneForNowViewModel DoneForNow { get; }
 
+    /// <summary>"Dismiss": drops just this open owed task without muting future asks on the conversation, with Undo.</summary>
+    public AsyncCommand DismissCommand { get; }
+
     /// <summary>"Not for me": drops an open owed task and ignores later asks in the same conversation, with Undo.</summary>
     public AsyncCommand NotForMeCommand { get; }
 
-    /// <summary>"Done · Undo", "Shifted · Undo", or "Not for me · Undo": puts the task back as it was.</summary>
+    /// <summary>Opens the inline picker to fold this open task into another open task.</summary>
+    public AsyncCommand OpenFoldPickerCommand { get; }
+
+    /// <summary>Closes the inline fold picker without folding.</summary>
+    public AsyncCommand CancelFoldPickerCommand { get; }
+
+    /// <summary>Folds the shown task into the chosen <see cref="FoldCandidate"/> (or target <see cref="Guid"/>).</summary>
+    public AsyncCommand FoldIntoCommand { get; }
+
+    /// <summary>"Done · Undo", "Shifted · Undo", "Dismissed · Undo", "Not for me · Undo", or "Folded into … · Undo": puts the task back as it was.</summary>
     public AsyncCommand UndoCommand { get; }
 
     public bool CanStart => _task is { IsOpen: true, Direction: TaskDirection.Owed };
     public bool CanDone => _task is { IsOpen: true };
     public bool CanDoneForNow => _task is { IsOpen: true, Direction: TaskDirection.Owed };
+    public bool CanDismiss => _task is { IsOpen: true, Direction: TaskDirection.Owed };
     public bool CanNotForMe => _task is { IsOpen: true, Direction: TaskDirection.Owed };
-    public bool HasUndo => _undo is not null;
-    public string UndoText => _undo is { } u ? $"{u.Label} · " : string.Empty;
-    public string UndoName => _undo is { } u
-        ? (u.Label == "Done" ? "Undo marking this task done" : $"Undo {u.Label.ToLowerInvariant()}")
-        : "Undo";
+    public bool CanFold => _task is { IsOpen: true, Direction: TaskDirection.Owed };
+    public bool FoldPickerOpen => _foldPickerOpen;
+    public ObservableCollection<FoldCandidate> FoldCandidates { get; } = [];
+    public bool HasFoldCandidates => FoldCandidates.Count > 0;
+    public bool HasFoldEmpty => _foldPickerOpen && FoldCandidates.Count == 0;
+    public string FoldEmptyText => string.IsNullOrWhiteSpace(_foldQuery) ? "No other open tasks." : "No matching open tasks.";
+
+    public string FoldQuery
+    {
+        get => _foldQuery;
+        set
+        {
+            if (!Set(ref _foldQuery, value ?? string.Empty)) return;
+            ApplyFoldFilter();
+        }
+    }
+
+    public bool HasUndo => _undo is not null || _foldUndo is not null;
+    public string UndoText => _foldUndo is { } f
+        ? $"Folded into {Short(f.TargetBefore.Summary)} · "
+        : _undo is { } u ? $"{u.Label} · " : string.Empty;
+    public string UndoName => _foldUndo is { } f
+        ? $"Undo folding into {Short(f.TargetBefore.Summary)}"
+        : _undo is { } u
+            ? (u.Label == "Done" ? "Undo marking this task done" : $"Undo {u.Label.ToLowerInvariant()}")
+            : "Undo";
 
     /// <summary>"Comment deleted · Undo": puts the comment back with its text, date and place. Like Done's Undo it has no
     /// timer; it ends with another delete, an added update, Back or another task opening. Separate from Done's Undo.</summary>
@@ -198,6 +270,13 @@ public sealed class TaskDetailViewModel : Observable
 
     public IReadOnlyList<StatusChoice> StatusChoices => TaskText.StatusChoices(_task?.Progress ?? TaskProgress.None);
 
+    public IReadOnlyList<TaskCategory> Categories => _categories;
+    public Guid? CategoryId => _task?.CategoryId;
+    public string CategoryLabel => _categories.FirstOrDefault(c => c.Id == _task?.CategoryId)?.Name ?? "None";
+    public bool HasCategory => _task?.CategoryId is { } cid && _categories.Any(c => c.Id == cid);
+    public IReadOnlyList<CategoryChoice> CategoryChoices =>
+        [new CategoryChoice(null, "None", !HasCategory), .. _categories.Select(c => new CategoryChoice(c.Id, c.Name, _task?.CategoryId == c.Id))];
+
     public bool IsEmpty => _loaded && _task is not null && Lines.Count == 0 && !HasEarlier;
     public string EmptyText => "No updates yet. Add one above.";
 
@@ -251,10 +330,12 @@ public sealed class TaskDetailViewModel : Observable
         return OpenInternalAsync(id);
     }
 
-    private Task OpenInternalAsync(Guid id)
+    private Task OpenInternalAsync(Guid id, FoldUndo? foldUndo = null)
     {
         (_task, _earlier, _chasedFrom, _earlierExpanded, _loaded, _error, _note, _openId) = (null, null, null, false, false, null, null, id);
         _undo = null;
+        _foldUndo = foldUndo;
+        CloseFoldPicker();
         DoneForNow.Close();
         Preview.Clear();
         SetDeleted(null);
@@ -294,7 +375,8 @@ public sealed class TaskDetailViewModel : Observable
     {
         _refresh++; // a load still running is for nothing now
         _backStack.Clear();
-        (_task, _earlier, _chasedFrom, _earlierExpanded, _loaded, _error, _note, _openId, _undo) = (null, null, null, false, false, null, null, null, null);
+        (_task, _earlier, _chasedFrom, _earlierExpanded, _loaded, _error, _note, _openId, _undo, _foldUndo) = (null, null, null, false, false, null, null, null, null, null);
+        CloseFoldPicker();
         DoneForNow.Close();
         SetDeleted(null);
         Preview.Clear();
@@ -392,15 +474,16 @@ public sealed class TaskDetailViewModel : Observable
         var seq = ++_refresh;
         try
         {
-            var (task, events, offered, earlier, earlierEvents, chasedFrom) = await _core.RunAsync(s =>
+            var (task, events, offered, earlier, earlierEvents, chasedFrom, categories) = await _core.RunAsync(s =>
             {
                 var t = s.Get(id);
                 var prev = t?.FollowsTaskId is { } fid ? s.Get(fid) : null;
                 var prevEvents = prev is not null ? s.History(prev.Id) : [];
                 var from = t is { IsOpen: true, AskedAgain: true } ? TaskText.RequesterOf(s, t) : null;
-                return (t, s.History(id), t is not null && ReplyOffer.For(s, t, _clock) is not null, prev, prevEvents, from);
+                return (t, s.History(id), t is not null && ReplyOffer.For(s, t, _clock) is not null, prev, prevEvents, from, s.ListCategories());
             });
             if (seq != _refresh) return;
+            _categories = categories;
             if (task is null)
             {
                 (_task, _earlier, _chasedFrom, _earlierExpanded, _note) = (null, null, null, false, GoneText); // a quiet, polite line (not an error): the task was deleted or never existed
@@ -424,7 +507,7 @@ public sealed class TaskDetailViewModel : Observable
                 if (!offered && _row is { HasReply: true } row && row.Id == id && _list?.OpenRow(id) is null)
                     _row = row with { ReplyLine = null, ReplyId = null };
                 Ask?.Show(task);
-                Preview.Load(task.Id, TaskMail.PreviewIdOf(task));
+                Preview.Load(task.Id, TaskMail.PreviewIdOf(task), task.Summary);
                 if (!lines.SequenceEqual(Lines))
                 {
                     Lines.Clear();
@@ -436,6 +519,7 @@ public sealed class TaskDetailViewModel : Observable
                     foreach (var line in earlierLines) EarlierLines.Add(line);
                 }
                 if (!CanDoneForNow) DoneForNow.Close();
+                if (!CanFold) CloseFoldPicker();
             }
             _loaded = true;
         }
@@ -454,6 +538,7 @@ public sealed class TaskDetailViewModel : Observable
         var text = _comment;
         SetError(null);
         _undo = null;
+        _foldUndo = null;
         try
         {
             await _core.ActAsync(s => s.AddComment(task.Id, text));
@@ -550,6 +635,23 @@ public sealed class TaskDetailViewModel : Observable
         if (IsShowing(task.Id)) await RefreshAsync(task.Id);
     }
 
+    /// <summary>Tags or clears the shown task's category.</summary>
+    public async Task SetCategoryAsync(Guid? categoryId)
+    {
+        if (_task is not { } task || task.CategoryId == categoryId) return;
+        SetError(null);
+        try
+        {
+            await _core.ActAsync(s => s.SetCategory(task.Id, categoryId));
+        }
+        catch (Exception ex)
+        {
+            UiLog.Error("task category", ex);
+            if (IsShowing(task.Id)) SetError(NowViewModel.SaveErrorText);
+        }
+        if (IsShowing(task.Id)) await RefreshAsync(task.Id);
+    }
+
     private Task Start()
     {
         if (_task is { IsOpen: true, Direction: TaskDirection.Owed } task) StartRequested?.Invoke(task.Id);
@@ -566,6 +668,8 @@ public sealed class TaskDetailViewModel : Observable
         }
         SetError(null);
         _undo = null;
+        _foldUndo = null;
+        CloseFoldPicker();
         try
         {
             // Read again here: the page's copy may be stale (closed in another window since). Done on a closed task would
@@ -587,6 +691,8 @@ public sealed class TaskDetailViewModel : Observable
         if (_task is not { IsOpen: true, Direction: TaskDirection.Owed } task) return;
         SetError(null);
         _undo = null;
+        _foldUndo = null;
+        CloseFoldPicker();
         var until = DoneForNowViewModel.ResolveUntil(_clock.GetUtcNow(), _core.Service.Options.MorningHour, _clock.LocalTimeZone, request.When);
         try
         {
@@ -608,28 +714,144 @@ public sealed class TaskDetailViewModel : Observable
         if (IsShowing(task.Id)) await RefreshAsync(task.Id);
     }
 
-    private async Task NotForMe()
+    private Task Dismiss() => CloseOwed((s, id) => s.Drop(id), "Dismissed", "task dismiss");
+
+    private Task NotForMe() => CloseOwed((s, id) => s.NotMine(id), "Not for me", "task not for me");
+
+    private async Task CloseOwed(Func<TaskService, Guid, TaskItem> action, string label, string logContext)
     {
         if (_task is not { IsOpen: true, Direction: TaskDirection.Owed } task) return;
         DoneForNow.Close();
+        CloseFoldPicker();
         SetError(null);
         _undo = null;
+        _foldUndo = null;
         try
         {
             var result = await _core.ActAsync(s =>
-                s.Get(task.Id) is { IsOpen: true } before ? ((TaskItem, TaskItem)?)(before, s.NotMine(task.Id)) : null);
-            if (result is { } r && IsShowing(task.Id)) _undo = (r.Item1, r.Item2, "Not for me", null);
+                s.Get(task.Id) is { IsOpen: true } before ? ((TaskItem, TaskItem)?)(before, action(s, task.Id)) : null);
+            if (result is { } r && IsShowing(task.Id)) _undo = (r.Item1, r.Item2, label, null);
         }
         catch (Exception ex)
         {
-            UiLog.Error("task not for me", ex);
+            UiLog.Error(logContext, ex);
             if (IsShowing(task.Id)) SetError(NowViewModel.SaveErrorText);
         }
         if (IsShowing(task.Id)) await RefreshAsync(task.Id);
     }
 
+    private async Task OpenFoldPickerAsync()
+    {
+        if (_task is not { IsOpen: true, Direction: TaskDirection.Owed } task) return;
+        DoneForNow.Close();
+        SetError(null);
+        var seq = ++_foldLoad;
+        try
+        {
+            var hits = await _core.RunAsync(s => s.SearchOpen(null));
+            if (seq != _foldLoad || !IsShowing(task.Id)) return;
+            _foldPool = hits.Where(h => h.Item.IsOpen && h.Item.Id != task.Id)
+                .Select(h => (new FoldCandidate(h.Item.Id, h.Item.Summary, FoldMeta(h.Item)),
+                    TaskSearch.Fold($"{h.Item.Summary} {h.Item.Requester} {h.Item.Notes}"))).ToList();
+            (_foldPickerOpen, _foldQuery) = (true, string.Empty);
+            ApplyFoldFilter();
+            RaiseFoldState();
+        }
+        catch (Exception ex)
+        {
+            UiLog.Error("task fold candidates", ex);
+            if (seq == _foldLoad && IsShowing(task.Id)) SetError(NowViewModel.LoadErrorText);
+        }
+    }
+
+    private void CloseFoldPicker()
+    {
+        _foldLoad++;
+        if (!_foldPickerOpen && _foldQuery.Length == 0 && _foldPool.Count == 0 && FoldCandidates.Count == 0) return;
+        (_foldPickerOpen, _foldQuery, _foldPool) = (false, string.Empty, []);
+        FoldCandidates.Clear();
+        RaiseFoldState();
+    }
+
+    private void ApplyFoldFilter()
+    {
+        var words = TaskSearch.Words(_foldQuery);
+        var filtered = (words.Count == 0 ? _foldPool : _foldPool.Where(e => words.All(w => e.Searchable.Contains(w, StringComparison.Ordinal))))
+            .Select(e => e.Candidate).ToList();
+        if (!filtered.SequenceEqual(FoldCandidates))
+        {
+            FoldCandidates.Clear();
+            foreach (var c in filtered) FoldCandidates.Add(c);
+        }
+        foreach (var p in new[] { nameof(HasFoldCandidates), nameof(HasFoldEmpty), nameof(FoldEmptyText) }) Raise(p);
+    }
+
+    private void RaiseFoldState()
+    {
+        foreach (var p in new[] { nameof(FoldPickerOpen), nameof(FoldQuery), nameof(HasFoldCandidates), nameof(HasFoldEmpty), nameof(FoldEmptyText) })
+            Raise(p);
+        CancelFoldPickerCommand.RaiseCanExecuteChanged();
+    }
+
+    private static string FoldMeta(TaskItem item) => string.Join(" · ", new[]
+    {
+        item.Requester is { Length: > 0 } who ? $"from {who}" : null,
+        item.Progress != TaskProgress.None ? TaskText.StatusLabel(item.Progress) : null,
+        item.State == TaskState.Snoozed ? "Snoozed" : item.State == TaskState.New ? "New" : null,
+    }.Where(p => p is not null));
+
+    private async Task FoldIntoAsync(object? parameter)
+    {
+        var targetId = parameter is FoldCandidate c ? c.Id : parameter is Guid g ? g : (Guid?)null;
+        if (_task is not { IsOpen: true, Direction: TaskDirection.Owed } source || targetId is not { } tid || tid == source.Id) return;
+        SetError(null);
+        (_undo, _foldUndo) = (null, null);
+        CloseFoldPicker();
+        try
+        {
+            var fold = await _core.ActAsync(s => s.FoldInto(source.Id, tid));
+            if (_openId != source.Id) return;
+            _list?.SelectShown(tid);
+            await OpenInternalAsync(tid, foldUndo: fold);
+            if (_list is not null) await _list.RefreshAsync();
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or KeyNotFoundException)
+        {
+            if (IsShowing(source.Id)) { SetNote("That task is no longer open."); await RefreshAsync(source.Id); }
+        }
+        catch (Exception ex)
+        {
+            UiLog.Error("task fold", ex);
+            if (IsShowing(source.Id)) { SetError(NowViewModel.SaveErrorText); await RefreshAsync(source.Id); }
+        }
+    }
+
     private async Task Undo()
     {
+        if (_foldUndo is { } fold)
+        {
+            SetError(null);
+            _foldUndo = null;
+            try
+            {
+                if (!await _core.ActAsync(s => s.UndoFold(fold)))
+                {
+                    if (IsShowing(fold.TargetId)) { SetNote(WaitingActions.StaleUndoText); await RefreshAsync(fold.TargetId); }
+                }
+                else if (IsShowing(fold.TargetId))
+                {
+                    _list?.SelectShown(fold.SourceId);
+                    await OpenInternalAsync(fold.SourceId);
+                    if (_list is not null) await _list.RefreshAsync();
+                }
+            }
+            catch (Exception ex)
+            {
+                UiLog.Error("task fold undo", ex);
+                if (IsShowing(fold.TargetId)) { SetError(NowViewModel.SaveErrorText); await RefreshAsync(fold.TargetId); }
+            }
+            return;
+        }
         if (_undo is not { } u || _task is not { } task) return;
         SetError(null);
         _undo = null;
@@ -652,6 +874,8 @@ public sealed class TaskDetailViewModel : Observable
         }
         if (IsShowing(task.Id)) await RefreshAsync(task.Id);
     }
+
+    private static string Short(string summary) => summary.Length <= 40 ? summary : summary[..39].TrimEnd() + "…";
 
     private async Task OpenInOutlook(string? mailId)
     {
@@ -695,11 +919,16 @@ public sealed class TaskDetailViewModel : Observable
     {
         Raise(string.Empty);
         SetStatusCommand.RaiseCanExecuteChanged();
+        SetCategoryCommand.RaiseCanExecuteChanged();
         AddCommentCommand.RaiseCanExecuteChanged();
         RetryCommand.RaiseCanExecuteChanged();
         StartCommand.RaiseCanExecuteChanged();
         DoneCommand.RaiseCanExecuteChanged();
+        DismissCommand.RaiseCanExecuteChanged();
         NotForMeCommand.RaiseCanExecuteChanged();
+        OpenFoldPickerCommand.RaiseCanExecuteChanged();
+        CancelFoldPickerCommand.RaiseCanExecuteChanged();
+        FoldIntoCommand.RaiseCanExecuteChanged();
         DoneForNow.RaiseCanExecuteChanged();
         foreach (var (_, ours) in _onRow) ours.RaiseCanExecuteChanged();
         UndoCommand.RaiseCanExecuteChanged();

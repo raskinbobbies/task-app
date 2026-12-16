@@ -160,75 +160,6 @@ public class WideWeekTests
         Assert.Equal("Show fewer", more.Content);
     });
 
-    [Fact(Skip = NarrowGone.Reason)]
-    public void Crossing_keeps_focus_and_the_opened_day_and_narrow_is_as_it_was() => Run(1, async t =>
-    {
-        await t.Show(440, 600);
-        var before = t.Narrow();
-        Keyboard.Focus(t.Find<Button>("Week.Done.More")); // the done tasks' button: another one in each layout
-        await t.Settle();
-
-        await t.Resize(1000);
-        var more = t.Find<Button>("Week.Day.20251209.More");
-        Assert.Same(more, Keyboard.FocusedElement);
-        t.Vm.Days[4].ToggleCommand.Execute(null);
-        await t.Vm.RefreshAsync(); // the window came forward again
-        await t.Settle();
-        Assert.Same(more, t.Find<Button>("Week.Day.20251209.More"));
-        Assert.Equal(7, Shown(t.Days()[4]));
-
-        await t.Resize(440);
-        Assert.Same(t.Find<Button>("Week.Done.More"), Keyboard.FocusedElement);
-        await AsBefore();
-
-        foreach (var id in new[] { "Week.Earlier", "owed" })
-        {
-            var on = t.Visible<Button>().First(b => AutomationProperties.GetAutomationId(b) is var a
-                && (id == "owed" ? a.StartsWith("Week.Owed.") : a == id));
-            Keyboard.Focus(on);
-            foreach (var width in new[] { 1000, 440 })
-            {
-                await t.Resize(width);
-                Assert.Same(on, Keyboard.FocusedElement);
-            }
-            await AsBefore();
-        }
-        await t.Resize(1000);
-        await t.Vm.StepAsync(1);
-        await t.Vm.StepAsync(-1);
-        await t.Settle();
-        Assert.Equal(5, Shown(t.Days()[4])); // another week and back: cut at five again
-        await t.Resize(440);
-        await AsBefore();
-
-        async Task AsBefore() // every return to narrow, against the layout from before the first crossing
-        {
-            t.Find<ScrollViewer>(null, "Scroll").ScrollToTop();
-            await t.Settle();
-            Assert.Equal(before, t.Narrow());
-        }
-    });
-
-    [Fact(Skip = NarrowGone.Reason)]
-    public void Widening_returns_focus_to_the_day_it_came_from() => Run(1, async t =>
-    {
-        t.Done(2, 6); // Monday: an "and N more" to the left of Tuesday's
-        await t.Show(1000, 600);
-        Keyboard.Focus(t.Find<Button>("Week.Day.20251209.More"));
-
-        await t.Resize(440);
-        Assert.Same(t.Find<Button>("Week.Done.More"), Keyboard.FocusedElement);
-        await t.Resize(1000);
-        Assert.Same(t.Find<Button>("Week.Day.20251209.More"), Keyboard.FocusedElement);
-
-        // Coming to the done tasks' button afresh, it came from no day: the first one.
-        await t.Resize(440);
-        Keyboard.Focus(t.Find<Button>("Week.Back"));
-        Keyboard.Focus(t.Find<Button>("Week.Done.More"));
-        await t.Resize(1000);
-        Assert.Same(t.Find<Button>("Week.Day.20251208.More"), Keyboard.FocusedElement);
-    });
-
     [Fact]
     public void Crossing_with_focus_outside_the_page_keeps_the_same_part_in_view() => Run(1, async t =>
     {
@@ -260,21 +191,6 @@ public class WideWeekTests
 
         var names = t.Days().Select(d => UIElementAutomationPeer.CreatePeerForElement(d).GetName()).ToList();
         Assert.Equal(["Tuesday 9 December, 2 done", "Today, Wednesday 10 December, 1 done"], names.Where(n => n.Contains(" December") && !n.Contains("nothing")));
-    });
-
-    [Fact(Skip = NarrowGone.Reason)]
-    public void Crossing_keeps_the_focused_button_in_view() => Run(1, async t =>
-    {
-        await t.Show(1000, 420);
-        var owed = t.Visible<Button>().Last(b => AutomationProperties.GetAutomationId(b).StartsWith("Week.Owed."));
-        Keyboard.Focus(owed);
-        await t.Settle();
-
-        await t.Resize(440);
-
-        var scroll = t.Find<ScrollViewer>(null, "Scroll");
-        var at = owed.TransformToAncestor(scroll).Transform(default);
-        Assert.InRange(at.Y, -0.5, scroll.ViewportHeight - owed.ActualHeight + 0.5);
     });
 
     private static int Shown(DependencyObject day) => Inside<TextBlock>(day).Count(x => x.IsVisible && x.Text.StartsWith("Sent"));
@@ -388,11 +304,6 @@ public class WideWeekTests
         public List<GroupBox> Days() => Visible<GroupBox>().ToList();
 
         public Point At(FrameworkElement element) => element.TransformToAncestor(Window).Transform(default);
-
-        /// <summary>Where the narrow week's parts stand.</summary>
-        public List<Rect> Narrow() => [.. new[] { "Week.Back", "Week.Title", "Week.Range", "Week.Earlier", "Week.Done.Heading", "Week.Done.More",
-            "Week.Slipped.Heading", "Week.Owed.Heading", "Week.Owed.List" }
-            .Select(id => Find<FrameworkElement>(id)).Select(e => new Rect(At(e), e.RenderSize))];
 
         public async Task Settle()
         {

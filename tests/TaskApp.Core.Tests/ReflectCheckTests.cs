@@ -14,7 +14,7 @@ public sealed class ReflectCheckTests
         T("Draft pricing proposal for Northgate Logistics", Lena, model: Effort.Medium),
         T("Revise pricing proposal for Tidewater Supplies", Marcus),
         T("Update pricing proposal with new rates", Lena),
-        T("Holiday rota request for March", Priya, MemoryAction.Dropped),
+        T("Holiday rota request for March", Priya, MemoryAction.NotMine),
         T("Cover the holiday rota next week", Marcus, MemoryAction.NotMine),
         T("Send Northgate Logistics contract summary", Priya),
     ];
@@ -62,6 +62,19 @@ public sealed class ReflectCheckTests
         Rejected(ReflectReject.Evidence, Run(Work("holiday rota", 4, 5)));
         var term = Assert.Single(Run(new ReflectCandidate(MemoryKind.Term, null, "Northgate Logistics", "customer in pricing work", [1, 6])).Notes);
         Assert.Equal(new NoteFields(MemoryKind.Term, Name: "Northgate Logistics", Gloss: "customer in pricing work"), term.Fields);
+    }
+
+    [Fact]
+    public void Dismiss_dropped_tasks_never_feed_not_mine_memory()
+    {
+        var batch = new[]
+        {
+            T("Holiday rota request for March", Priya, MemoryAction.Dropped),
+            T("Cover the holiday rota next week", Marcus, MemoryAction.Dropped),
+            T("Swap holiday rota shifts", Lena, MemoryAction.NotMine),
+        };
+        Rejected(ReflectReject.Evidence, Run(batch, new ReflectCandidate(MemoryKind.NotMine, "holiday rota", null, null, [1, 2])));
+        Rejected(ReflectReject.Evidence, Run(batch, new ReflectCandidate(MemoryKind.NotMine, "holiday rota", null, null, [1, 3])));
     }
 
     [Theory]
@@ -205,10 +218,10 @@ public sealed class ReflectCheckTests
         var dana = Guid.NewGuid();
         var batch = new[]
         {
-            T("Dana Whitfield rota request", dana, MemoryAction.Dropped) with { ContactName = "Dana Whitfield" },
+            T("Dana Whitfield rota request", dana, MemoryAction.NotMine) with { ContactName = "Dana Whitfield" },
             T("Rota request for Dana Whitfield", Marcus, MemoryAction.NotMine) with { ContactName = "Marcus Webb" },
-            T("Rota swap for Sam Ortiz", Priya, MemoryAction.Dropped),
-            T("Sam Ortiz rota cover", Lena, MemoryAction.Dropped),
+            T("Rota swap for Sam Ortiz", Priya, MemoryAction.NotMine),
+            T("Sam Ortiz rota cover", Lena, MemoryAction.NotMine),
         };
         Rejected(ReflectReject.Name, Run(batch, new ReflectCandidate(MemoryKind.NotMine, "Dana Whitfield", null, null, [1, 2])));
         Rejected(ReflectReject.Name, Run(batch, new ReflectCandidate(MemoryKind.NotMine, "Dana Whitfield rota", null, null, [1, 2])));
@@ -227,7 +240,7 @@ public sealed class ReflectCheckTests
         var batch = new[]
         {
             T("Mark Jensen invoices from M Jensen", Lena, MemoryAction.NotMine),
-            T("Invoices for Mark Jensen", Marcus, MemoryAction.Dropped),
+            T("Invoices for Mark Jensen", Marcus, MemoryAction.NotMine),
         };
         var candidate = new ReflectCandidate(MemoryKind.NotMine, topic, null, null, [1, 2]);
         Assert.Single(ReflectCheck.Run(batch, [candidate], _ => false).Notes);
@@ -245,7 +258,7 @@ public sealed class ReflectCheckTests
     [Fact]
     public void A_not_mine_note_needs_two_contacts() =>
         Rejected(ReflectReject.Contacts, Run(
-            [T("Holiday rota swap", Priya, MemoryAction.Dropped), T("Holiday rota cover", Priya, MemoryAction.NotMine)],
+            [T("Holiday rota swap", Priya, MemoryAction.NotMine), T("Holiday rota cover", Priya, MemoryAction.NotMine)],
             new ReflectCandidate(MemoryKind.NotMine, "holiday rota", null, null, [1, 2])));
 
     [Theory]

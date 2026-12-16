@@ -72,6 +72,13 @@ public sealed partial class TaskService(TaskStore store, CoreOptions options, Ti
         remove => store.TaskStateChanged -= value;
     }
 
+    /// <summary>Raised after a committed save inserts a new task (outside the store lock).</summary>
+    public event Action<TaskItem>? TaskCreated
+    {
+        add => store.TaskCreated += value;
+        remove => store.TaskCreated -= value;
+    }
+
     /// <summary>Setting it updates the owner contact when the owner's name, aliases or addresses changed.</summary>
     public CoreOptions Options
     {
@@ -85,6 +92,7 @@ public sealed partial class TaskService(TaskStore store, CoreOptions options, Ti
     }
 
     private readonly ContactStore _contactStore = new(store);
+    private readonly ContactEditor _contactEditor = new(store, clock, log);
 
     private Ranker Ranker => new(Options, clock, _contactStore.Get);
     private DateTimeOffset UtcNow => clock.GetUtcNow();
@@ -725,15 +733,20 @@ public sealed partial class TaskService(TaskStore store, CoreOptions options, Ti
             c with { Weight = weight == 1 ? null : weight, Confirmed = true, UpdatedAt = clock.GetUtcNow() }));
     }
 
+    /// <summary>Proactively adds a contact with optional email and priority weight (1 is stored as unset), in one
+    /// transaction. Validates name, email, owner identity, and duplicate emails.</summary>
+    public AddContactResult AddContact(string name, string? email = null, double weight = 1.0) =>
+        _contactEditor.AddContact(name, email, weight, Options);
+
     /// <summary>
     /// Open tasks (new, active, snoozed) matching every word of <paramref name="text"/> (see <see cref="TaskStore.Search"/>),
     /// optionally one contact's: the active ones first, ranked as in the full list, then the others, last touched first.
     /// Tasks the owner owes only: the open waiting tasks (F7) are <see cref="SearchWaiting"/>'s.
     /// </summary>
-    public IReadOnlyList<SearchHit> SearchOpen(string? text, Guid? contactId = null, bool energyLow = false) => store.Atomic(() =>
+    public IReadOnlyList<SearchHit> SearchOpen(string? text, Guid? contactId = null, bool energyLow = false, Guid? categoryId = null) => store.Atomic(() =>
     {
         var ranked = RankActive(energyLow); // wakes snoozed tasks first
-        var found = store.Search(text, contactId, closed: false, TaskDirection.Owed);
+        var found = store.Search(text, contactId, closed: false, TaskDirection.Owed, categoryId: categoryId);
         var ids = found.Select(t => t.Id).ToHashSet();
         return (IReadOnlyList<SearchHit>)ranked.Where(r => ids.Contains(r.Item.Id)).Select(r => new SearchHit(r.Item, r.Explanation))
             .Concat(found.Where(t => t.State != TaskState.Active).OrderByDescending(t => t.LastTouchedAt).ThenBy(t => t.Id)
@@ -743,9 +756,9 @@ public sealed partial class TaskService(TaskStore store, CoreOptions options, Ti
 
     /// <summary>A page of done and dropped tasks matching <paramref name="text"/>, newest closed first. With
     /// <see cref="CoreOptions.TrackWaiting"/> on, the waiting tasks the owner closed are among them (S9b); off, owed tasks only.</summary>
-    public ClosedSearch SearchClosed(string? text, Guid? contactId, int limit, int offset = 0) => store.Atomic(() =>
+    public ClosedSearch SearchClosed(string? text, Guid? contactId, int limit, int offset = 0, Guid? categoryId = null) => store.Atomic(() =>
     {
-        var rows = store.Search(text, contactId, closed: true, Options.TrackWaiting ? null : TaskDirection.Owed, limit + 1, offset);
+        var rows = store.Search(text, contactId, closed: true, Options.TrackWaiting ? null : TaskDirection.Owed, limit + 1, offset, categoryId);
         return new ClosedSearch(rows.Take(limit).ToList(), rows.Count > limit);
     });
 
@@ -815,6 +828,28 @@ public sealed partial class TaskService(TaskStore store, CoreOptions options, Ti
     /// <summary>When the next snoozed task wakes; null if nothing is snoozed with a time.</summary>
     public DateTimeOffset? NextSnoozeWake() =>
         store.ListByState(direction: null, TaskState.Snoozed).Select(t => t.SnoozedUntil).Where(u => u is not null).Min();
+
+    // ---- Categories ----
+
+    public IReadOnlyList<TaskCategory> ListCategories() => store.ListCategories();
+    public TaskCategory AddCategory(string name) => store.AddCategory(name, UtcNow);
+    public TaskCategory RenameCategory(Guid id, string newName) => store.RenameCategory(id, newName);
+    public bool DeleteCategory(Guid id) => store.DeleteCategory(id);
+    public TaskItem SetCategory(Guid taskId, Guid? categoryId) => store.SetCategory(taskId, categoryId, UtcNow);
+    public IReadOnlyList<CategorizedTaskExample> RecentCategorizedExamples(int limit = 12) => store.RecentCategorizedExamples(limit);
+
+    /// <summary>
+    /// Non-destructively assigns an auto-classified category to an open, uncategorized task.
+    /// Returns false if the task is missing, closed, already categorized, or the category no longer exists.
+    /// </summary>
+    public bool TryAssignAutoCategory(Guid taskId, Guid categoryId) => store.Atomic(() =>
+    {
+        var task = store.Get(taskId);
+        if (task is null || !task.IsOpen || task.CategoryId is not null) return false;
+        if (store.GetCategory(categoryId) is null) return false;
+        Save(task with { CategoryId = categoryId }, TaskEventCause.Mail);
+        return true;
+    });
 
     public TaskItem? Get(Guid id) => store.Get(id);
 

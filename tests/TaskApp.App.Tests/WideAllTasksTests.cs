@@ -206,54 +206,6 @@ public class WideAllTasksTests
         Assert.StartsWith(t.AllTasks.Rows[1].Summary + ". ", second.GetName());
     });
 
-    [SkippableFact(Skip = NarrowGone.Reason)]
-    public void A_task_page_opened_from_the_list_moves_beside_it_and_back_with_focus_text_and_panel() => Wide(async (t, _) =>
-    {
-        await t.PressFirst(id => id == "AllTasks.Details");
-        var id = t.Detail.TaskId;
-        await t.Press("Detail.Ask");
-        var box = t.Find<TextBox>("Detail.Comment");
-        box.Text = "Half a sentence";
-        await t.Focus("Detail.Comment");
-        foreach (var (width, screen) in new[] { (1280, Screen.AllTasks), (800, Screen.Detail), (1280, Screen.AllTasks) })
-        {
-            t.Window.Width = width;
-            await t.Settle();
-            Assert.Equal((screen, id, "Half a sentence"), (t.Window.Screen, t.Detail.TaskId, t.Detail.CommentText));
-            Assert.Same(box, Keyboard.FocusedElement);
-            Assert.True(t.Detail.Ask!.IsOpen);
-            if (width > 900) Assert.Equal(id, t.AllTasks.Selected?.Id);
-        }
-        Keyboard.Focus(Row(t, 0)); // an unfinished update is enough to stay with the task
-        t.Window.Width = 800;
-        await t.Settle();
-        Assert.Equal(Screen.Detail, t.Window.Screen);
-        Assert.True(Page(t).IsAncestorOf((DependencyObject)Keyboard.FocusedElement));
-        box.Text = "";
-        await t.Press("Detail.Back");
-        Assert.Equal(Screen.AllTasks, t.Window.Screen);
-    }, 800);
-
-    [SkippableFact(Skip = NarrowGone.Reason)]
-    public void Narrowed_with_focus_in_the_list_it_is_the_list_with_its_search() => Wide(async (t, _) =>
-    {
-        await t.AllTasks.SetSearchAsync("the");
-        await t.Settle();
-        t.Window.Width = 800;
-        await t.Settle();
-        Assert.Equal((Screen.AllTasks, "the", false), (t.Window.Screen, t.AllTasks.SearchText, Page(t).IsVisible));
-        Assert.False(Shell.DeferredFocus.IsLost(Keyboard.FocusedElement));
-    });
-
-    [SkippableFact(Skip = NarrowGone.Reason)]
-    public void Narrowed_with_focus_on_the_task_it_is_the_task_page() => Wide(async (t, _) =>
-    {
-        await t.Focus("Detail.Done");
-        t.Window.Width = 800;
-        await t.Settle();
-        Assert.Equal((Screen.Detail, "Detail.Done", ""), (t.Window.Screen, t.FocusedId, t.Detail.CommentText));
-    });
-
     [SkippableFact]
     public void A_focus_the_list_lost_never_goes_to_the_task() => Wide(async (t, _) =>
     {

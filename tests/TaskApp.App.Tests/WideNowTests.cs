@@ -71,7 +71,7 @@ public class WideNowTests
         Assert.Equal("Not for me", buttons[4].Content);
         Assert.Same(t.Vm.SnoozeTomorrowCommand, buttons[3].Command);
         Assert.Same(t.Vm.NotMineCommand, buttons[4].Command);
-        Assert.Equal("Not for me (N)", buttons[4].ToolTip);
+        Assert.Equal("Drop this task, mute future asks on this thread, and teach Task", buttons[4].ToolTip);
         Assert.Contains(t.Visible<Button>(), b => AutomationProperties.GetAutomationId(b) == "Now.More"); // the rest stays behind More
 
         buttons[3].Command.Execute(null); // no menu, no day picker
@@ -134,25 +134,6 @@ public class WideNowTests
         await t.Until(() => t.Window.Screen == Screen.Detail);
         Assert.Equal(top, t.Detail.OpenId);
         Assert.True(t.Detail.Ask?.IsOpen);
-    });
-
-    /// <summary>Below the breakpoint, every part of Now where it stood after the Focus alignment (2026-12-15: Segoe UI
-    /// Variable Text and 32×32 header icon buttons). The header is left out: Refresh joins it in both layouts.</summary>
-    [Fact(Skip = NarrowGone.Reason)]
-    public void Narrow_Now_is_as_before() => Run(async t =>
-    {
-        t.Add(4);
-        await t.Show(440, 700);
-        Assert.False(t.Window.Layout.IsWide);
-        var parts = t.Visible<FrameworkElement>()
-            .Where(e => AutomationProperties.GetAutomationId(e) is { Length: > 0 } id && id.StartsWith("Now.") || e.Name is "QuickWinsToggle" or "CaptureHint")
-            .Select(e => $"{AutomationProperties.GetAutomationId(e)}{e.Name} {t.At(e).X:0},{t.At(e).Y:0} {e.ActualWidth:0}x{e.ActualHeight:0}");
-        var then = t.Visible<TextBlock>().Where(x => x.Text.StartsWith("Owed ")).Select(x => $"{x.Text} {t.At(x).X:0},{t.At(x).Y:0} {x.ActualWidth:0}");
-        var actual = string.Join("; ", [.. parts, .. then]);
-        const string expected = "QuickWinsToggle 24,660 133x20; CaptureHint 169,662 247x16; Now.SummarySummary 45,143 350x30; "
-            + "Now.StartStartButton 45,221 120x36; Now.Done 171,221 55x36; Now.More 233,221 73x36; Now.AllTasksAllTasksButton 358,298 65x26; "
-            + "Owed 1 45,143 350; Owed 2 26,338 277; Owed 3 26,374 277";
-        Assert.True(actual == expected, $"Narrow Now changed:\n{actual}");
     });
 
     [Theory]

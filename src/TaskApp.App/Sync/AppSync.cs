@@ -68,6 +68,10 @@ internal sealed class AppSync : IStatusActions, IMailOpener, IMailPreview, IAsyn
         Status.UseOlderMail(OlderMail);
         // Snapshots are numbered when taken; the view model drops one that arrives after a newer one.
         Session.StatusChanged += (status, sequence) => ui.BeginInvoke(() => Status.Update(status, sequence));
+        MailSummarizer = new MailSummaryGenerator(
+            () => Session.Host?.Generator,
+            new BusyProcessGuard(),
+            () => Session.Host?.CanRunModel == true);
     }
 
     /// <summary>The skip list changed from a folder listing (a dead entry re-pointed, or a moved folder's path refreshed): the
@@ -90,6 +94,9 @@ internal sealed class AppSync : IStatusActions, IMailOpener, IMailPreview, IAsyn
 
     public SyncSession Session { get; }
     public StatusViewModel Status { get; }
+
+    /// <summary>Non-blocking, resident-only local Qwen summarizer for live email previews (never loads on battery or queues behind extraction).</summary>
+    public IMailSummarizer MailSummarizer { get; }
 
     /// <summary>The one "Read older mail" read at a time: shown on the Now status line and in Settings, stopped by Stop or by exit.</summary>
     public OlderMailReader OlderMail { get; }
@@ -237,10 +244,15 @@ internal sealed class AppSync : IStatusActions, IMailOpener, IMailPreview, IAsyn
             var policy = _policy = new ConditionsRunPolicy(conditions, _clock);
             PipelineHost? host = null;
             var sentUpdateClassifier = new SentUpdateClassifier(() => host?.Generator, new BusyProcessGuard());
+            var taskCategoryClassifier = new TaskCategoryClassifier(
+                () => host?.Generator,
+                new BusyProcessGuard(),
+                () => host?.CanRunModel == true);
             // Never touches Outlook: no connection, no calendar source.
             if (_fakeMail is { } fake)
                 return host = new PipelineHost(_core, inbox, [fake.Source()], policy, _filter, clock: _clock, memory: _learnInto,
-                    sent: fake.SentSource(), replies: _replies, sentUpdateClassifier: sentUpdateClassifier);
+                    sent: fake.SentSource(), replies: _replies, sentUpdateClassifier: sentUpdateClassifier,
+                    taskCategoryClassifier: taskCategoryClassifier);
             outlook = new OutlookConnection();
             var calendar = new OutlookCalendarSource(outlook, clock: _clock);
             lock (_gate)
@@ -259,7 +271,8 @@ internal sealed class AppSync : IStatusActions, IMailOpener, IMailPreview, IAsyn
             var sentSource = new OutlookSentSource(outlook, clock: _clock, owner: () => _owner, flagged: flaggedSent);
             var sent = OutlookSync.Sent(outlook, sentSource, source, flaggedSent);
             host = new PipelineHost(_core, inbox, [mail], policy, _filter, clock: _clock, memory: _learnInto,
-                sent: sent, replies: _replies, sentUpdateClassifier: sentUpdateClassifier);
+                sent: sent, replies: _replies, sentUpdateClassifier: sentUpdateClassifier,
+                taskCategoryClassifier: taskCategoryClassifier);
             sentSource.SentItemAdded += host.NotifySentItemAdded;
             return host;
         }

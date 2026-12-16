@@ -15,6 +15,7 @@ public sealed class PipelineHost : IAsyncDisposable
 
     private readonly CoreGateway _core;
     private readonly InboxStore _inbox;
+    private readonly IRunPolicy _policy;
     private readonly ModelSlot _model = new();
     private DateTimeOffset? _lastRunAt;
     private readonly object _gate = new();
@@ -23,6 +24,7 @@ public sealed class PipelineHost : IAsyncDisposable
     private bool _disposed;
     private readonly ReflectScheduler? _learn;
     private readonly SentUpdateRunner? _sentUpdates;
+    private readonly TaskCategoryRunner? _taskCategories;
     private readonly TimeSpan _sentDebounce;
     private CancellationTokenSource? _sentDebounceCts;
 
@@ -35,12 +37,14 @@ public sealed class PipelineHost : IAsyncDisposable
     public PipelineHost(CoreGateway core, InboxStore inbox, IEnumerable<PipelineSource> sources, IRunPolicy policy,
         IPreFilter? filter = null, PipelineOptions? options = null, TimeProvider? clock = null,
         MemoryStore? memory = null, ReflectSchedule? schedule = null, PipelineSource? sent = null, SentReplies? replies = null,
-        ISentUpdateClassifier? sentUpdateClassifier = null, TimeSpan? sentDebounce = null)
+        ISentUpdateClassifier? sentUpdateClassifier = null, TimeSpan? sentDebounce = null,
+        ITaskCategoryClassifier? taskCategoryClassifier = null)
     {
         if ((sent is null) != (replies is null))
             throw new ArgumentException("The Sent Items source and its replies go together.", nameof(sent));
         _core = core;
         _inbox = inbox;
+        _policy = policy;
         _sentDebounce = sentDebounce ?? DefaultSentDebounce;
         if (core.Service.Options.TrackWaiting) sources = sources.Select(s => s.Name == MailSource ? WithAnswers(s, core) : s);
         if (sent is not null && replies is not null)
@@ -57,6 +61,17 @@ public sealed class PipelineHost : IAsyncDisposable
             _learn = new ReflectScheduler(memory, ReflectOnModel, new ReflectGate(_model, policy),
                 () => inbox.Count(InboxState.Pending, InboxState.RetryLater), schedule, clock,
                 line => UiLog.Info(line), UiLog.Error);
+        if (taskCategoryClassifier is not null)
+        {
+            _taskCategories = new TaskCategoryRunner(core, taskCategoryClassifier, policy, () => CanRunModel);
+            _core.Service.TaskCreated += OnTaskCreated;
+        }
+    }
+
+    private void OnTaskCreated(TaskItem task)
+    {
+        if (task.IsOpen && task.CategoryId is null)
+            _taskCategories?.Enqueue(task);
     }
 
     /// <summary>
@@ -127,8 +142,18 @@ public sealed class PipelineHost : IAsyncDisposable
 
     public bool HasModel => _model.Current is not null;
 
-    /// <summary>The loaded model's text generator, if any (used for local view-name suggestions).</summary>
+    /// <summary>The loaded model's text generator, if any (used for local view-name suggestions and email preview summaries).</summary>
     public ITextGenerator? Generator => (_model.Current as IGeneratorSource)?.Generator;
+
+    /// <summary>Whether the model is allowed to run right now (not disposed, reading not paused, and the power policy allows it).</summary>
+    public bool CanRunModel
+    {
+        get
+        {
+            lock (_gate) if (_disposed) return false;
+            return !Pipeline.ReadingPaused && _policy.Evaluate().Allowed;
+        }
+    }
 
     /// <summary>Whether the model's weights are in memory now: false while none is loaded and after an idle unload
     /// (<see cref="ExtractorOptions.UnloadAfterIdle"/>), when <see cref="HasModel"/> stays true.</summary>
@@ -163,6 +188,7 @@ public sealed class PipelineHost : IAsyncDisposable
         Pipeline.Start();
         _learn?.Start();
         _sentUpdates?.Start();
+        _taskCategories?.Start();
     }
 
     /// <summary>
@@ -312,9 +338,11 @@ public sealed class PipelineHost : IAsyncDisposable
         try { sentDebounce?.Cancel(); }
         catch (ObjectDisposedException) { }
         Pipeline.Changed -= OnPipelineChanged;
+        if (_taskCategories is not null) _core.Service.TaskCreated -= OnTaskCreated;
         _stopping.Cancel();
         if (_learn is not null) await _learn.DisposeAsync().ConfigureAwait(false);
         if (_sentUpdates is not null) await _sentUpdates.StopAsync().ConfigureAwait(false);
+        if (_taskCategories is not null) await _taskCategories.StopAsync().ConfigureAwait(false);
         await Pipeline.StopAsync(drain).ConfigureAwait(false);
         try { await Task.WhenAll(adHoc).WaitAsync(drain).ConfigureAwait(false); }
         catch (Exception) { } // cancelled or failed: either way it is finished (or abandoned)
