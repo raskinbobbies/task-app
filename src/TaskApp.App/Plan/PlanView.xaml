@@ -33,20 +33,6 @@
             <Setter Property="Foreground" Value="{DynamicResource Brush.Muted}"/>
             <Setter Property="Typography.NumeralAlignment" Value="Tabular"/>
         </Style>
-        <PathGeometry x:Key="Icon.ChevronUp" Figures="M 18 15 l -6 -6 l -6 6"/>
-        <Style x:Key="RowChevron" TargetType="ui:Icon">
-            <Setter Property="Data" Value="{StaticResource Icon.ChevronRight}"/>
-            <Setter Property="Size" Value="14"/>
-            <Setter Property="VerticalAlignment" Value="Center"/>
-            <Setter Property="Margin" Value="6,0,0,0"/>
-            <Setter Property="IsHitTestVisible" Value="False"/>
-            <Setter Property="Foreground" Value="{DynamicResource Brush.Faint}"/>
-            <Style.Triggers>
-                <DataTrigger Binding="{Binding IsMouseOver, RelativeSource={RelativeSource AncestorType=Button}}" Value="True">
-                    <Setter Property="Foreground" Value="{DynamicResource Brush.Accent}"/>
-                </DataTrigger>
-            </Style.Triggers>
-        </Style>
         <Style x:Key="DoneRowButton" TargetType="Button" BasedOn="{StaticResource Button.Row}">
             <Setter Property="HorizontalAlignment" Value="Stretch"/>
             <Setter Property="Padding" Value="4,4"/>
@@ -56,7 +42,7 @@
             <Setter Property="HorizontalAlignment" Value="Stretch"/>
             <Setter Property="VerticalContentAlignment" Value="Top"/>
             <Setter Property="Padding" Value="6,2"/>
-            <Setter Property="Margin" Value="-6,-2,0,-2"/>
+            <Setter Property="Margin" Value="-6,-2,-6,-2"/>
             <Setter Property="Visibility" Value="Collapsed"/>
             <Style.Triggers>
                 <DataTrigger Binding="{Binding IsTask}" Value="True">
@@ -71,13 +57,6 @@
                     <Setter Property="Visibility" Value="Collapsed"/>
                 </DataTrigger>
             </Style.Triggers>
-        </Style>
-        <Style x:Key="ReorderButton" TargetType="Button" BasedOn="{StaticResource Button.Icon}">
-            <Setter Property="Width" Value="26"/>
-            <Setter Property="Height" Value="26"/>
-            <Setter Property="Margin" Value="2,0,0,0"/>
-            <Setter Property="ui:ButtonIcon.Size" Value="14"/>
-            <Setter Property="VerticalAlignment" Value="Center"/>
         </Style>
         <Style x:Key="ScheduleRowSurface" TargetType="Border">
             <Setter Property="Background" Value="Transparent"/>
@@ -122,9 +101,11 @@
                 </MultiDataTrigger>
             </Style.Triggers>
         </Style>
-        <!-- Meetings sit in a shaded calendar block with a left accent bar and calendar icon; tasks stay unboxed with their reason under them. -->
+        <!-- Meetings sit in a shaded calendar block with a left accent bar and calendar icon; tasks stay unboxed with their reason under them and can be dragged (or Alt+Up/Down) to reorder. -->
         <DataTemplate x:Key="Row">
-            <Grid Margin="0,0,0,8" AutomationProperties.Name="{Binding SpokenName}" AutomationProperties.AutomationId="{Binding AutomationId}">
+            <Grid x:Name="RowRoot" Margin="0,0,0,8" Background="Transparent"
+                  PreviewMouseLeftButtonDown="OnRowPreviewMouseLeftButtonDown"
+                  AutomationProperties.Name="{Binding SpokenName}" AutomationProperties.AutomationId="{Binding AutomationId}">
                 <Border x:Name="RowSurface" Style="{StaticResource ScheduleRowSurface}">
                     <Grid>
                         <Grid.ColumnDefinitions>
@@ -166,20 +147,18 @@
                                     CommandParameter="{Binding}"
                                     AutomationProperties.AutomationId="{Binding OpenId}"
                                     AutomationProperties.Name="{Binding SpokenName}">
-                                <DockPanel>
-                                    <ui:Icon x:Name="TaskChevron" DockPanel.Dock="Right" Style="{StaticResource RowChevron}"/>
-                                    <StackPanel>
-                                        <TextBlock Style="{StaticResource Text.Body}" Text="{Binding Title}" TextWrapping="Wrap"
-                                                   AutomationProperties.AutomationId="{Binding TitleId}"/>
-                                        <TextBlock Style="{StaticResource Text.Hint}" Text="{Binding Detail}" TextWrapping="Wrap"
-                                                   AutomationProperties.AutomationId="{Binding DetailId}"
-                                                   Visibility="{Binding HasDetail, Converter={StaticResource Show}}"/>
-                                    </StackPanel>
-                                </DockPanel>
+                                <StackPanel>
+                                    <TextBlock Style="{StaticResource Text.Body}" Text="{Binding Title}" TextWrapping="Wrap"
+                                               AutomationProperties.AutomationId="{Binding TitleId}"/>
+                                    <TextBlock Style="{StaticResource Text.Hint}" Text="{Binding Detail}" TextWrapping="Wrap"
+                                               AutomationProperties.AutomationId="{Binding DetailId}"
+                                               Visibility="{Binding HasDetail, Converter={StaticResource Show}}"/>
+                                </StackPanel>
                             </Button>
                         </Grid>
-                        <!-- Meetings: early "Actions" capture + prep prompt. Tasks: subtle move up/down reorder buttons. -->
-                        <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Top" Margin="8,-6,-6,-6">
+                        <!-- Meetings: early "Actions" capture + prep prompt. -->
+                        <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Top" Margin="8,-6,-6,-6"
+                                    Visibility="{Binding IsMeeting, Converter={StaticResource Show}}">
                             <Button Style="{StaticResource Button.Link}" Content="Actions" VerticalAlignment="Center" Margin="0,0,2,0"
                                     Command="{Binding RecordActionsCommand}"
                                     Visibility="{Binding HasActions, Converter={StaticResource Show}}"
@@ -190,22 +169,6 @@
                                     Visibility="{Binding HasPrep, Converter={StaticResource Show}}"
                                     ToolTip="Prep for Copilot" AutomationProperties.Name="{Binding Prep.ToggleName}"
                                     AutomationProperties.AutomationId="{Binding Prep.ToggleId}"/>
-                            <Button Style="{StaticResource ReorderButton}"
-                                    ui:ButtonIcon.Data="{StaticResource Icon.ChevronUp}"
-                                    Command="{Binding DataContext.MoveTaskUpCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
-                                    CommandParameter="{Binding}" IsEnabled="{Binding CanMoveUp}"
-                                    Click="OnReorderClick"
-                                    Visibility="{Binding IsTask, Converter={StaticResource Show}}"
-                                    ToolTip="Move up (Alt+Up)" AutomationProperties.Name="{Binding MoveUpName}"
-                                    AutomationProperties.AutomationId="{Binding MoveUpId}"/>
-                            <Button Style="{StaticResource ReorderButton}"
-                                    ui:ButtonIcon.Data="{StaticResource Icon.ChevronDown}"
-                                    Command="{Binding DataContext.MoveTaskDownCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
-                                    CommandParameter="{Binding}" IsEnabled="{Binding CanMoveDown}"
-                                    Click="OnReorderClick"
-                                    Visibility="{Binding IsTask, Converter={StaticResource Show}}"
-                                    ToolTip="Move down (Alt+Down)" AutomationProperties.Name="{Binding MoveDownName}"
-                                    AutomationProperties.AutomationId="{Binding MoveDownId}"/>
                         </StackPanel>
                         <!-- No DataContext of its own: a binding on the element that sets it would resolve against Prep, and a row with no
                              Prep (a task, or a meeting without other people) would fall back to Visible and show an empty box.
@@ -226,6 +189,10 @@
                 <Border x:Name="MeetingAccentBar" Style="{StaticResource MeetingAccentBar}"/>
                 <Border x:Name="TaskUrgencyBar" Style="{StaticResource UrgencyBar}" Tag="{Binding Urgency}"
                         Margin="2,5,0,5" AutomationProperties.AutomationId="Plan.Row.Urgency"/>
+                <Border x:Name="DropLineTop" Height="2" VerticalAlignment="Top" Margin="0,-4,0,0" CornerRadius="1"
+                        Background="{DynamicResource Brush.Accent}" IsHitTestVisible="False" Visibility="Collapsed"/>
+                <Border x:Name="DropLineBottom" Height="2" VerticalAlignment="Bottom" Margin="0,0,0,-5" CornerRadius="1"
+                        Background="{DynamicResource Brush.Accent}" IsHitTestVisible="False" Visibility="Collapsed"/>
             </Grid>
         </DataTemplate>
         <DataTemplate x:Key="DoneRow" DataType="{x:Type rituals:DoneTaskRow}">
@@ -237,7 +204,6 @@
                 <DockPanel>
                     <ui:Icon DockPanel.Dock="Left" Data="{StaticResource Icon.Check}" Size="16" Foreground="{DynamicResource Brush.Done}"
                              VerticalAlignment="Center" Margin="0,0,8,0"/>
-                    <ui:Icon x:Name="DoneChevron" DockPanel.Dock="Right" Style="{StaticResource RowChevron}"/>
                     <TextBlock Text="{Binding Summary}" Foreground="{DynamicResource Brush.Muted}" TextTrimming="CharacterEllipsis"
                                ui:TextLines.ToolTipIfTrimmed="True" VerticalAlignment="Center"/>
                 </DockPanel>
@@ -306,7 +272,8 @@
                                 <StackPanel>
                                     <TextBlock Style="{StaticResource Text.Section}" Text="Remaining today" Margin="0,0,0,8"
                                                AutomationProperties.HeadingLevel="Level2" AutomationProperties.AutomationId="Plan.Schedule.Heading"/>
-                                    <ItemsControl ItemsSource="{Binding Lines}" ItemTemplate="{StaticResource Row}" Focusable="False"
+                                    <ItemsControl x:Name="ScheduleLines" ItemsSource="{Binding Lines}" ItemTemplate="{StaticResource Row}" Focusable="False"
+                                                  AllowDrop="True" Background="Transparent" DragOver="OnListDragOver" DragLeave="OnListDragLeave" Drop="OnListDrop"
                                                   AutomationProperties.Name="Remaining today" AutomationProperties.AutomationId="Plan.Lines"
                                                   Visibility="{Binding HasLines, Converter={StaticResource Show}}"/>
                                     <TextBlock Text="{Binding Summary}" AutomationProperties.AutomationId="Plan.Schedule.Empty">
@@ -330,7 +297,8 @@
                                 <StackPanel>
                                     <TextBlock Style="{StaticResource Text.Section}" Text="Won't fit today" Margin="0,0,0,8"
                                                AutomationProperties.HeadingLevel="Level2" AutomationProperties.AutomationId="Plan.WontFit.Heading"/>
-                                    <ItemsControl ItemsSource="{Binding WontFit}" ItemTemplate="{StaticResource Row}" Focusable="False"
+                                    <ItemsControl x:Name="WontFitLines" ItemsSource="{Binding WontFit}" ItemTemplate="{StaticResource Row}" Focusable="False"
+                                                  AllowDrop="True" Background="Transparent" DragOver="OnListDragOver" DragLeave="OnListDragLeave" Drop="OnListDrop"
                                                   AutomationProperties.Name="Won't fit today" AutomationProperties.AutomationId="Plan.WontFit"/>
                                     <TextBlock Style="{StaticResource Text.Hint}" Text="{Binding MoreWontFitText}" Margin="0,2,0,0"
                                                AutomationProperties.AutomationId="Plan.WontFit.More"
@@ -341,11 +309,35 @@
                             <!-- Compact Copilot day-plan action + optional collapsible prompt preview (collapsed by default) -->
                             <StackPanel x:Name="CopilotSection" Margin="0,0,0,12" Visibility="{Binding HasCopilot, Converter={StaticResource Show}}">
                                 <WrapPanel>
-                                    <Button Style="{StaticResource Button.Secondary}" Content="Copy day plan for Copilot" Margin="0,0,8,4"
-                                            Command="{Binding CopyPlanCommand}" AutomationProperties.AutomationId="Plan.Copilot.Copy"/>
-                                    <ToggleButton x:Name="PromptToggle" Style="{StaticResource Button.Link}" Content="Preview prompt" Margin="0,0,0,4"
-                                                  IsChecked="{Binding IsPromptPreviewOpen}" ToolTip="Show or hide the Copilot prompt"
-                                                  AutomationProperties.AutomationId="Plan.Copilot.PreviewToggle"/>
+                                    <Button Style="{StaticResource Button.Secondary}" Content="Copy day plan" ui:ButtonIcon.Data="{StaticResource Icon.Copy}" Margin="0,0,8,4"
+                                            ToolTip="Copy day plan for Copilot" Command="{Binding CopyPlanCommand}"
+                                            AutomationProperties.Name="Copy day plan for Copilot" AutomationProperties.AutomationId="Plan.Copilot.Copy"/>
+                                    <ToggleButton x:Name="PromptToggle" Margin="0,0,0,4" VerticalAlignment="Center"
+                                                  ui:ButtonIcon.Data="{StaticResource Icon.Eye}"
+                                                  IsChecked="{Binding IsPromptPreviewOpen}" ToolTip="Preview prompt"
+                                                  AutomationProperties.Name="Preview prompt"
+                                                  AutomationProperties.AutomationId="Plan.Copilot.PreviewToggle">
+                                        <ToggleButton.Style>
+                                            <Style TargetType="ToggleButton" BasedOn="{StaticResource Button.Icon}">
+                                                <Style.Triggers>
+                                                    <Trigger Property="IsChecked" Value="True">
+                                                        <Setter Property="Background" Value="{DynamicResource Brush.AccentSoft}"/>
+                                                        <Setter Property="BorderBrush" Value="{DynamicResource Brush.Accent}"/>
+                                                        <Setter Property="Foreground" Value="{DynamicResource Brush.Accent}"/>
+                                                    </Trigger>
+                                                    <MultiDataTrigger>
+                                                        <MultiDataTrigger.Conditions>
+                                                            <Condition Binding="{Binding Path=(SystemParameters.HighContrast)}" Value="True"/>
+                                                            <Condition Binding="{Binding IsChecked, RelativeSource={RelativeSource Self}}" Value="True"/>
+                                                        </MultiDataTrigger.Conditions>
+                                                        <Setter Property="Background" Value="{DynamicResource Brush.Accent}"/>
+                                                        <Setter Property="BorderBrush" Value="{DynamicResource Brush.Accent}"/>
+                                                        <Setter Property="Foreground" Value="{DynamicResource Brush.AccentInk}"/>
+                                                    </MultiDataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </ToggleButton.Style>
+                                    </ToggleButton>
                                 </WrapPanel>
                                 <TextBlock Style="{StaticResource Text.Hint}" TextWrapping="Wrap" Margin="0,4,0,0" Text="{Binding CopilotNotice}"
                                            AutomationProperties.LiveSetting="Polite" AutomationProperties.AutomationId="Plan.Copilot.Notice"

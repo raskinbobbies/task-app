@@ -236,7 +236,7 @@ public class WidePlanTests
     });
 
     [Fact]
-    public void Task_rows_in_schedule_and_wont_fit_open_detail_and_reorder_buttons_move_tasks() => Run(1, async t =>
+    public void Task_rows_in_schedule_and_wont_fit_open_detail_and_reorder_by_keyboard_or_drag() => Run(1, async t =>
     {
         await t.Show(1000, 700);
 
@@ -247,10 +247,14 @@ public class WidePlanTests
         var meeting = t.Vm.Lines.First(l => l.IsMeeting);
         var wontFit = t.Vm.WontFit[0];
 
-        // Meeting rows have no task open or reorder buttons.
+        // Neither meetings nor task rows render MoveUp/MoveDown buttons; drag-drop is enabled on both lists.
         Assert.Null(t.FindOrNull<Button>(meeting.OpenId));
         Assert.Null(t.FindOrNull<Button>(meeting.MoveUpId));
         Assert.Null(t.FindOrNull<Button>(meeting.MoveDownId));
+        Assert.Null(t.FindOrNull<Button>(firstTask.MoveUpId));
+        Assert.Null(t.FindOrNull<Button>(firstTask.MoveDownId));
+        Assert.True(t.Find<ItemsControl>("Plan.Lines").AllowDrop);
+        Assert.True(t.Find<ItemsControl>("Plan.WontFit").AllowDrop);
 
         // Task rows in Remaining today and Won't fit today open TaskDetailView via OpenTaskCommand.
         var opened = new List<Guid>();
@@ -262,28 +266,49 @@ public class WidePlanTests
         wontFitOpen.Command.Execute(wontFitOpen.CommandParameter);
         Assert.Equal([firstTask.TaskId!.Value, wontFit.TaskId!.Value], opened);
 
-        // Top task disables MoveUp and enables MoveDown; MoveDown swaps it with the second task.
-        var firstUp = t.Find<Button>(firstTask.MoveUpId);
-        var firstDown = t.Find<Button>(firstTask.MoveDownId);
-        Assert.False(firstUp.IsEnabled);
-        Assert.True(firstDown.IsEnabled);
-
-        firstDown.Command.Execute(firstDown.CommandParameter);
-        await t.Settle();
+        // Keyboard Alt+Down / Alt+Up on a focused task row still reorders tasks.
+        Assert.Same(firstOpen, Keyboard.Focus(firstOpen));
+        await t.AltKey(Key.Down);
 
         var afterDown = t.Vm.Lines.Where(l => !l.IsMeeting).ToList();
         Assert.Equal(secondTask.TaskId, afterDown[0].TaskId);
         Assert.Equal(firstTask.TaskId, afterDown[1].TaskId);
 
-        // MoveUp on the moved task restores the original order.
-        var movedUp = t.Find<Button>(afterDown[1].MoveUpId);
-        Assert.True(movedUp.IsEnabled);
-        movedUp.Command.Execute(movedUp.CommandParameter);
-        await t.Settle();
+        var movedOpen = t.Find<Button>(afterDown[1].OpenId);
+        Assert.Same(movedOpen, Keyboard.Focus(movedOpen));
+        await t.AltKey(Key.Up);
 
         var afterUp = t.Vm.Lines.Where(l => !l.IsMeeting).ToList();
         Assert.Equal(firstTask.TaskId, afterUp[0].TaskId);
         Assert.Equal(secondTask.TaskId, afterUp[1].TaskId);
+
+        // Drop indicator toggles cleanly above/below a target task row and clears with no stale line left behind.
+        var planView = t.Window.NowView.TodayPlan;
+        var targetRow = t.Find<Grid>(secondTask.AutomationId);
+        var topLine = Inside<Border>(targetRow).Single(b => b.Name == "DropLineTop");
+        var bottomLine = Inside<Border>(targetRow).Single(b => b.Name == "DropLineBottom");
+        Assert.Equal(Visibility.Collapsed, topLine.Visibility);
+        Assert.Equal(Visibility.Collapsed, bottomLine.Visibility);
+
+        planView.ShowDropIndicator(targetRow, insertAfter: true);
+        Assert.Equal(Visibility.Collapsed, topLine.Visibility);
+        Assert.Equal(Visibility.Visible, bottomLine.Visibility);
+        Assert.Equal(2, bottomLine.Height);
+
+        planView.ShowDropIndicator(targetRow, insertAfter: false);
+        Assert.Equal(Visibility.Visible, topLine.Visibility);
+        Assert.Equal(Visibility.Collapsed, bottomLine.Visibility);
+
+        planView.ClearDropIndicator();
+        Assert.Equal(Visibility.Collapsed, topLine.Visibility);
+        Assert.Equal(Visibility.Collapsed, bottomLine.Visibility);
+
+        // Drag-drop reorder via MoveTaskToAsync updates the rendered schedule cleanly.
+        await t.Vm.MoveTaskToAsync(firstTask.TaskId!.Value, secondTask.TaskId!.Value, insertAfter: true);
+        await t.Settle();
+        var afterDrop = t.Vm.Lines.Where(l => !l.IsMeeting).ToList();
+        Assert.Equal(secondTask.TaskId, afterDrop[0].TaskId);
+        Assert.Equal(firstTask.TaskId, afterDrop[1].TaskId);
     });
 
     [Fact]
@@ -409,6 +434,20 @@ public class WidePlanTests
                 if (e.Handled) break;
             }
             await Settle();
+        }
+
+        public async Task AltKey(Key key)
+        {
+            var target = (UIElement)Keyboard.FocusedElement;
+            var e = new KeyEventArgs(new HeldAlt(), PresentationSource.FromVisual(target)!, 0, key) { RoutedEvent = Keyboard.PreviewKeyDownEvent };
+            target.RaiseEvent(e);
+            await Settle();
+        }
+
+        private sealed class HeldAlt() : KeyboardDevice(InputManager.Current)
+        {
+            protected override KeyStates GetKeyStatesFromSystem(System.Windows.Input.Key key) =>
+                key == System.Windows.Input.Key.LeftAlt ? KeyStates.Down : KeyStates.None;
         }
 
         public async Task Resize(double width)

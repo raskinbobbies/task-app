@@ -51,7 +51,8 @@
         </Grid>
 
         <DockPanel DockPanel.Dock="Bottom" Margin="0,12,0,0" LastChildFill="False" KeyboardNavigation.TabIndex="2">
-            <Button DockPanel.Dock="Left" Style="{StaticResource Button.Link}" Margin="-8,0,0,0" Content="Paste another answer"
+            <Button DockPanel.Dock="Left" Style="{StaticResource Button.Link}" Margin="-8,0,0,0" Content="Paste another"
+                    ui:ButtonIcon.Data="{StaticResource Icon.ClipboardPaste}" ToolTip="Paste another answer from Copilot"
                     Command="{Binding PasteAnotherCommand}" AutomationProperties.AutomationId="Copilot.Card.PasteAnother"
                     Visibility="{Binding ShowCard, Converter={StaticResource Show}}"/>
             <Button DockPanel.Dock="Right" Style="{StaticResource Button.Link}" Margin="0,0,-8,0" Content="Dismiss the rest"
@@ -85,11 +86,10 @@
                            AutomationProperties.LiveSetting="Polite" AutomationProperties.AutomationId="Copilot.Notice"
                            Visibility="{Binding HasNotice, Converter={StaticResource Show}}"/>
 
-                <!-- Before a paste (or "Paste another answer"): compact 2-step card (Copy prompt + Paste answer). -->
+                <!-- Before a paste (or "Paste another"): one action bar (Since + Copy prompt + Paste answer) paired with the read-only prompt. -->
                 <StackPanel Visibility="{Binding ShowImport, Converter={StaticResource Show}}">
                     <Border Style="{StaticResource Card}" Padding="16,14">
                         <StackPanel>
-                            <TextBlock Style="{StaticResource Text.Section}" Text="1. Copy prompt" Margin="0,0,0,8"/>
                             <WrapPanel Margin="0,0,0,-6">
                                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,10,6">
                                     <TextBlock Style="{StaticResource Text.Muted}" Text="Since" VerticalAlignment="Center" Margin="0,0,8,0"/>
@@ -101,27 +101,22 @@
                                             AutomationProperties.Name="Since: the first day Copilot looks at"
                                             ToolTip="Pick the first day Copilot looks at"/>
                                 </StackPanel>
-                                <Button x:Name="CopyButton" Style="{StaticResource Button.Primary}" Content="Copy prompt" Margin="0,0,6,6"
+                                <Button x:Name="CopyButton" Style="{StaticResource Button.Primary}" Content="Copy prompt" Margin="0,0,8,6"
+                                        ui:ButtonIcon.Data="{StaticResource Icon.Copy}"
                                         Command="{Binding CopyCommand}" AutomationProperties.AutomationId="Copilot.Copy"/>
+                                <Button Style="{StaticResource Button.Secondary}" Content="Paste answer" Margin="0,0,0,6"
+                                        ui:ButtonIcon.Data="{StaticResource Icon.ClipboardPaste}"
+                                        Command="{Binding PasteCommand}" AutomationProperties.AutomationId="Copilot.Paste"
+                                        ToolTip="Paste answer (Ctrl+V)"/>
                             </WrapPanel>
-                            <TextBox x:Name="PromptBox" Text="{Binding Prompt, Mode=OneWay}" IsReadOnly="True" TextWrapping="Wrap" AcceptsReturn="True" Margin="0,10,0,0"
+                            <TextBox x:Name="PromptBox" Text="{Binding Prompt, Mode=OneWay}" IsReadOnly="True" TextWrapping="Wrap" AcceptsReturn="True" Margin="0,12,0,0"
                                      MaxHeight="150" MinHeight="72" Padding="10,8" VerticalScrollBarVisibility="Auto" VerticalContentAlignment="Top"
                                      AutomationProperties.Name="The prompt for Copilot" AutomationProperties.AutomationId="Copilot.Prompt"/>
-
-                            <Border Height="1" Background="{DynamicResource Brush.Line}" Margin="0,12,0,12"/>
-
-                            <TextBlock Style="{StaticResource Text.Section}" Text="2. Paste answer" Margin="0,0,0,8"/>
-                            <WrapPanel VerticalAlignment="Center">
-                                <Button Style="{StaticResource Button.Secondary}" Content="Paste answer" Margin="0,0,10,0"
-                                        Command="{Binding PasteCommand}" AutomationProperties.AutomationId="Copilot.Paste"
-                                        ToolTip="Reads the clipboard now (Ctrl+V)"/>
-                                <TextBlock Style="{StaticResource Text.Hint}" Text="Ctrl+V" VerticalAlignment="Center"/>
-                            </WrapPanel>
                         </StackPanel>
                     </Border>
                     <TextBlock Style="{StaticResource Text.Hint}" Text="{Binding ClipboardNoteText}" TextWrapping="Wrap" Margin="2,10,0,0"
                                AutomationProperties.AutomationId="Copilot.ClipboardNote"/>
-                    <Button Style="{StaticResource Button.Link}" Content="Back to the proposals" HorizontalAlignment="Left" Margin="-8,8,0,0"
+                    <Button Style="{StaticResource Button.Link}" Content="Back to proposals" HorizontalAlignment="Left" Margin="-8,8,0,0"
                             Command="{Binding BackToProposalsCommand}" AutomationProperties.AutomationId="Copilot.BackToProposals"
                             Visibility="{Binding HasProposals, Converter={StaticResource Show}}"/>
                 </StackPanel>
@@ -149,9 +144,17 @@
                                            AutomationProperties.LiveSetting="Polite"
                                            AutomationProperties.AutomationId="Copilot.Card.ClosedMatch"/>
                             </Border>
-                            <TextBlock Style="{StaticResource Text.Title}" Text="{Binding Summary}" TextWrapping="Wrap" TextTrimming="CharacterEllipsis"
-                                       ui:TextLines.Max="4" ui:TextLines.ToolTipIfTrimmed="True"
-                                       AutomationProperties.HeadingLevel="Level3" AutomationProperties.AutomationId="Copilot.Card.Summary"/>
+                            <DockPanel>
+                                <Button DockPanel.Dock="Right" Style="{StaticResource Button.Icon}" VerticalAlignment="Top" Margin="10,0,0,0"
+                                        ui:ButtonIcon.Data="{StaticResource Icon.ExternalLink}"
+                                        Command="{Binding DataContext.OpenLinkCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                        ToolTip="{Binding OpenLabel}" AutomationProperties.Name="{Binding OpenLabel}"
+                                        AutomationProperties.AutomationId="Copilot.Card.Open"
+                                        Visibility="{Binding HasOpen, Converter={StaticResource Show}}"/>
+                                <TextBlock Style="{StaticResource Text.Title}" Text="{Binding Summary}" TextWrapping="Wrap" TextTrimming="CharacterEllipsis"
+                                           ui:TextLines.Max="4" ui:TextLines.ToolTipIfTrimmed="True"
+                                           AutomationProperties.HeadingLevel="Level3" AutomationProperties.AutomationId="Copilot.Card.Summary"/>
+                            </DockPanel>
                             <TextBlock Style="{StaticResource Text.Muted}" Text="{Binding Meta}" TextWrapping="Wrap" Margin="0,8,0,0"
                                        AutomationProperties.AutomationId="Copilot.Card.Meta"/>
                             <TextBlock Style="{StaticResource Note}" Text="{Binding DueNote}" AutomationProperties.AutomationId="Copilot.Card.Due"/>
@@ -159,17 +162,9 @@
                             <TextBlock Style="{StaticResource Note}" Text="{Binding LikeNote}" AutomationProperties.AutomationId="Copilot.Card.Like"/>
                             <TextBlock Style="{StaticResource Note}" Text="{Binding AlsoSaid}" AutomationProperties.AutomationId="Copilot.Card.AlsoSaid"/>
 
-                            <!-- The link, by what it allows: Open (Teams, Outlook, a confirmed SharePoint), a question for an unconfirmed SharePoint
-                                 host, or the text alone with no button. -->
-                            <StackPanel Margin="0,12,0,0" Visibility="{Binding HasLink, Converter={StaticResource Show}}">
-                                <StackPanel Visibility="{Binding HasOpen, Converter={StaticResource Show}}">
-                                    <Button Style="{StaticResource Button.Link}" HorizontalAlignment="Left" Margin="-8,0,0,0" Content="{Binding OpenLabel}"
-                                            Command="{Binding DataContext.OpenLinkCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
-                                            AutomationProperties.AutomationId="Copilot.Card.Open" ui:ButtonIcon.Data="{StaticResource Icon.ExternalLink}"/>
-                                    <TextBlock Style="{StaticResource Text.Hint}" Text="{Binding OpensText}" Margin="0,2,0,0" TextTrimming="CharacterEllipsis"
-                                               ToolTip="{Binding LinkText}" AutomationProperties.AutomationId="Copilot.Card.Opens"/>
-                                </StackPanel>
-                                <StackPanel Visibility="{Binding HasAsk, Converter={StaticResource Show}}">
+                            <!-- Unconfirmed SharePoint host confirmation or plain link text (confirmed/allowed links open via the top-right icon button). -->
+                            <StackPanel Margin="0,12,0,0" Visibility="{Binding ShowLinkText, Converter={StaticResource Show}}">
+                                <StackPanel Visibility="{Binding HasAsk, Converter={StaticResource Show}}" Margin="0,0,0,6">
                                     <TextBlock Text="{Binding AskText}" TextWrapping="Wrap" AutomationProperties.AutomationId="Copilot.Card.Ask"
                                                AutomationProperties.LiveSetting="Polite"/>
                                     <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
@@ -181,9 +176,8 @@
                                                 AutomationProperties.Name="No, not my company's SharePoint" AutomationProperties.AutomationId="Copilot.Card.HostNo"/>
                                     </StackPanel>
                                 </StackPanel>
-                                <TextBlock Style="{StaticResource Text.Hint}" Text="{Binding LinkText}" TextWrapping="Wrap" Margin="0,6,0,0" TextTrimming="CharacterEllipsis"
-                                           ui:TextLines.Max="2" ui:TextLines.ToolTipIfTrimmed="True" AutomationProperties.AutomationId="Copilot.Card.LinkText"
-                                           Visibility="{Binding ShowLinkText, Converter={StaticResource Show}}"/>
+                                <TextBlock Style="{StaticResource Text.Hint}" Text="{Binding LinkText}" TextWrapping="Wrap" TextTrimming="CharacterEllipsis"
+                                           ui:TextLines.Max="2" ui:TextLines.ToolTipIfTrimmed="True" AutomationProperties.AutomationId="Copilot.Card.LinkText"/>
                             </StackPanel>
 
                             <!-- Keep and Dismiss side by side (as in morning triage); on a closed-task match, Skip is primary alongside Add anyway. -->
@@ -212,17 +206,13 @@
                                         Command="{Binding DataContext.KeepCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
                                         AutomationProperties.AutomationId="Copilot.Card.AddAnyway"/>
                             </UniformGrid>
-                            <Button Style="{StaticResource Button.Secondary}" HorizontalContentAlignment="Left" Margin="0,6,0,0"
+                            <Button Style="{StaticResource Button.Link}" HorizontalAlignment="Left" HorizontalContentAlignment="Left" Margin="-8,8,0,0"
                                     Visibility="{Binding HasSameAs, Converter={StaticResource Show}}"
                                     Command="{Binding DataContext.SameAsCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
                                     AutomationProperties.Name="{Binding SpokenSameAs}" ToolTip="{Binding SpokenSameAs}"
                                     AutomationProperties.AutomationId="Copilot.Card.SameAs">
                                 <TextBlock Text="{Binding SpokenSameAs}" TextTrimming="CharacterEllipsis"/>
                             </Button>
-                            <Button Style="{StaticResource Button.Ghost}" Content="Stop for now" HorizontalAlignment="Left" Margin="-8,12,0,0"
-                                    ToolTip="Leave the rest waiting"
-                                    Command="{Binding DataContext.DoneForNowCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
-                                    AutomationProperties.AutomationId="Copilot.Card.DoneForNow"/>
                         </StackPanel>
                     </Border>
                 </Grid>

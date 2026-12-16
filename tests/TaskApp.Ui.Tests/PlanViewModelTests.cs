@@ -836,6 +836,56 @@ public class PlanViewModelTests : IDisposable
     }
 
     [Fact]
+    public async Task MoveTaskToAsync_reorders_across_meetings_and_to_top_ignores_no_ops_and_persists_for_the_day()
+    {
+        var first = _h.Add("First task", due: At(15), effort: Effort.Medium);
+        var second = _h.Add("Second task", daysAgo: 1, effort: Effort.Medium);
+        var third = _h.Add("Third task", effort: Effort.Medium);
+        // 10:00-10:30 gap, 10:30-11:00 meeting, 11:00-11:30 gap, 11:30-17:30 meeting -> 2 fit, 1 won't fit.
+        var vm = Vm([Meeting("Standup", 10, 30, 11, 0), Meeting("All afternoon", 11, 30, 17, 30)]);
+        await vm.LoadAsync();
+        Assert.Equal(["First task", "Standup", "Second task", "All afternoon"], vm.Lines.Select(l => l.Title));
+        Assert.Equal(["Third task"], vm.WontFit.Select(w => w.Title));
+
+        // Dropping on itself or into its existing slot is a no-op with zero collection changes.
+        var changes = 0;
+        vm.Lines.CollectionChanged += (_, _) => changes++;
+        vm.WontFit.CollectionChanged += (_, _) => changes++;
+        Assert.False(vm.CanMoveTaskTo(first.Id, first.Id, insertAfter: false));
+        Assert.False(vm.CanMoveTaskTo(first.Id, first.Id, insertAfter: true));
+        Assert.False(vm.CanMoveTaskTo(first.Id, second.Id, insertAfter: false));
+        Assert.False(vm.CanMoveTaskTo(second.Id, first.Id, insertAfter: true));
+        Assert.False(vm.CanMoveTaskTo(Guid.NewGuid(), first.Id, insertAfter: false));
+        await vm.MoveTaskToAsync(first.Id, first.Id, insertAfter: true);
+        await vm.MoveTaskToAsync(first.Id, second.Id, insertAfter: false);
+        Assert.Equal(0, changes);
+
+        // Drag "First task" down across Standup to after "Second task".
+        Assert.True(vm.CanMoveTaskTo(first.Id, second.Id, insertAfter: true));
+        await vm.MoveTaskToAsync(first.Id, second.Id, insertAfter: true);
+        Assert.Equal(["Second task", "Standup", "First task", "All afternoon"], vm.Lines.Select(l => l.Title));
+        Assert.Equal(["10:00–10:30", "10:30–11:00", "11:00–11:30", "11:30–17:30"], vm.Lines.Select(l => l.Time));
+        Assert.Equal(["Third task"], vm.WontFit.Select(w => w.Title));
+
+        // Drag "Third task" from Won't fit all the way up to the top (before "Second task").
+        Assert.True(vm.CanMoveTaskTo(third.Id, second.Id, insertAfter: false));
+        await vm.MoveTaskToAsync(third.Id, second.Id, insertAfter: false);
+        Assert.Equal(["Third task", "Standup", "Second task", "All afternoon"], vm.Lines.Select(l => l.Title));
+        Assert.Equal(["10:00–10:30", "10:30–11:00", "11:00–11:30", "11:30–17:30"], vm.Lines.Select(l => l.Time));
+        Assert.Equal(["First task"], vm.WontFit.Select(w => w.Title));
+
+        // Refreshing Today on the same day keeps the dragged order.
+        await vm.RefreshAsync();
+        Assert.Equal(["Third task", "Standup", "Second task", "All afternoon"], vm.Lines.Select(l => l.Title));
+        Assert.Equal(["First task"], vm.WontFit.Select(w => w.Title));
+
+        // Moving to the next day resets the custom order back to default.
+        _h.Clock.Advance(TimeSpan.FromDays(1));
+        await vm.RefreshAsync();
+        Assert.Equal(["First task", "Second task", "Third task"], vm.Lines.Select(l => l.Title));
+    }
+
+    [Fact]
     public async Task Unchanged_refresh_keeps_rows_in_place_without_collection_changes()
     {
         _h.Add("First task", due: At(15), effort: Effort.Medium);

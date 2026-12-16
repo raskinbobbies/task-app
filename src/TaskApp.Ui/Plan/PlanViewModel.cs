@@ -522,6 +522,35 @@ public sealed class PlanViewModel : Observable
         return _preferredOrder;
     }
 
+    /// <summary>Moves <paramref name="taskId"/> immediately before or after <paramref name="targetTaskId"/> in today's
+    /// task order, recalculating slots around fixed meetings and keeping the order for the rest of the day.</summary>
+    public Task MoveTaskToAsync(Guid taskId, Guid targetTaskId, bool insertAfter)
+    {
+        if (!TryBuildReordered(taskId, targetTaskId, insertAfter, out var order)) return Task.CompletedTask;
+        ApplyTaskOrder(order);
+        return Task.CompletedTask;
+    }
+
+    /// <summary>True when dropping <paramref name="taskId"/> before or after <paramref name="targetTaskId"/> would
+    /// change today's task order.</summary>
+    public bool CanMoveTaskTo(Guid taskId, Guid targetTaskId, bool insertAfter) =>
+        TryBuildReordered(taskId, targetTaskId, insertAfter, out _);
+
+    private bool TryBuildReordered(Guid taskId, Guid targetTaskId, bool insertAfter, out List<Guid> order)
+    {
+        order = [];
+        if (_lastPlan is not { } last || taskId == targetTaskId) return false;
+        var next = new List<Guid>(last.TaskOrder);
+        var from = next.IndexOf(taskId);
+        if (from < 0 || !next.Contains(targetTaskId)) return false;
+        next.RemoveAt(from);
+        var insertAt = next.IndexOf(targetTaskId) + (insertAfter ? 1 : 0);
+        if (insertAt == from) return false;
+        next.Insert(insertAt, taskId);
+        order = next;
+        return true;
+    }
+
     private void MoveTask(Guid taskId, int delta)
     {
         if (_lastPlan is not { } last) return;
@@ -530,6 +559,12 @@ public sealed class PlanViewModel : Observable
         var to = from + delta;
         if (from < 0 || to < 0 || to >= order.Count) return;
         (order[from], order[to]) = (order[to], order[from]);
+        ApplyTaskOrder(order);
+    }
+
+    private void ApplyTaskOrder(List<Guid> order)
+    {
+        if (_lastPlan is not { } last) return;
         _preferredOrderDate = LocalDate(last.Now);
         _preferredOrder = order;
         var zone = _clock.LocalTimeZone;

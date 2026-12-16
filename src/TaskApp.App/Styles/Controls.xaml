@@ -212,17 +212,35 @@
             </MultiDataTrigger>
         </Style.Triggers>
     </Style>
-    <!-- The one Back, top left of a screen's content: "← Back", first child of the screen's DockPanel (Dock Top).
-         The -8 left margin lines the arrow up with the content edge. It sits inside the content margin, below the 40 px
-         title bar, so it is clear of the window's drag area. Give it AutomationId "<Screen>.Back" and a Command; Esc does the same. -->
-    <Style x:Key="Button.Back" TargetType="ButtonBase" BasedOn="{StaticResource Button.Ghost.Small}">
+    <!-- The one Back, top left of a screen's content: flush-left borderless "← Back", first child of the screen's
+         DockPanel (Dock Top). Transparent at rest with muted ink so it stays quiet above the content, lighting up with
+         ControlFill and Ink on hover. Sits inside the content margin below the 40 px title bar, clear of the window's
+         drag area, with 10 px breathing room below it. Give it AutomationId "<Screen>.Back" and a Command; Esc does the same. -->
+    <Style x:Key="Button.Back" TargetType="ButtonBase" BasedOn="{StaticResource Button.Secondary}">
+        <Setter Property="Foreground" Value="{DynamicResource Brush.Muted}"/>
+        <Setter Property="Background" Value="Transparent"/>
+        <Setter Property="BorderBrush" Value="Transparent"/>
+        <Setter Property="Padding" Value="2,4,8,4"/>
+        <Setter Property="MinHeight" Value="0"/>
         <Setter Property="DockPanel.Dock" Value="Top"/>
         <Setter Property="HorizontalAlignment" Value="Left"/>
-        <Setter Property="Margin" Value="-8,0,0,4"/>
+        <Setter Property="Margin" Value="0,0,0,10"/>
+        <Setter Property="ui:ButtonIcon.CornerRadius" Value="{StaticResource Radius.Small}"/>
+        <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRing.Small}"/>
         <Setter Property="Content" Value="Back"/>
         <Setter Property="ToolTip" Value="Back (Esc)"/>
         <Setter Property="AutomationProperties.Name" Value="Back"/>
         <Setter Property="ui:ButtonIcon.Data" Value="{StaticResource Icon.ArrowLeft}"/>
+        <Style.Triggers>
+            <MultiDataTrigger>
+                <MultiDataTrigger.Conditions>
+                    <Condition Binding="{Binding Path=(SystemParameters.HighContrast)}" Value="False"/>
+                    <Condition Binding="{Binding IsMouseOver, RelativeSource={RelativeSource Self}}" Value="True"/>
+                </MultiDataTrigger.Conditions>
+                <Setter Property="Background" Value="{DynamicResource Brush.ControlFill}"/>
+                <Setter Property="Foreground" Value="{DynamicResource Brush.Ink}"/>
+            </MultiDataTrigger>
+        </Style.Triggers>
     </Style>
 
     <!-- Title-bar buttons: a 46 x 40 hit area flush with the window's top-right corner (so the corner pixel closes),

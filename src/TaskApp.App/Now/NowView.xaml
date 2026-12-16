@@ -231,23 +231,27 @@
                                  Background="Transparent" BorderBrush="Transparent" Foreground="{DynamicResource Brush.Muted}"
                                  VerticalScrollBarVisibility="Auto" AutomationProperties.Name="Note"
                                  Visibility="{Binding NoteShown, Converter={StaticResource Show}}"/>
-                        <!-- Secondary task links: Outlook mail links (mail tasks only), plus Details and Ask Copilot about this. -->
-                        <WrapPanel Margin="-8,6,0,0">
-                            <StackPanel Orientation="Horizontal" Visibility="{Binding CanOpenInOutlook, Converter={StaticResource Show}}">
-                                <Button Style="{StaticResource Button.Link}" AutomationProperties.AutomationId="Now.OpenInOutlook" Content="Open in Outlook"
-                                        ui:ButtonIcon.Data="{StaticResource Icon.ExternalLink}" Command="{Binding OpenInOutlookCommand}" Click="OnOpenInOutlookClick"/>
-                                <TextBlock Text="·" VerticalAlignment="Center" Foreground="{DynamicResource Brush.Muted}" FontSize="{DynamicResource Font.Small}" IsHitTestVisible="False"/>
-                                <Button Style="{StaticResource Button.Link}" AutomationProperties.AutomationId="Now.OpenLatest" Content="Latest in thread"
-                                        Command="{Binding OpenLatestInThreadCommand}" Click="OnOpenInOutlookClick"
-                                        ToolTip="Open the newest email in this Outlook conversation"
-                                        AutomationProperties.Name="Open the latest email in this thread in Outlook"/>
-                                <TextBlock Text="·" VerticalAlignment="Center" Foreground="{DynamicResource Brush.Muted}" FontSize="{DynamicResource Font.Small}" IsHitTestVisible="False"/>
-                            </StackPanel>
-                            <Button Style="{StaticResource Button.Link}" AutomationProperties.AutomationId="Now.Details" Content="Details"
-                                    Command="{Binding OpenDetailCommand}" ToolTip="Open task details, status and timeline"/>
-                            <TextBlock Text="·" VerticalAlignment="Center" Foreground="{DynamicResource Brush.Muted}" FontSize="{DynamicResource Font.Small}" IsHitTestVisible="False"/>
-                            <Button Style="{StaticResource Button.Link}" AutomationProperties.AutomationId="Now.AskCopilot" Content="Ask Copilot about this"
-                                    Command="{Binding OpenAskCopilotCommand}" ToolTip="Ask Copilot for an update on this task"/>
+                        <!-- Secondary task utility actions: Outlook mail links (mail tasks only), Details, and Ask Copilot. -->
+                        <WrapPanel Margin="0,10,0,-4">
+                            <Button Style="{StaticResource Button.Icon}" AutomationProperties.AutomationId="Now.OpenInOutlook"
+                                    ui:ButtonIcon.Data="{StaticResource Icon.ExternalLink}" Margin="0,0,6,4"
+                                    Command="{Binding OpenInOutlookCommand}" Click="OnOpenInOutlookClick"
+                                    Visibility="{Binding CanOpenInOutlook, Converter={StaticResource Show}}"
+                                    ToolTip="Open in Outlook" AutomationProperties.Name="Open in Outlook"/>
+                            <Button Style="{StaticResource Button.Icon}" AutomationProperties.AutomationId="Now.OpenLatest"
+                                    ui:ButtonIcon.Data="{StaticResource Icon.MessagesSquare}" Margin="0,0,6,4"
+                                    Command="{Binding OpenLatestInThreadCommand}" Click="OnOpenInOutlookClick"
+                                    Visibility="{Binding CanOpenInOutlook, Converter={StaticResource Show}}"
+                                    ToolTip="Latest in thread"
+                                    AutomationProperties.Name="Open the latest email in this thread in Outlook"/>
+                            <Button Style="{StaticResource Button.Icon}" AutomationProperties.AutomationId="Now.Details"
+                                    ui:ButtonIcon.Data="{StaticResource Icon.Info}" Margin="0,0,6,4"
+                                    Command="{Binding OpenDetailCommand}" ToolTip="Details"
+                                    AutomationProperties.Name="Details"/>
+                            <Button Style="{StaticResource Button.Icon}" AutomationProperties.AutomationId="Now.AskCopilot"
+                                    ui:ButtonIcon.Data="{StaticResource Icon.Sparkles}" Margin="0,0,6,4"
+                                    Command="{Binding OpenAskCopilotCommand}" ToolTip="Ask Copilot about this"
+                                    AutomationProperties.Name="Ask Copilot about this"/>
                         </WrapPanel>
                         <!-- The mail behind the reply line (the owner's sent reply or the incoming reply on a waiting task), by its entry id; nothing is read. -->
                         <Button Style="{StaticResource Button.Link}" AutomationProperties.AutomationId="Now.ShowReply" Content="{Binding ShowReplyLabel}"
@@ -284,8 +288,9 @@
                                     ui:ButtonIcon.Data="{StaticResource Icon.ExternalLink}" ToolTip="Open sent email: show the mail you sent (C or Enter)"
                                     Command="{Binding ChaseCommand}" Click="OnChaseClick" IsDefault="{Binding CanChase}" Margin="0,0,6,6"
                                     Visibility="{Binding CanChase, Converter={StaticResource Show}}"/>
-                            <Button Style="{StaticResource Button.Secondary}" AutomationProperties.AutomationId="Now.Waiting.OpenLatest" Content="Latest in thread"
-                                    ToolTip="Open the newest email in this Outlook conversation" Command="{Binding OpenLatestWaitingCommand}" Click="OnOpenInOutlookClick"
+                            <Button Style="{StaticResource Button.Icon}" AutomationProperties.AutomationId="Now.Waiting.OpenLatest"
+                                    ui:ButtonIcon.Data="{StaticResource Icon.MessagesSquare}" VerticalAlignment="Center"
+                                    ToolTip="Latest in thread" Command="{Binding OpenLatestWaitingCommand}" Click="OnOpenInOutlookClick"
                                     Margin="0,0,6,6" Visibility="{Binding CanChase, Converter={StaticResource Show}}"
                                     AutomationProperties.Name="Open the latest email in this thread in Outlook"/>
                             <Button x:Name="StillWaitingButton" Style="{StaticResource Button.Secondary}" AutomationProperties.AutomationId="Now.StillWaiting" Content="Still waiting"
@@ -301,8 +306,14 @@
                              No draft, no model call, no link; nothing is kept when it closes. -->
                         <StackPanel x:Name="ReplyPanelRoot" Margin="0,16,0,0" DataContext="{Binding ReplyPanel}" KeyboardNavigation.TabNavigation="Local"
                                     Visibility="{Binding IsOpen, Converter={StaticResource Show}}" IsVisibleChanged="OnReplyPanelVisibleChanged">
-                            <TextBlock Style="{StaticResource Text.Section}" Text="{Binding Heading}" AutomationProperties.HeadingLevel="Level2"
-                                       AutomationProperties.AutomationId="Now.Reply.Heading" TextTrimming="CharacterEllipsis" ui:TextLines.ToolTipIfTrimmed="True"/>
+                            <DockPanel>
+                                <Button DockPanel.Dock="Right" Style="{StaticResource Button.Icon}" ui:ButtonIcon.Data="{StaticResource Icon.Close}"
+                                        Margin="8,0,0,0" VerticalAlignment="Center" Command="{Binding CloseCommand}" ToolTip="Close (Esc)"
+                                        AutomationProperties.Name="Close" AutomationProperties.AutomationId="Now.Reply.Close"/>
+                                <TextBlock Style="{StaticResource Text.Section}" Text="{Binding Heading}" VerticalAlignment="Center"
+                                           AutomationProperties.HeadingLevel="Level2" AutomationProperties.AutomationId="Now.Reply.Heading"
+                                           TextTrimming="CharacterEllipsis" ui:TextLines.ToolTipIfTrimmed="True"/>
+                            </DockPanel>
                             <WrapPanel Margin="0,8,0,0">
                                 <RadioButton GroupName="ReplyStance" Content="Acknowledge" IsChecked="{Binding IsAcknowledge}" Margin="0,0,6,6"
                                              AutomationProperties.AutomationId="Now.Reply.Acknowledge" AutomationProperties.Name="Acknowledge: say I got it, agree to nothing"/>
@@ -327,8 +338,6 @@
                             <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
                                 <Button x:Name="ReplyCopy" Style="{StaticResource Button.Primary}" Content="Copy for Copilot" Command="{Binding CopyCommand}"
                                         AutomationProperties.AutomationId="Now.Reply.Copy"/>
-                                <Button Style="{StaticResource Button.Ghost}" Content="Close" Margin="8,0,0,0" Command="{Binding CloseCommand}" ToolTip="Close (Esc)"
-                                        AutomationProperties.AutomationId="Now.Reply.Close"/>
                             </StackPanel>
                             <TextBlock Style="{StaticResource Text.Hint}" Text="{Binding Notice}" TextWrapping="Wrap" Margin="2,6,0,0"
                                        AutomationProperties.LiveSetting="Polite" AutomationProperties.AutomationId="Now.Reply.Notice"

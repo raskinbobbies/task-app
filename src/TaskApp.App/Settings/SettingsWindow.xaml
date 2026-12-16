@@ -459,7 +459,8 @@
                                         </Button>
                                     </Grid>
                                     <!-- Backspace turns a shortcut off and a changed one is easy to forget: the shipped one comes back here. -->
-                                    <Button Style="{StaticResource Button.Ghost.Small}" HorizontalAlignment="Right" Margin="0,2,0,0" Content="Reset"
+                                    <Button Style="{StaticResource Button.Icon}" ui:ButtonIcon.Data="{StaticResource Icon.RotateCcw}"
+                                            HorizontalAlignment="Right" Margin="0,4,0,0" ToolTip="Reset to default"
                                             Command="{Binding Reset}" AutomationProperties.Name="{Binding ResetName}"
                                             Visibility="{Binding CanReset, Converter={StaticResource Settings.BoolVisible}}"
                                             AutomationProperties.AutomationId="{Binding Slot, StringFormat={}Settings.Hotkey.{0}.Reset}"/>
@@ -612,7 +613,8 @@
                         <ItemsControl.ItemTemplate>
                             <DataTemplate DataType="{x:Type vm:TenantHostRow}">
                                 <DockPanel Margin="0,2">
-                                    <Button DockPanel.Dock="Right" Style="{StaticResource Button.Link}" Content="Remove" Margin="12,0,-8,0"
+                                    <Button DockPanel.Dock="Right" Style="{StaticResource Button.Icon}" ui:ButtonIcon.Data="{StaticResource Icon.Close}"
+                                            ToolTip="Remove" VerticalAlignment="Center" Margin="12,0,0,0"
                                             Command="{Binding DataContext.RemoveCopilotHost, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
                                             CommandParameter="{Binding}" AutomationProperties.Name="{Binding SpokenRemove}"
                                             AutomationProperties.AutomationId="{Binding AutomationId}"/>

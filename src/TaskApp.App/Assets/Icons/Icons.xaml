@@ -54,8 +54,10 @@
     <PathGeometry x:Key="Icon.Close" Figures="M 18 6 L 6 18 M 6 6 l 12 12" po:Freeze="True"/>
     <!-- lucide: trash-2 (delete a comment) -->
     <PathGeometry x:Key="Icon.Trash" Figures="M 3 6 h 18 M 19 6 v 14 c 0 1 -1 2 -2 2 H 7 c -1 0 -2 -1 -2 -2 V 6 M 8 6 V 4 c 0 -1 1 -2 2 -2 h 4 c 1 0 2 1 2 2 v 2 M 10 11 v 6 M 14 11 v 6" po:Freeze="True"/>
-    <!-- lucide: copy (Plan my day: "Prep for Copilot" on a meeting row) -->
+    <!-- lucide: copy (Plan my day: "Prep for Copilot" on a meeting row; Ask Copilot: Copy prompt) -->
     <PathGeometry x:Key="Icon.Copy" Figures="M 10 8 H 20 A 2 2 0 0 1 22 10 V 20 A 2 2 0 0 1 20 22 H 10 A 2 2 0 0 1 8 20 V 10 A 2 2 0 0 1 10 8 Z M 4 16 c -1.1 0 -2 -0.9 -2 -2 V 4 c 0 -1.1 0.9 -2 2 -2 h 10 c 1.1 0 2 0.9 2 2" po:Freeze="True"/>
+    <!-- lucide: clipboard-paste (Ask Copilot: Paste answer) -->
+    <PathGeometry x:Key="Icon.ClipboardPaste" Figures="M 9 2 H 15 A 1 1 0 0 1 16 3 V 5 A 1 1 0 0 1 15 6 H 9 A 1 1 0 0 1 8 5 V 3 A 1 1 0 0 1 9 2 Z M 8 4 H 6 a 2 2 0 0 0 -2 2 v 14 a 2 2 0 0 0 2 2 h 12 a 2 2 0 0 0 2 -2 M 16 4 h 2 a 2 2 0 0 1 2 2 v 2 M 11 14 h 10 M 17 10 l 4 4 l -4 4" po:Freeze="True"/>
     <!-- mic: push-to-talk on the meeting-end prompt. -->
     <PathGeometry x:Key="Icon.Mic" Figures="M 12 2 A 3 3 0 0 0 9 5 L 9 12 A 3 3 0 0 0 15 12 L 15 5 A 3 3 0 0 0 12 2 Z M 19 10 L 19 12 A 7 7 0 0 1 5 12 L 5 10 M 12 19 L 12 22" po:Freeze="True"/>
     <!-- lucide: circle-dot (wide sidebar: Now) -->
@@ -72,6 +74,14 @@
     <PathGeometry x:Key="Icon.Settings" Figures="M 12.22 2 h -0.44 a 2 2 0 0 0 -2 2 v 0.18 a 2 2 0 0 1 -1 1.73 l -0.43 0.25 a 2 2 0 0 1 -2 0 l -0.15 -0.08 a 2 2 0 0 0 -2.73 0.73 l -0.22 0.38 a 2 2 0 0 0 0.73 2.73 l 0.15 0.1 a 2 2 0 0 1 1 1.72 v 0.51 a 2 2 0 0 1 -1 1.74 l -0.15 0.09 a 2 2 0 0 0 -0.73 2.73 l 0.22 0.38 a 2 2 0 0 0 2.73 0.73 l 0.15 -0.08 a 2 2 0 0 1 2 0 l 0.43 0.25 a 2 2 0 0 1 1 1.73 V 20 a 2 2 0 0 0 2 2 h 0.44 a 2 2 0 0 0 2 -2 v -0.18 a 2 2 0 0 1 1 -1.73 l 0.43 -0.25 a 2 2 0 0 1 2 0 l 0.15 0.08 a 2 2 0 0 0 2.73 -0.73 l 0.22 -0.39 a 2 2 0 0 0 -0.73 -2.73 l -0.15 -0.08 a 2 2 0 0 1 -1 -1.74 v -0.5 a 2 2 0 0 1 1 -1.74 l 0.15 -0.09 a 2 2 0 0 0 0.73 -2.73 l -0.22 -0.38 a 2 2 0 0 0 -2.73 -0.73 l -0.15 0.08 a 2 2 0 0 1 -2 0 l -0.43 -0.25 a 2 2 0 0 1 -1 -1.73 V 4 a 2 2 0 0 0 -2 -2 Z M 9 12 A 3 3 0 1 0 15 12 A 3 3 0 1 0 9 12 Z" po:Freeze="True"/>
     <!-- lucide: users (wide sidebar: Contacts) -->
     <PathGeometry x:Key="Icon.Users" Figures="M 16 21 v -2 a 4 4 0 0 0 -4 -4 H 6 a 4 4 0 0 0 -4 4 v 2 M 5 7 A 4 4 0 1 0 13 7 A 4 4 0 1 0 5 7 Z M 22 21 v -2 a 4 4 0 0 0 -3 -3.87 M 16 3.13 a 4 4 0 0 1 0 7.75" po:Freeze="True"/>
+    <!-- lucide: messages-square (Latest in thread) -->
+    <PathGeometry x:Key="Icon.MessagesSquare" Figures="M 16 10 a 2 2 0 0 1 -2 2 H 6.828 a 2 2 0 0 0 -1.414 0.586 l -2.202 2.202 A 0.71 0.71 0 0 1 2 14.286 V 4 a 2 2 0 0 1 2 -2 h 10 a 2 2 0 0 1 2 2 Z M 20 9 a 2 2 0 0 1 2 2 v 10.286 a 0.71 0.71 0 0 1 -1.212 0.502 l -2.202 -2.202 A 2 2 0 0 0 17.172 19 H 10 a 2 2 0 0 1 -2 -2 v -1" po:Freeze="True"/>
+    <!-- lucide: sparkles (Ask Copilot) -->
+    <PathGeometry x:Key="Icon.Sparkles" Figures="M 11.017 2.814 a 1 1 0 0 1 1.966 0 l 1.051 5.558 a 2 2 0 0 0 1.594 1.594 l 5.558 1.051 a 1 1 0 0 1 0 1.966 l -5.558 1.051 a 2 2 0 0 0 -1.594 1.594 l -1.051 5.558 a 1 1 0 0 1 -1.966 0 l -1.051 -5.558 a 2 2 0 0 0 -1.594 -1.594 l -5.558 -1.051 a 1 1 0 0 1 0 -1.966 l 5.558 -1.051 a 2 2 0 0 0 1.594 -1.594 Z M 20 2 v 4 M 22 4 h -4 M 2 20 A 2 2 0 1 0 6 20 A 2 2 0 1 0 2 20 Z" po:Freeze="True"/>
+    <!-- lucide: eye (Preview prompt) -->
+    <PathGeometry x:Key="Icon.Eye" Figures="M 2.062 12.348 a 1 1 0 0 1 0 -0.696 a 10.75 10.75 0 0 1 19.876 0 a 1 1 0 0 1 0 0.696 a 10.75 10.75 0 0 1 -19.876 0 M 9 12 A 3 3 0 1 0 15 12 A 3 3 0 1 0 9 12 Z" po:Freeze="True"/>
+    <!-- lucide: rotate-ccw (Reset shortcut) -->
+    <PathGeometry x:Key="Icon.RotateCcw" Figures="M 3 12 a 9 9 0 1 0 9 -9 a 9.75 9.75 0 0 0 -6.74 2.74 L 3 8 M 3 3 v 5 h 5" po:Freeze="True"/>
 
     <!-- The app mark (mark-glyph.svg: a dot and a short line, "this one, then the next"), scaled from its 16-unit
          box to the 24 grid. Filled, not stroked: draw it with <ui:Icon IsFilled="True"/>. -->

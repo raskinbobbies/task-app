@@ -348,29 +348,31 @@
                                                     Command="{Binding DataContext.Waiting.ShowReplyCommand, RelativeSource={RelativeSource AncestorType=Window}}"
                                                     CommandParameter="{Binding}" Visibility="{Binding HasReplyMail, Converter={StaticResource Show}}"
                                                     AutomationProperties.Name="{Binding ShowReplyName}" AutomationProperties.AutomationId="Contacts.Waiting.ShowReply"/>
-                                            <WrapPanel Margin="-8,4,0,-4">
-                                                <Button Style="{StaticResource Button.Ghost.Small}" Content="Open sent email" KeyboardNavigation.TabIndex="0" Margin="0,0,4,4"
+                                            <WrapPanel Margin="0,6,0,-4">
+                                                <Button Style="{StaticResource Button.Icon}" ui:ButtonIcon.Data="{StaticResource Icon.ExternalLink}"
+                                                        KeyboardNavigation.TabIndex="0" Margin="0,0,4,4" VerticalAlignment="Center"
                                                         Command="{Binding DataContext.Waiting.ChaseCommand, RelativeSource={RelativeSource AncestorType=Window}}"
-                                                        CommandParameter="{Binding}" ToolTip="Show the mail you sent in Outlook" Visibility="{Binding HasChase, Converter={StaticResource Show}}" Click="OnWaitingActionClick"
+                                                        CommandParameter="{Binding}" ToolTip="Open sent email" Visibility="{Binding HasChase, Converter={StaticResource Show}}" Click="OnWaitingActionClick"
                                                         AutomationProperties.Name="{Binding ChaseName}" AutomationProperties.AutomationId="Contacts.Waiting.Chase"/>
-                                                <Button Style="{StaticResource Button.Ghost.Small}" Content="Latest in thread" KeyboardNavigation.TabIndex="0" Margin="0,0,4,4"
+                                                <Button Style="{StaticResource Button.Icon}" ui:ButtonIcon.Data="{StaticResource Icon.MessagesSquare}"
+                                                        KeyboardNavigation.TabIndex="0" Margin="0,0,4,4" VerticalAlignment="Center"
                                                         Command="{Binding DataContext.Waiting.OpenLatestCommand, RelativeSource={RelativeSource AncestorType=Window}}"
-                                                        CommandParameter="{Binding}" ToolTip="Open the newest email in this Outlook conversation" Visibility="{Binding HasChase, Converter={StaticResource Show}}" Click="OnWaitingActionClick"
+                                                        CommandParameter="{Binding}" ToolTip="Latest in thread" Visibility="{Binding HasChase, Converter={StaticResource Show}}" Click="OnWaitingActionClick"
                                                         AutomationProperties.Name="{Binding OpenLatestName}" AutomationProperties.AutomationId="Contacts.Waiting.OpenLatest"/>
-                                                <Button Style="{StaticResource Button.Ghost.Small}" Content="Still waiting" KeyboardNavigation.TabIndex="1" Margin="0,0,4,4"
+                                                <Button Style="{StaticResource Button.Ghost.Small}" Content="Still waiting" KeyboardNavigation.TabIndex="1" Margin="0,0,4,4" VerticalAlignment="Center"
                                                         Command="{Binding DataContext.Waiting.StillWaitingCommand, RelativeSource={RelativeSource AncestorType=Window}}"
                                                         CommandParameter="{Binding}" ToolTip="Ask again in two working days" Click="OnWaitingActionClick"
                                                         AutomationProperties.Name="{Binding StillWaitingName}" AutomationProperties.AutomationId="Contacts.Waiting.StillWaiting"/>
-                                                <Button Style="{StaticResource Button.Ghost.Small}" Content="Done" KeyboardNavigation.TabIndex="2" Margin="0,0,4,4"
+                                                <Button Style="{StaticResource Button.Ghost.Small}" Content="Done" KeyboardNavigation.TabIndex="2" Margin="0,0,4,4" VerticalAlignment="Center"
                                                         Command="{Binding DataContext.Waiting.DoneCommand, RelativeSource={RelativeSource AncestorType=Window}}"
                                                         CommandParameter="{Binding}" Click="OnWaitingActionClick"
                                                         AutomationProperties.Name="{Binding DoneName}" AutomationProperties.AutomationId="Contacts.Waiting.Done"/>
-                                                <Button Style="{StaticResource Button.Ghost.Small}" Content="Drop" KeyboardNavigation.TabIndex="3" Margin="0,0,4,4"
+                                                <Button Style="{StaticResource Button.Ghost.Small}" Content="Drop" KeyboardNavigation.TabIndex="3" Margin="0,0,4,4" VerticalAlignment="Center"
                                                         Command="{Binding DataContext.Waiting.DropCommand, RelativeSource={RelativeSource AncestorType=Window}}"
                                                         CommandParameter="{Binding}" ToolTip="Stop waiting for an answer" Click="OnWaitingActionClick"
                                                         AutomationProperties.Name="{Binding DropName}" AutomationProperties.AutomationId="Contacts.Waiting.Drop"/>
                                                 <!-- Only with the reply line: hides the offer (an owner action). -->
-                                                <Button Style="{StaticResource Button.Ghost.Small}" Content="Not yet" KeyboardNavigation.TabIndex="4" Margin="0,0,4,4"
+                                                <Button Style="{StaticResource Button.Ghost.Small}" Content="Not yet" KeyboardNavigation.TabIndex="4" Margin="0,0,4,4" VerticalAlignment="Center"
                                                         Command="{Binding DataContext.Waiting.NotYetCommand, RelativeSource={RelativeSource AncestorType=Window}}"
                                                         CommandParameter="{Binding}" Visibility="{Binding HasReply, Converter={StaticResource Show}}" Click="OnWaitingActionClick"
                                                         AutomationProperties.Name="{Binding NotYetName}" AutomationProperties.AutomationId="Contacts.Waiting.NotYet"/>

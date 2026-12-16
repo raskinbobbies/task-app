@@ -118,6 +118,47 @@ public class CopilotImportViewTests
         return 0;
     });
 
+    [Fact]
+    public void Import_bar_is_unified_and_card_uses_icon_open_link_same_as_and_no_stop_button() => WpfHost.Run(() =>
+    {
+        WpfHost.AppResources();
+        var clock = new FixedClock(new DateTimeOffset(2026, 12, 16, 9, 0, 0, TimeSpan.Zero));
+        var (gateway, cleanup) = CreateGateway(clock);
+        using var _ = cleanup;
+        var vm = new CopilotImportViewModel(gateway, new StubHost(), clock);
+        var view = new CopilotView { DataContext = vm };
+        view.Measure(new Size(600, 600));
+        view.Dispatcher.Invoke(() => { }, DispatcherPriority.Loaded);
+
+        var copyIcon = Application.Current.FindResource("Icon.Copy");
+        var pasteIcon = Application.Current.FindResource("Icon.ClipboardPaste");
+        var openIcon = Application.Current.FindResource("Icon.ExternalLink");
+        var iconStyle = (Style)Application.Current.FindResource("Button.Icon");
+        var linkStyle = (Style)Application.Current.FindResource("Button.Link");
+
+        Assert.DoesNotContain(All<TextBlock>(view), t => t.Text is "1. Copy prompt" or "2. Paste answer");
+        Assert.Same(copyIcon, TaskApp.App.Controls.ButtonIcon.GetData(view.CopyButton));
+
+        var paste = All<Button>(view).Single(b => AutomationProperties.GetAutomationId(b) == "Copilot.Paste");
+        Assert.Same(pasteIcon, TaskApp.App.Controls.ButtonIcon.GetData(paste));
+        Assert.Equal("Paste answer (Ctrl+V)", paste.ToolTip);
+
+        var open = All<Button>(view).Single(b => AutomationProperties.GetAutomationId(b) == "Copilot.Card.Open");
+        Assert.Same(iconStyle, open.Style);
+        Assert.Same(openIcon, TaskApp.App.Controls.ButtonIcon.GetData(open));
+
+        var sameAs = All<Button>(view).Single(b => AutomationProperties.GetAutomationId(b) == "Copilot.Card.SameAs");
+        Assert.Same(linkStyle, sameAs.Style);
+        Assert.Equal(HorizontalAlignment.Left, sameAs.HorizontalAlignment);
+
+        Assert.DoesNotContain(All<Button>(view), b => AutomationProperties.GetAutomationId(b) == "Copilot.Card.DoneForNow");
+
+        var pasteAnother = All<Button>(view).Single(b => AutomationProperties.GetAutomationId(b) == "Copilot.Card.PasteAnother");
+        Assert.Equal("Paste another", pasteAnother.Content);
+        Assert.Same(pasteIcon, TaskApp.App.Controls.ButtonIcon.GetData(pasteAnother));
+        return 0;
+    });
+
     private sealed class StubSource : PresentationSource
     {
         public override System.Windows.Media.Visual? RootVisual { get; set; }

@@ -33,9 +33,10 @@ public class ClickabilityAffordanceTests
             var controlFill = Assert.IsType<SolidColorBrush>(resources["Brush.ControlFill"]).Color;
             var line = Assert.IsType<SolidColorBrush>(resources["Brush.Line"]).Color;
             var ink = Assert.IsType<SolidColorBrush>(resources["Brush.Ink"]).Color;
+            var muted = Assert.IsType<SolidColorBrush>(resources["Brush.Muted"]).Color;
             var accent = Assert.IsType<SolidColorBrush>(resources["Brush.Accent"]).Color;
 
-            foreach (var key in new[] { "Button.Ghost", "Button.Quiet", "Button.Ghost.Small", "Button.Icon", "Button.Back" })
+            foreach (var key in new[] { "Button.Ghost", "Button.Quiet", "Button.Ghost.Small", "Button.Icon" })
             {
                 var button = new Button { Style = (Style)resources[key] };
                 Assert.Equal(Cursors.Hand, button.Cursor);
@@ -45,6 +46,10 @@ public class ClickabilityAffordanceTests
                 Assert.NotEqual(Colors.Transparent, Assert.IsType<SolidColorBrush>(button.BorderBrush).Color);
                 Assert.Equal(ink, Assert.IsType<SolidColorBrush>(button.Foreground).Color);
             }
+
+            var back = new Button { Style = (Style)resources["Button.Back"] };
+            Assert.Equal((Cursors.Hand, muted, Brushes.Transparent, Brushes.Transparent),
+                (back.Cursor, Assert.IsType<SolidColorBrush>(back.Foreground).Color, back.Background, back.BorderBrush));
 
             var link = new Button { Style = (Style)resources["Button.Link"] };
             Assert.Equal((Cursors.Hand, accent, Brushes.Transparent, Brushes.Transparent),
@@ -65,13 +70,13 @@ public class ClickabilityAffordanceTests
     });
 
     [Fact]
-    public void Today_All_tasks_and_Week_rows_carry_hand_cursor_and_chevrons() => WpfHost.Run(() =>
+    public void Today_All_tasks_and_Week_rows_carry_hand_cursor_without_Today_chevrons() => WpfHost.Run(() =>
     {
         var resources = WpfHost.AppResources();
         ThemeManager.Apply(resources);
         var chevron = Application.Current.FindResource("Icon.ChevronRight");
 
-        // Today: task and done rows have Hand cursor + chevron; meetings have neither.
+        // Today: task and done rows keep Hand cursor and Button.Row hover surface, without trailing chevrons; meetings have no task button.
         var plan = new PlanView();
         var rowTemplate = (DataTemplate)plan.Resources["Row"];
         var taskHost = new ContentControl { Content = new PlanRow("Plan.Line.1", "09:00", "Send deck", "Due today", false, TaskId: Guid.NewGuid()), ContentTemplate = rowTemplate };
@@ -95,16 +100,14 @@ public class ClickabilityAffordanceTests
 
             var taskButton = Descendants<Button>(taskHost).Single(b => b.Visibility == Visibility.Visible && b.Style == (Style)plan.Resources["TaskRowButton"]);
             Assert.Equal(Cursors.Hand, taskButton.Cursor);
-            var taskChevron = Descendants<Icon>(taskButton).Single(i => i.Name == "TaskChevron");
-            Assert.Equal((Visibility.Visible, chevron), (taskChevron.Visibility, taskChevron.Data));
+            Assert.DoesNotContain(Descendants<Icon>(taskButton), i => i.Data == chevron);
 
             Assert.DoesNotContain(Descendants<Button>(meetingHost), b => b.Visibility == Visibility.Visible && b.Style == (Style)plan.Resources["TaskRowButton"]);
-            Assert.DoesNotContain(Descendants<Icon>(meetingHost), i => i.IsVisible && i.Name == "TaskChevron");
+            Assert.DoesNotContain(Descendants<Icon>(meetingHost), i => i.Data == chevron);
 
             var doneButton = Descendants<Button>(doneHost).Single(b => b.Style == (Style)plan.Resources["DoneRowButton"]);
             Assert.Equal(Cursors.Hand, doneButton.Cursor);
-            var doneChevron = Descendants<Icon>(doneButton).Single(i => i.Name == "DoneChevron");
-            Assert.Equal((Visibility.Visible, chevron), (doneChevron.Visibility, doneChevron.Data));
+            Assert.DoesNotContain(Descendants<Icon>(doneButton), i => i.Data == chevron);
 
             var weekDoneButton = Descendants<Button>(weekDoneHost).Single();
             Assert.Equal(Cursors.Hand, weekDoneButton.Cursor);

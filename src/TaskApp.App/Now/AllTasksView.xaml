@@ -49,20 +49,18 @@
                                 CommandParameter="{Binding}" Click="OnWaitingActionClick"
                                 AutomationProperties.Name="{Binding MarkDoneName}" AutomationProperties.AutomationId="AllTasks.Done"/>
                         <!-- The task's page: status, updates and history. -->
-                        <Button Style="{StaticResource Button.Ghost.Small}" Content="Details" VerticalAlignment="Center"
+                        <Button Style="{StaticResource Button.Icon}" ui:ButtonIcon.Data="{StaticResource Icon.Info}" ToolTip="Details" VerticalAlignment="Center"
                                 KeyboardNavigation.TabIndex="3" Margin="4,0,0,0"
                                 Command="{Binding DataContext.OpenDetailCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
                                 CommandParameter="{Binding}" AutomationProperties.Name="{Binding DetailsName}"
                                 AutomationProperties.AutomationId="AllTasks.Details"/>
                         <!-- Mail rows only: the mail opens in Outlook. -->
-                        <Button Style="{StaticResource Button.Icon}" ToolTip="Open in Outlook" VerticalAlignment="Center"
-                                KeyboardNavigation.TabIndex="4"
+                        <Button Style="{StaticResource Button.Icon}" ui:ButtonIcon.Data="{StaticResource Icon.ExternalLink}" ToolTip="Open in Outlook" VerticalAlignment="Center"
+                                KeyboardNavigation.TabIndex="4" Margin="4,0,0,0"
                                 Command="{Binding DataContext.OpenInOutlookCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
                                 CommandParameter="{Binding}" Visibility="{Binding HasMail, Converter={StaticResource Show}}"
                                 AutomationProperties.Name="{Binding OpenName}" AutomationProperties.AutomationId="AllTasks.OpenInOutlook"
-                                Click="OnOpenInOutlookClick">
-                            <ui:Icon Data="{StaticResource Icon.ExternalLink}" Size="16"/>
-                        </Button>
+                                Click="OnOpenInOutlookClick"/>
                     </WrapPanel>
                     <Border DockPanel.Dock="Left" Style="{StaticResource UrgencyBar}" Tag="{Binding Urgency}"
                             Margin="0,2,8,2" AutomationProperties.AutomationId="AllTasks.Row.Urgency"/>
@@ -92,31 +90,33 @@
         </DataTemplate>
         <!-- A "Waiting on" row's actions, below the breakpoint; wide has them on the task (TaskDetailView). -->
         <DataTemplate x:Key="WaitingButtons" DataType="{x:Type now:TaskRow}">
-            <WrapPanel Margin="-8,4,0,-4">
-                <Button Style="{StaticResource Button.Ghost.Small}" Content="Open sent email" KeyboardNavigation.TabIndex="0" Margin="0,0,4,4"
+            <WrapPanel Margin="0,6,0,-4">
+                <Button Style="{StaticResource Button.Icon}" ui:ButtonIcon.Data="{StaticResource Icon.ExternalLink}"
+                        KeyboardNavigation.TabIndex="0" Margin="0,0,4,4" VerticalAlignment="Center"
                         Command="{Binding DataContext.ChaseCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
                         CommandParameter="{Binding}" Visibility="{Binding HasChase, Converter={StaticResource Show}}"
-                        ToolTip="Show the mail you sent in Outlook" Click="OnOpenInOutlookClick"
+                        ToolTip="Open sent email" Click="OnOpenInOutlookClick"
                         AutomationProperties.Name="{Binding ChaseName}" AutomationProperties.AutomationId="AllTasks.Waiting.Chase"/>
-                <Button Style="{StaticResource Button.Ghost.Small}" Content="Latest in thread" KeyboardNavigation.TabIndex="0" Margin="0,0,4,4"
+                <Button Style="{StaticResource Button.Icon}" ui:ButtonIcon.Data="{StaticResource Icon.MessagesSquare}"
+                        KeyboardNavigation.TabIndex="0" Margin="0,0,4,4" VerticalAlignment="Center"
                         Command="{Binding DataContext.OpenLatestWaitingCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
                         CommandParameter="{Binding}" Visibility="{Binding HasChase, Converter={StaticResource Show}}"
-                        ToolTip="Open the newest email in this Outlook conversation" Click="OnOpenInOutlookClick"
+                        ToolTip="Latest in thread" Click="OnOpenInOutlookClick"
                         AutomationProperties.Name="{Binding OpenLatestName}" AutomationProperties.AutomationId="AllTasks.Waiting.OpenLatest"/>
-                <Button Style="{StaticResource Button.Ghost.Small}" Content="Still waiting" KeyboardNavigation.TabIndex="1" Margin="0,0,4,4"
+                <Button Style="{StaticResource Button.Ghost.Small}" Content="Still waiting" KeyboardNavigation.TabIndex="1" Margin="0,0,4,4" VerticalAlignment="Center"
                         Command="{Binding DataContext.StillWaitingCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
                         CommandParameter="{Binding}" ToolTip="Ask again in two working days" Click="OnWaitingActionClick"
                         AutomationProperties.Name="{Binding StillWaitingName}" AutomationProperties.AutomationId="AllTasks.Waiting.StillWaiting"/>
-                <Button Style="{StaticResource Button.Ghost.Small}" Content="Done" KeyboardNavigation.TabIndex="2" Margin="0,0,4,4"
+                <Button Style="{StaticResource Button.Ghost.Small}" Content="Done" KeyboardNavigation.TabIndex="2" Margin="0,0,4,4" VerticalAlignment="Center"
                         Command="{Binding DataContext.DoneWaitingCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
                         CommandParameter="{Binding}" Click="OnWaitingActionClick"
                         AutomationProperties.Name="{Binding DoneName}" AutomationProperties.AutomationId="AllTasks.Waiting.Done"/>
-                <Button Style="{StaticResource Button.Ghost.Small}" Content="Drop" KeyboardNavigation.TabIndex="3" Margin="0,0,4,4"
+                <Button Style="{StaticResource Button.Ghost.Small}" Content="Drop" KeyboardNavigation.TabIndex="3" Margin="0,0,4,4" VerticalAlignment="Center"
                         Command="{Binding DataContext.DropWaitingCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
                         CommandParameter="{Binding}" ToolTip="Stop waiting for an answer" Click="OnWaitingActionClick"
                         AutomationProperties.Name="{Binding DropName}" AutomationProperties.AutomationId="AllTasks.Waiting.Drop"/>
                 <!-- Only with the reply line: hides the offer (an owner action). -->
-                <Button Style="{StaticResource Button.Ghost.Small}" Content="Not yet" KeyboardNavigation.TabIndex="4" Margin="0,0,4,4"
+                <Button Style="{StaticResource Button.Ghost.Small}" Content="Not yet" KeyboardNavigation.TabIndex="4" Margin="0,0,4,4" VerticalAlignment="Center"
                         Command="{Binding DataContext.NotYetCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
                         CommandParameter="{Binding}" Visibility="{Binding HasReply, Converter={StaticResource Show}}"
                         Click="OnWaitingActionClick"
@@ -481,27 +481,27 @@
                         <ItemsControl.ItemTemplate>
                             <DataTemplate DataType="{x:Type now:TaskRow}">
                                 <Border Style="{StaticResource Row}">
-                                    <DockPanel>
-                                        <Button DockPanel.Dock="Right" Style="{StaticResource Button.Ghost.Small}" Content="Details" VerticalAlignment="Center"
-                                                Margin="4,0,0,0"
-                                                Command="{Binding DataContext.OpenDetailCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
-                                                CommandParameter="{Binding}" AutomationProperties.Name="{Binding DetailsName}"
-                                                AutomationProperties.AutomationId="AllTasks.History.Details"/>
-                                        <Border DockPanel.Dock="Left" Style="{StaticResource ClosedBar}" Tag="{Binding ClosedKind}"
-                                                Margin="0,2,8,2" AutomationProperties.AutomationId="AllTasks.History.Bar"/>
-                                        <StackPanel VerticalAlignment="Center">
-                                            <TextBlock Text="{Binding Summary}" TextWrapping="Wrap" TextTrimming="CharacterEllipsis"
-                                                       Foreground="{DynamicResource Brush.Muted}"
-                                                       ui:TextLines.Max="2" ui:TextLines.ToolTipIfTrimmed="True"/>
-                                            <DockPanel>
-                                                <Border DockPanel.Dock="Left" Style="{StaticResource Pill.Closed}" Tag="{Binding ClosedKind}" Margin="0,0,6,0"
-                                                        AutomationProperties.AutomationId="AllTasks.History.Pill">
-                                                    <TextBlock Style="{StaticResource Text.ClosedPill}" Tag="{Binding ClosedKind}" Text="{Binding ClosedLabel}"/>
-                                                </Border>
-                                                <TextBlock Style="{StaticResource Text.Hint}" Text="{Binding Explanation}" TextWrapping="Wrap"/>
-                                            </DockPanel>
-                                        </StackPanel>
-                                    </DockPanel>
+                                    <Button Style="{StaticResource Button.Row}" Padding="6,4" Margin="-6,-4"
+                                            Command="{Binding DataContext.OpenDetailCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                            CommandParameter="{Binding}" AutomationProperties.Name="{Binding DetailsName}"
+                                            AutomationProperties.AutomationId="AllTasks.History.Details">
+                                        <DockPanel>
+                                            <Border DockPanel.Dock="Left" Style="{StaticResource ClosedBar}" Tag="{Binding ClosedKind}"
+                                                    Margin="0,2,8,2" AutomationProperties.AutomationId="AllTasks.History.Bar"/>
+                                            <StackPanel VerticalAlignment="Center">
+                                                <TextBlock Style="{StaticResource Text.Body}" Text="{Binding Summary}" TextWrapping="Wrap"
+                                                           TextTrimming="CharacterEllipsis" Foreground="{DynamicResource Brush.Muted}"
+                                                           FontWeight="Normal" ui:TextLines.Max="2" ui:TextLines.ToolTipIfTrimmed="True"/>
+                                                <DockPanel>
+                                                    <Border DockPanel.Dock="Left" Style="{StaticResource Pill.Closed}" Tag="{Binding ClosedKind}" Margin="0,0,6,0"
+                                                            AutomationProperties.AutomationId="AllTasks.History.Pill">
+                                                        <TextBlock Style="{StaticResource Text.ClosedPill}" Tag="{Binding ClosedKind}" Text="{Binding ClosedLabel}"/>
+                                                    </Border>
+                                                    <TextBlock Style="{StaticResource Text.Hint}" Text="{Binding Explanation}" TextWrapping="Wrap" FontWeight="Normal"/>
+                                                </DockPanel>
+                                            </StackPanel>
+                                        </DockPanel>
+                                    </Button>
                                 </Border>
                             </DataTemplate>
                         </ItemsControl.ItemTemplate>

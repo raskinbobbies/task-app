@@ -1,7 +1,6 @@
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
-using TaskApp.App.Copilot;
 using TaskApp.App.Now;
 using TaskApp.App.Plan;
 using TaskApp.App.Status;
@@ -19,7 +18,6 @@ public class SectionSpacingTests
         var section = resources["Text.Section"] ?? Application.Current.FindResource("Text.Section");
         var plan = new PlanView();
         var week = new WeekView();
-        var copilot = new CopilotView();
 
         foreach (var (view, text, id, margin) in new (DependencyObject, string, string?, Thickness)[]
         {
@@ -29,8 +27,6 @@ public class SectionSpacingTests
             (week, "Done", "Week.Done.Heading", new Thickness(0, 0, 0, 8)),
             (week, "Slipped", "Week.Slipped.Heading", new Thickness(0, 0, 0, 8)),
             (week, "Who you owe", "Week.Owed.Heading", new Thickness(0, 0, 0, 8)),
-            (copilot, "1. Copy prompt", null, new Thickness(0, 0, 0, 8)),
-            (copilot, "2. Paste answer", null, new Thickness(0, 0, 0, 8)),
         })
         {
             var label = id is null ? Label(view, text) : All<TextBlock>(view).Single(t => AutomationProperties.GetAutomationId(t) == id);

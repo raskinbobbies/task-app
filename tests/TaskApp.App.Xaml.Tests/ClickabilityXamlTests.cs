@@ -39,7 +39,18 @@ public class ClickabilityXamlTests
         var doc = Load("Styles/Controls.xaml");
         Assert.Equal("{StaticResource Button.Ghost}", (string?)Style(doc, "Button.Quiet").Attribute("BasedOn"));
         Assert.Equal("{StaticResource Button.Ghost}", (string?)Style(doc, "Button.Icon").Attribute("BasedOn"));
-        Assert.Equal("{StaticResource Button.Ghost.Small}", (string?)Style(doc, "Button.Back").Attribute("BasedOn"));
+
+        var back = Style(doc, "Button.Back");
+        var backSetters = Setters(back);
+        Assert.Equal("{StaticResource Button.Secondary}", (string?)back.Attribute("BasedOn"));
+        Assert.Equal("{DynamicResource Brush.Muted}", backSetters["Foreground"]);
+        Assert.Equal("Transparent", backSetters["Background"]);
+        Assert.Equal("Transparent", backSetters["BorderBrush"]);
+        Assert.Equal("0,0,0,10", backSetters["Margin"]);
+        Assert.Contains(back.Descendants(XName.Get("Setter", P)),
+            s => (string?)s.Attribute("Property") == "Background" && (string?)s.Attribute("Value") == "{DynamicResource Brush.ControlFill}");
+        Assert.Contains(back.Descendants(XName.Get("Setter", P)),
+            s => (string?)s.Attribute("Property") == "Foreground" && (string?)s.Attribute("Value") == "{DynamicResource Brush.Ink}");
 
         var link = Style(doc, "Button.Link");
         var linkSetters = Setters(link);
@@ -59,15 +70,30 @@ public class ClickabilityXamlTests
     }
 
     [Fact]
-    public void Clickable_task_rows_have_hand_cursor_hover_surface_and_chevrons()
+    public void Clickable_task_rows_have_hand_cursor_hover_surface_and_clean_drag_reorder_on_Today()
     {
         var plan = Load("Plan/PlanView.xaml");
         Assert.Equal("{StaticResource Button.Row}", (string?)Style(plan, "TaskRowButton").Attribute("BasedOn"));
+        Assert.Equal("{StaticResource Button.Row}", (string?)Style(plan, "DoneRowButton").Attribute("BasedOn"));
         var row = plan.Descendants(XName.Get("DataTemplate", P)).Single(t => (string?)t.Attribute(Key) == "Row");
-        var meeting = row.Descendants(XName.Get("StackPanel", P)).Single(p => (string?)p.Attribute("Style") == "{StaticResource MeetingRowContent}");
-        var task = row.Descendants(XName.Get("Button", P)).Single(b => (string?)b.Attribute("Style") == "{StaticResource TaskRowButton}");
-        Assert.DoesNotContain(meeting.Descendants(), e => (string?)e.Attribute(Name) == "TaskChevron");
-        Assert.Contains(task.Descendants(), e => (string?)e.Attribute(Name) == "TaskChevron");
+        var doneRow = plan.Descendants(XName.Get("DataTemplate", P)).Single(t => (string?)t.Attribute(Key) == "DoneRow");
+        Assert.DoesNotContain(row.Descendants(), e => (string?)e.Attribute(Name) == "TaskChevron" || (string?)e.Attribute("Data") == "{StaticResource Icon.ChevronRight}");
+        Assert.DoesNotContain(doneRow.Descendants(), e => (string?)e.Attribute(Name) == "DoneChevron" || (string?)e.Attribute("Data") == "{StaticResource Icon.ChevronRight}");
+        Assert.DoesNotContain(row.Descendants(XName.Get("Button", P)),
+            b => ((string?)b.Attribute("Command"))?.Contains("MoveTask") == true);
+
+        foreach (var lineName in new[] { "DropLineTop", "DropLineBottom" })
+        {
+            var line = row.Descendants(XName.Get("Border", P)).Single(b => (string?)b.Attribute(Name) == lineName);
+            Assert.Equal("2", (string?)line.Attribute("Height"));
+            Assert.Equal("{DynamicResource Brush.Accent}", (string?)line.Attribute("Background"));
+            Assert.Equal("Collapsed", (string?)line.Attribute("Visibility"));
+        }
+        foreach (var listName in new[] { "ScheduleLines", "WontFitLines" })
+        {
+            var list = plan.Descendants(XName.Get("ItemsControl", P)).Single(c => (string?)c.Attribute(Name) == listName);
+            Assert.Equal("True", (string?)list.Attribute("AllowDrop"));
+        }
 
         var wideRow = Style(Load("Now/AllTasksView.xaml"), "WideRow");
         Assert.Equal("Hand", Setters(wideRow)["Cursor"]);

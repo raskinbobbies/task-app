@@ -24,12 +24,35 @@ public class NamesTests
         // The card's and the ended timer's More: one id, two buttons.
         Assert.Equal(["More actions", "More actions"], Buttons(t, "Now.More").Concat(Buttons(t, "Now.EndedMore"))
             .Select(AutomationProperties.GetName));
-        Assert.Equal("Stop for now", One(t, "Copilot.Card.DoneForNow").Content);
         Assert.Equal("Launch in Focus", One(t, "Now.Start").Content);
         Assert.Equal("Launch in Focus", One(t, "Now.Start.WithReply").Content);
         Assert.Equal("Keep going", One(t, "Now.KeepGoing").Content);
         Assert.Equal("Launch in Focus", One(t, "Detail.Start").Content);
         Assert.Equal("Launch in Focus", AutomationProperties.GetName(One(t, "Detail.Start")));
+        Assert.Equal("Ask Copilot", One(t, "Detail.Ask").Content);
+        Assert.Equal("Ask Copilot about this", One(t, "Detail.Ask").ToolTip);
+        Assert.Equal(("Copy", "Copy for Copilot"), (One(t, "Detail.Ask.Copy").Content, AutomationProperties.GetName(One(t, "Detail.Ask.Copy"))));
+        Assert.Equal(("Paste", "Paste from Copilot"), (One(t, "Detail.Ask.Paste").Content, AutomationProperties.GetName(One(t, "Detail.Ask.Paste"))));
+
+        foreach (var (id, name, tip) in new[]
+        {
+            ("Now.OpenInOutlook", "Open in Outlook", "Open in Outlook"),
+            ("Now.OpenLatest", "Open the latest email in this thread in Outlook", "Latest in thread"),
+            ("Now.Details", "Details", "Details"),
+            ("Now.AskCopilot", "Ask Copilot about this", "Ask Copilot about this"),
+            ("Now.Waiting.OpenLatest", "Open the latest email in this thread in Outlook", "Latest in thread"),
+            ("Now.Reply.Close", "Close", "Close (Esc)"),
+            ("Detail.OpenTaskMail", "Open this task's mail in Outlook", "Open in Outlook"),
+            ("Detail.OpenLatest", "Open the latest email in this thread in Outlook", "Latest in thread"),
+            ("Triage.OpenInOutlook", "Open in Outlook", "Open in Outlook (O)"),
+            ("Triage.OpenLatest", "Open the latest email in this thread in Outlook", "Latest in thread"),
+        })
+        {
+            var icon = One(t, id);
+            Assert.Null(icon.Content);
+            Assert.Equal(name, AutomationProperties.GetName(icon));
+            Assert.Equal(tip, icon.ToolTip);
+        }
 
         foreach (var (id, tip) in new[]
         {

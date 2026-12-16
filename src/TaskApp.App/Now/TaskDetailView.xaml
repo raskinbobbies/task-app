@@ -311,7 +311,8 @@
                         <Button Style="{StaticResource Chase.Secondary}" Content="Open sent email" Margin="0,0,6,6" ui:ButtonIcon.Data="{StaticResource Icon.ExternalLink}" ToolTip="Show the mail you sent in Outlook" Click="OnMailButtonClick"
                                 Command="{Binding ChaseCommand}"
                                 AutomationProperties.Name="{Binding Row.ChaseName}" AutomationProperties.AutomationId="Detail.Chase.WithProposal"/>
-                        <Button Style="{StaticResource Button.Secondary}" Content="Latest in thread" Margin="0,0,6,6" ToolTip="Open the newest email in this Outlook conversation" Click="OnMailButtonClick"
+                        <Button Style="{StaticResource Button.Icon}" ui:ButtonIcon.Data="{StaticResource Icon.MessagesSquare}" Margin="0,0,6,6" VerticalAlignment="Center"
+                                ToolTip="Latest in thread" Click="OnMailButtonClick"
                                 Command="{Binding OpenLatestWaitingCommand}" Visibility="{Binding HasChase, Converter={StaticResource Show}}"
                                 AutomationProperties.Name="{Binding Row.OpenLatestName}" AutomationProperties.AutomationId="Detail.Waiting.OpenLatest"/>
                         <Button Style="{StaticResource Button.Secondary}" Content="Still waiting" Margin="0,0,6,6" ToolTip="Ask again in two working days" Click="OnRowActionClick"
@@ -337,12 +338,13 @@
                                 Command="{Binding DropCommand}" Visibility="{Binding IsOpenAsk, Converter={StaticResource Show}}"
                                 AutomationProperties.Name="{Binding Row.DropName}" AutomationProperties.AutomationId="Detail.Drop"/>
                         <!-- Wide only: below the breakpoint the list's row has it. -->
-                        <Button x:Name="OpenMail" Style="{StaticResource Button.Ghost}" Content="Open in Outlook" Margin="0,0,6,6" ui:ButtonIcon.Data="{StaticResource Icon.ExternalLink}"
+                        <Button x:Name="OpenMail" Style="{StaticResource Button.Icon}" Margin="0,0,6,6" VerticalAlignment="Center"
+                                ui:ButtonIcon.Data="{StaticResource Icon.ExternalLink}" ToolTip="Open in Outlook"
                                 Command="{Binding OpenTaskMailCommand}" Visibility="Collapsed"
                                 AutomationProperties.Name="Open this task's mail in Outlook" AutomationProperties.AutomationId="Detail.OpenTaskMail"/>
-                        <Button x:Name="OpenLatest" Style="{StaticResource Button.Ghost}" Content="Latest in thread" Margin="0,0,6,6"
+                        <Button x:Name="OpenLatest" Style="{StaticResource Button.Icon}" Margin="0,0,6,6" VerticalAlignment="Center"
+                                ui:ButtonIcon.Data="{StaticResource Icon.MessagesSquare}" ToolTip="Latest in thread"
                                 Command="{Binding OpenLatestInThreadCommand}" Visibility="Collapsed"
-                                ToolTip="Open the newest email in this Outlook conversation"
                                 AutomationProperties.Name="Open the latest email in this thread in Outlook" AutomationProperties.AutomationId="Detail.OpenLatest"/>
                     </WrapPanel>
                     <local:DoneForNowStrip x:Name="DoneForNowStrip" DataContext="{Binding DoneForNow}" Margin="0,12,0,0"
@@ -398,7 +400,8 @@
                                     ToolTip="Add (Ctrl+Enter)" Command="{Binding AddCommentCommand}" Click="OnAddClick"
                                     AutomationProperties.AutomationId="Detail.Add.WithProposal" AutomationProperties.Name="Add this update"/>
                         </Grid>
-                        <Button x:Name="AskButton" Style="{StaticResource Button.Ghost}" Content="Ask Copilot about this" Margin="8,0,0,0" Command="{Binding Ask.ToggleCommand}"
+                        <Button x:Name="AskButton" Style="{StaticResource Button.Ghost}" Content="Ask Copilot" ui:ButtonIcon.Data="{StaticResource Icon.Sparkles}"
+                                Margin="8,0,0,0" ToolTip="Ask Copilot about this" Command="{Binding Ask.ToggleCommand}"
                                 Visibility="{Binding HasAsk, Converter={StaticResource Show}}"
                                 AutomationProperties.AutomationId="Detail.Ask" AutomationProperties.Name="{Binding Ask.ToggleName}"/>
                     </StackPanel>
@@ -413,10 +416,13 @@
                                  MaxHeight="150" MinHeight="72" Padding="10,8" VerticalScrollBarVisibility="Auto" VerticalContentAlignment="Top"
                                  AutomationProperties.Name="The task status prompt for Copilot" AutomationProperties.AutomationId="Detail.Ask.Prompt"/>
                         <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
-                            <Button Style="{StaticResource Button.Secondary}" Content="Copy for Copilot" Command="{Binding CopyCommand}"
-                                    AutomationProperties.AutomationId="Detail.Ask.Copy"/>
-                            <Button Style="{StaticResource Button.Secondary}" Content="Paste from Copilot" Margin="8,0,0,0" Command="{Binding PasteCommand}"
-                                    ToolTip="Reads the clipboard now. Nothing is saved until you add it." AutomationProperties.AutomationId="Detail.Ask.Paste"/>
+                            <Button Style="{StaticResource Button.Secondary}" Content="Copy" ui:ButtonIcon.Data="{StaticResource Icon.Copy}"
+                                    ToolTip="Copy prompt for Copilot" Command="{Binding CopyCommand}"
+                                    AutomationProperties.Name="Copy for Copilot" AutomationProperties.AutomationId="Detail.Ask.Copy"/>
+                            <Button Style="{StaticResource Button.Secondary}" Content="Paste" ui:ButtonIcon.Data="{StaticResource Icon.ClipboardPaste}"
+                                    Margin="8,0,0,0" Command="{Binding PasteCommand}"
+                                    ToolTip="Reads the clipboard now. Nothing is saved until you add it."
+                                    AutomationProperties.Name="Paste from Copilot" AutomationProperties.AutomationId="Detail.Ask.Paste"/>
                         </StackPanel>
                         <TextBlock Style="{StaticResource Text.Hint}" Text="{Binding Notice}" TextWrapping="Wrap" Margin="2,6,0,0"
                                    AutomationProperties.LiveSetting="Polite" AutomationProperties.AutomationId="Detail.Ask.Notice"

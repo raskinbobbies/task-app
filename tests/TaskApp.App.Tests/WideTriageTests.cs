@@ -332,7 +332,7 @@ public class WideTriageTests
         await vm.PasteCommand.ExecuteAsync();
         await t.Settle();
 
-        double Gap() => t.At(t.Find<Button>("Copilot.DismissRest")).Y - (t.At(t.Find<Button>("Copilot.Card.DoneForNow")).Y + t.Find<Button>("Copilot.Card.DoneForNow").ActualHeight);
+        double Gap() => t.At(t.Find<Button>("Copilot.DismissRest")).Y - (t.At(t.Find<Button>("Copilot.Card.Keep")).Y + t.Find<Button>("Copilot.Card.Keep").ActualHeight);
         Assert.InRange(Gap(), 0, 60);
         Assert.Equal(t.At(t.Find<Button>("Copilot.Card.PasteAnother")).Y, t.At(t.Find<Button>("Copilot.DismissRest")).Y, 0.5);
     });
