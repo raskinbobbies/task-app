@@ -54,7 +54,6 @@ public class AskedAgainTests
 
     [SkippableTheory]
     [InlineData(1280)]
-    [InlineData(800)]
     public void Asked_again_tab_cycles_with_Ctrl_Tab_shows_badge_and_Narrator_names_and_Esc_goes_to_Now(double width) => RunChased(async (t, newer, older) =>
     {
         t.AllTasks.Closed += async () => await t.Window.SwitchTo(Screen.Now);
@@ -107,7 +106,6 @@ public class AskedAgainTests
 
     [SkippableTheory]
     [InlineData(1280)]
-    [InlineData(800)]
     public void JumpToAskedAgain_selects_the_chased_row_and_Done_Undo_works(double width) => RunChased(async (t, newer, older) =>
     {
         await t.Open(Screen.Now);
@@ -127,7 +125,7 @@ public class AskedAgainTests
         }
     }, width);
 
-    [SkippableFact]
+    [SkippableFact(Skip = NarrowGone.Reason)]
     public void Crossing_the_breakpoint_on_Asked_again_keeps_focus_and_selection_on_the_chased_row() => RunChased(async (t, newer, older) =>
     {
         await WideTabsTests.Pick(t, AskedAgainTab);

@@ -1,8 +1,8 @@
 namespace TaskApp.Ui;
 
 /// <summary>
-/// Wide mode's breakpoint (docs/ui/WIDE-MODE.md): the window is wide from 900 units times the Windows text size, by width
-/// only. A view asks <see cref="IsWide"/> and hears <see cref="Observable.PropertyChanged"/> when it changes.
+/// Wide mode's layout sizes (docs/ui/WIDE-MODE.md). Task is always wide: <see cref="IsWide"/> is always true, and the
+/// window opens at least <see cref="Breakpoint"/> units wide where the monitor allows.
 /// </summary>
 public sealed class WideLayout : Observable
 {
@@ -25,22 +25,12 @@ public sealed class WideLayout : Observable
     /// <summary>How wide All tasks' list side is in a workspace this wide (window width less the sidebar): 32 %, 280 to 440.</summary>
     public static double ListSide(double workspace) => Math.Clamp(Math.Round(workspace * 0.32), 280, 440);
 
-    private double _width, _textScale = 1;
-    private bool _isWide;
+    public double WindowWidth { get; set; }
 
-    public double WindowWidth
-    {
-        get => _width;
-        set { _width = value; Update(); }
-    }
+    public double TextScale { get; set; } = 1;
 
-    public double TextScale
-    {
-        get => _textScale;
-        set { _textScale = value; Update(); }
-    }
-
-    public bool IsWide => _isWide;
-
-    private void Update() => Set(ref _isWide, _width >= Breakpoint * _textScale, nameof(IsWide));
+    /// <summary>Always true (owner decision 2026-12-16): Task is always wide, whatever the window's width or the text
+    /// size, so the sidebar and wide screens are never hidden. A small display's fit may still make the window narrower
+    /// than <see cref="Breakpoint"/>; it stays wide.</summary>
+    public bool IsWide => true;
 }

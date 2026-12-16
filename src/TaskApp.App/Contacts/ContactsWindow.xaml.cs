@@ -125,7 +125,7 @@ public partial class ContactsWindow : Window
     private void OnWaitingActionClick(object sender, RoutedEventArgs e)
     {
         var keep = sender is Button { DataContext: TaskRow row } button && _vm is { } vm &&
-            (button.Command == vm.Waiting.ChaseCommand || button.Command == vm.Waiting.NotYetCommand)
+            (button.Command == vm.Waiting.ChaseCommand || button.Command == vm.Waiting.OpenLatestCommand || button.Command == vm.Waiting.NotYetCommand)
             ? (row.Id, AutomationProperties.GetAutomationId(button)) : ((Guid, string)?)null;
         Shell.DeferredFocus.InActiveWindow(this, () =>
         {

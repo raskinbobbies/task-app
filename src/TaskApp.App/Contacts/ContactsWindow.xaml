@@ -348,10 +348,14 @@
                                                     CommandParameter="{Binding}" Visibility="{Binding HasReplyMail, Converter={StaticResource Show}}"
                                                     AutomationProperties.Name="{Binding ShowReplyName}" AutomationProperties.AutomationId="Contacts.Waiting.ShowReply"/>
                                             <WrapPanel Margin="-8,4,0,-4">
-                                                <Button Style="{StaticResource Button.Ghost.Small}" Content="Chase" KeyboardNavigation.TabIndex="0" Margin="0,0,4,4"
+                                                <Button Style="{StaticResource Button.Ghost.Small}" Content="Open sent email" KeyboardNavigation.TabIndex="0" Margin="0,0,4,4"
                                                         Command="{Binding DataContext.Waiting.ChaseCommand, RelativeSource={RelativeSource AncestorType=Window}}"
                                                         CommandParameter="{Binding}" ToolTip="Show the mail you sent in Outlook" Visibility="{Binding HasChase, Converter={StaticResource Show}}" Click="OnWaitingActionClick"
                                                         AutomationProperties.Name="{Binding ChaseName}" AutomationProperties.AutomationId="Contacts.Waiting.Chase"/>
+                                                <Button Style="{StaticResource Button.Ghost.Small}" Content="Latest in thread" KeyboardNavigation.TabIndex="0" Margin="0,0,4,4"
+                                                        Command="{Binding DataContext.Waiting.OpenLatestCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                        CommandParameter="{Binding}" ToolTip="Open the newest email in this Outlook conversation" Visibility="{Binding HasChase, Converter={StaticResource Show}}" Click="OnWaitingActionClick"
+                                                        AutomationProperties.Name="{Binding OpenLatestName}" AutomationProperties.AutomationId="Contacts.Waiting.OpenLatest"/>
                                                 <Button Style="{StaticResource Button.Ghost.Small}" Content="Still waiting" KeyboardNavigation.TabIndex="1" Margin="0,0,4,4"
                                                         Command="{Binding DataContext.Waiting.StillWaitingCommand, RelativeSource={RelativeSource AncestorType=Window}}"
                                                         CommandParameter="{Binding}" ToolTip="Ask again in two working days" Click="OnWaitingActionClick"

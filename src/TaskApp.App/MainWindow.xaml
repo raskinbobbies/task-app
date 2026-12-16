@@ -8,7 +8,7 @@
         xmlns:week="clr-namespace:TaskApp.App.Week"
         xmlns:copilot="clr-namespace:TaskApp.App.Copilot"
         AutomationProperties.AutomationId="MainWindow"
-        Title="Task" Width="440" Height="600" MinWidth="440" MinHeight="420"
+        Title="Task" Width="1160" Height="720" MinWidth="900" MinHeight="520"
         Style="{StaticResource Window.Panel}" ui:WindowFrame.CanMaximise="True" WindowStartupLocation="CenterScreen" Closing="OnClosing">
     <WindowChrome.WindowChrome>
         <!-- As Window.Panel's, but every edge resizes. The top edge is the first 6 px of the 40 px title bar. -->

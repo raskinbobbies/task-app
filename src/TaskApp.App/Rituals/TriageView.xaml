@@ -168,8 +168,14 @@
                                            AutomationProperties.AutomationId="Triage.PreviewNote" Visibility="{Binding HasPreviewNote, Converter={StaticResource Show}}"/>
                             </Grid>
                             <StackPanel Grid.Row="2" Margin="0,8,0,0" Visibility="{Binding CanOpenInOutlook, Converter={StaticResource Show}}">
-                                <Button x:Name="OpenButton" Style="{StaticResource Button.Link}" AutomationProperties.AutomationId="Triage.OpenInOutlook" HorizontalAlignment="Left" Margin="-8,0,0,0"
-                                        Content="Open in Outlook" ToolTip="Open in Outlook (O)" Command="{Binding OpenInOutlookCommand}" ui:ButtonIcon.Data="{StaticResource Icon.ExternalLink}"/>
+                                <WrapPanel Margin="-8,0,0,0">
+                                    <Button x:Name="OpenButton" Style="{StaticResource Button.Link}" AutomationProperties.AutomationId="Triage.OpenInOutlook"
+                                            Content="Open in Outlook" ToolTip="Open in Outlook (O)" Command="{Binding OpenInOutlookCommand}" ui:ButtonIcon.Data="{StaticResource Icon.ExternalLink}"/>
+                                    <TextBlock Text="·" VerticalAlignment="Center" Foreground="{DynamicResource Brush.Muted}" FontSize="{DynamicResource Font.Small}" IsHitTestVisible="False"/>
+                                    <Button x:Name="OpenLatestButton" Style="{StaticResource Button.Link}" AutomationProperties.AutomationId="Triage.OpenLatest"
+                                            Content="Latest in thread" ToolTip="Open the newest email in this Outlook conversation" Command="{Binding OpenLatestInThreadCommand}"
+                                            AutomationProperties.Name="Open the latest email in this thread in Outlook"/>
+                                </WrapPanel>
                                 <TextBlock x:Name="OpenLine" Style="{StaticResource Text.Hint}" Text="{Binding OpenMessage}" Margin="0,2,0,0" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" ui:LiveRegion.Said="{Binding OpenMessage}"
                                            Visibility="{Binding HasOpenMessage, Converter={StaticResource Show}}"/>
                             </StackPanel>

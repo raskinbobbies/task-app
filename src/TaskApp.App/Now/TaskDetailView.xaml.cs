@@ -48,8 +48,16 @@ public partial class TaskDetailView : UserControl
             Page.Margin = value ? new Thickness(32, 28, 32, 20) : new Thickness(0, 0, 12, 0);
             DeletedLine.Margin = value ? new Thickness(32, 8, 32, 12) : new Thickness(0, 8, 0, 0);
             Page.MaxWidth = DeletedLine.MaxWidth = value ? TaskApp.Ui.WideLayout.TaskPage : double.PositiveInfinity;
-            if (value) OpenMail.SetBinding(VisibilityProperty, new System.Windows.Data.Binding(nameof(TaskDetailViewModel.HasMail)) { Converter = new BooleanToVisibilityConverter() });
-            else OpenMail.Visibility = Visibility.Collapsed;
+            if (value)
+            {
+                OpenMail.SetBinding(VisibilityProperty, new System.Windows.Data.Binding(nameof(TaskDetailViewModel.HasMail)) { Converter = new BooleanToVisibilityConverter() });
+                OpenLatest.SetBinding(VisibilityProperty, new System.Windows.Data.Binding(nameof(TaskDetailViewModel.CanOpenInOutlook)) { Converter = new BooleanToVisibilityConverter() });
+            }
+            else
+            {
+                OpenMail.Visibility = Visibility.Collapsed;
+                OpenLatest.Visibility = Visibility.Collapsed;
+            }
             if (Vm is { } vm) vm.Beside = value;
             AutomationProperties.SetName(this, value ? "Task" : string.Empty);
         }
@@ -76,9 +84,25 @@ public partial class TaskDetailView : UserControl
         e.Handled = at is ButtonBase and not RepeatButton; // a scroll bar's arrows may be pressed fast
     }
 
-    /// <summary>Chase, Still waiting, Show my reply, Not yet: focus goes on to the update box, so Enter on coming back from Outlook
-    /// doesn't do it again.</summary>
+    /// <summary>Still waiting, Show my reply, Not yet: focus goes on to the update box.</summary>
     private void OnRowActionClick(object sender, RoutedEventArgs e) => Shell.DeferredFocus.InActiveWindow(this, CommentBox);
+
+    /// <summary>Open sent email / Latest in thread: keep focus on the clicked button once its async command finishes instead of jumping to the update box.</summary>
+    private void OnMailButtonClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button button) return;
+        void Back(object? s, DependencyPropertyChangedEventArgs args)
+        {
+            if (args.NewValue is not true) return;
+            button.IsEnabledChanged -= Back;
+            if (Keyboard.FocusedElement is not TextBoxBase) Shell.DeferredFocus.InActiveWindow(this, button);
+        }
+        button.IsEnabledChanged += Back;
+        Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Background, () =>
+        {
+            if (button.IsEnabled) button.IsEnabledChanged -= Back;
+        });
+    }
 
     private void OnAskChanged(object sender, DependencyPropertyChangedEventArgs e)
     {

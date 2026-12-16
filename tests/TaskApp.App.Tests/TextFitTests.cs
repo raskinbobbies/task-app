@@ -21,12 +21,13 @@ namespace TaskApp.App.Tests;
 /// The real main window and meeting prompt, never shown on screen.</summary>
 public class TextFitTests
 {
-    /// <summary>Text size, and a width just below the narrow breakpoint's end or just above the scaled one.</summary>
+    /// <summary>Text size, and the window's least width or a width just above 900 times the text size. Task is always
+    /// wide (2026-12-16); the narrow widths below 900 that were here have no layout left.</summary>
     public static TheoryData<double, int> Sizes => new()
     {
-        { 1, 440 }, { 1, 910 },
-        { 1.5, 440 }, { 1.5, 560 }, { 1.5, 1360 },
-        { 2, 440 }, { 2, 480 }, { 2, 560 }, { 2, 1810 },
+        { 1, 900 }, { 1, 910 },
+        { 1.5, 1360 },
+        { 2, 1810 },
     };
 
     [Theory, MemberData(nameof(Sizes))]

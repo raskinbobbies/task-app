@@ -131,7 +131,7 @@ public class WideWeekTests
         Assert.Equal("Show fewer", more.Content);
     });
 
-    [Fact]
+    [Fact(Skip = NarrowGone.Reason)]
     public void Crossing_keeps_focus_and_the_opened_day_and_narrow_is_as_it_was() => Run(1, async t =>
     {
         await t.Show(440, 600);
@@ -180,7 +180,7 @@ public class WideWeekTests
         }
     });
 
-    [Fact]
+    [Fact(Skip = NarrowGone.Reason)]
     public void Widening_returns_focus_to_the_day_it_came_from() => Run(1, async t =>
     {
         t.Done(2, 6); // Monday: an "and N more" to the left of Tuesday's
@@ -233,7 +233,7 @@ public class WideWeekTests
         Assert.Equal(["Tuesday 9 December, 2 done", "Today, Wednesday 10 December, 1 done"], names.Where(n => n.Contains(" December") && !n.Contains("nothing")));
     });
 
-    [Fact]
+    [Fact(Skip = NarrowGone.Reason)]
     public void Crossing_keeps_the_focused_button_in_view() => Run(1, async t =>
     {
         await t.Show(1000, 420);

@@ -21,6 +21,7 @@ public sealed class OutlookMailOpener : IMailOpener
     public static readonly TimeSpan DefaultTimeout = TimeSpan.FromSeconds(10);
 
     private const int AsfwAny = -1;
+    private const string PrDeliveryTime = "http://schemas.microsoft.com/mapi/proptag/0x0E060040";
     private readonly Func<Func<object, MailOpenResult>, CancellationToken, TimeSpan, Task<MailOpenResult>> _run;
     private readonly Action _allowForeground;
     private readonly TimeSpan _timeout;
@@ -41,7 +42,13 @@ public sealed class OutlookMailOpener : IMailOpener
         _log = log ?? (_ => { });
     }
 
-    public async Task<MailOpenResult> OpenAsync(string entryId, CancellationToken cancellationToken)
+    public Task<MailOpenResult> OpenAsync(string entryId, CancellationToken cancellationToken) =>
+        RunOpenAsync(entryId, app => Display(app, entryId), "outlook open", cancellationToken);
+
+    public Task<MailOpenResult> OpenLatestInThreadAsync(string entryId, CancellationToken cancellationToken) =>
+        RunOpenAsync(entryId, app => DisplayLatest(app, entryId), "outlook open latest", cancellationToken);
+
+    private async Task<MailOpenResult> RunOpenAsync(string entryId, Func<object, MailOpenResult> work, string label, CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(entryId)) return MailOpenResult.NotFound;
         try
@@ -49,7 +56,7 @@ public sealed class OutlookMailOpener : IMailOpener
             try { _allowForeground(); } // now, while the click still gives Task the foreground, not after the queue
             catch (Exception e) when (e is not OperationCanceledException) { } // only a raised window is lost
             // Urgent: runs between the items of a long mail read instead of behind it.
-            return await _run(app => Display(app, entryId), cancellationToken, _timeout).ConfigureAwait(false);
+            return await _run(work, cancellationToken, _timeout).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
         catch (OutlookUnavailableException e)
@@ -58,7 +65,7 @@ public sealed class OutlookMailOpener : IMailOpener
         }
         catch (Exception e)
         {
-            Log($"outlook open: failed ({e.GetType().Name}) -> {MailOpenResult.Unavailable}");
+            Log($"{label}: failed ({e.GetType().Name}) -> {MailOpenResult.Unavailable}");
             return MailOpenResult.Unavailable;
         }
     }
@@ -66,7 +73,7 @@ public sealed class OutlookMailOpener : IMailOpener
     /// <summary>STA thread only.</summary>
     private MailOpenResult Display(dynamic app, string entryId)
     {
-        object? ns = null, item = null, inspector = null;
+        object? ns = null, item = null;
         try
         {
             ns = app.GetNamespace("MAPI");
@@ -79,6 +86,49 @@ public sealed class OutlookMailOpener : IMailOpener
                 return result;
             }
             if (item is null) return MailOpenResult.NotFound;
+            return ShowItem(item);
+        }
+        finally { Com.Release(item); Com.Release(ns); }
+    }
+
+    /// <summary>STA thread only: opens the newest mail in <paramref name="entryId"/>'s conversation, falling back to the item itself.</summary>
+    private MailOpenResult DisplayLatest(dynamic app, string entryId)
+    {
+        object? ns = null, item = null, latestItem = null;
+        try
+        {
+            ns = app.GetNamespace("MAPI");
+            try { item = ((dynamic)ns!).GetItemFromID(entryId); }
+            catch (Exception e) when (Com.IsLookupError(e))
+            {
+                var result = ForLookupError(e.HResult);
+                Log($"outlook open latest: lookup failed 0x{e.HResult:X8} -> {result}");
+                return result;
+            }
+            if (item is null) return MailOpenResult.NotFound;
+
+            var target = item;
+            var latestId = FindLatestEntryId(item);
+            if (!string.IsNullOrEmpty(latestId) && !string.Equals(latestId, entryId, StringComparison.OrdinalIgnoreCase))
+            {
+                try
+                {
+                    latestItem = ((dynamic)ns!).GetItemFromID(latestId);
+                    if (latestItem is not null) target = latestItem;
+                }
+                catch (Exception e) when (Com.IsLookupError(e)) { } // fall back to the original item
+            }
+
+            return ShowItem(target);
+        }
+        finally { Com.Release(latestItem); Com.Release(item); Com.Release(ns); }
+    }
+
+    private static MailOpenResult ShowItem(object item)
+    {
+        object? inspector = null;
+        try
+        {
             ((dynamic)item).Display(false); // modeless: returns at once
             try
             {
@@ -88,8 +138,88 @@ public sealed class OutlookMailOpener : IMailOpener
             catch (COMException e) when (!Com.IsFatal(e)) { } // shown, only not raised: still opened
             return MailOpenResult.Opened;
         }
-        finally { Com.Release(inspector); Com.Release(item); Com.Release(ns); }
+        finally { Com.Release(inspector); }
     }
+
+    private static string? FindLatestEntryId(object item)
+    {
+        object? conv = null, table = null, columns = null, addedColumn = null;
+        try
+        {
+            try { conv = ((dynamic)item).GetConversation(); }
+            catch (COMException e) when (!Com.IsFatal(e)) { return null; }
+            if (conv is null) return null;
+
+            try { table = ((dynamic)conv).GetTable(); }
+            catch (COMException e) when (!Com.IsFatal(e)) { return null; }
+            if (table is null) return null;
+
+            var hasDeliveryTime = false;
+            try
+            {
+                columns = ((dynamic)table).Columns;
+                if (columns is not null)
+                {
+                    addedColumn = ((dynamic)columns).Add(PrDeliveryTime);
+                    hasDeliveryTime = true;
+                }
+            }
+            catch (COMException e) when (!Com.IsFatal(e)) { }
+
+            string? bestId = null;
+            DateTime bestTime = DateTime.MinValue;
+            try
+            {
+                while (!(bool)((dynamic)table).EndOfTable)
+                {
+                    object? row = null;
+                    try
+                    {
+                        row = ((dynamic)table).GetNextRow();
+                        if (row is null) break;
+
+                        var messageClass = RowString(row, "MessageClass");
+                        if (!string.IsNullOrEmpty(messageClass)
+                            && !messageClass.StartsWith("IPM.Note", StringComparison.OrdinalIgnoreCase))
+                            continue;
+
+                        var rowId = RowString(row, "EntryID");
+                        if (string.IsNullOrWhiteSpace(rowId)) continue;
+
+                        var time = (hasDeliveryTime ? RowDate(row, PrDeliveryTime) : null)
+                            ?? RowDate(row, "CreationTime")
+                            ?? RowDate(row, "LastModificationTime")
+                            ?? DateTime.MinValue;
+
+                        if (bestId is null || time > bestTime)
+                        {
+                            bestId = rowId;
+                            bestTime = time;
+                        }
+                    }
+                    finally { Com.Release(row); }
+                }
+            }
+            catch (COMException e) when (!Com.IsFatal(e)) { }
+            return bestId;
+        }
+        finally { Com.Release(addedColumn); Com.Release(columns); Com.Release(table); Com.Release(conv); }
+    }
+
+    private static object? RowValue(object row, string column)
+    {
+        try { return ((dynamic)row)[column]; }
+        catch (Exception e) when (e is (COMException or ArgumentException or KeyNotFoundException) && !Com.IsFatal(e)) { return null; }
+    }
+
+    private static string? RowString(object row, string column) => RowValue(row, column) as string;
+
+    private static DateTime? RowDate(object row, string column) => RowValue(row, column) switch
+    {
+        DateTime dt => dt.Kind == DateTimeKind.Local ? dt.ToUniversalTime() : dt,
+        DateTimeOffset dto => dto.UtcDateTime,
+        _ => null,
+    };
 
     private void Log(string line)
     {

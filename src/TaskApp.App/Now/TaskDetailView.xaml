@@ -162,13 +162,16 @@
                     </StackPanel>
                     <!-- Done, as on Now and in All tasks (open tasks only); after it "Done · Undo" takes its place. -->
                     <WrapPanel Margin="0,16,0,-6" Visibility="{Binding CanDone, Converter={StaticResource Show}}">
-                        <!-- An ask you sent (wide only): Chase, Still waiting, Done, Drop. -->
-                        <Button Style="{StaticResource Chase.Primary}" Content="Chase" Margin="0,0,6,6" ui:ButtonIcon.Data="{StaticResource Icon.ExternalLink}" ToolTip="Show the mail you sent in Outlook" Click="OnRowActionClick"
+                        <!-- An ask you sent (wide only): Open sent email, Latest in thread, Still waiting, Done, Drop. -->
+                        <Button Style="{StaticResource Chase.Primary}" Content="Open sent email" Margin="0,0,6,6" ui:ButtonIcon.Data="{StaticResource Icon.ExternalLink}" ToolTip="Show the mail you sent in Outlook" Click="OnMailButtonClick"
                                 Command="{Binding ChaseCommand}"
                                 AutomationProperties.Name="{Binding Row.ChaseName}" AutomationProperties.AutomationId="Detail.Chase"/>
-                        <Button Style="{StaticResource Chase.Secondary}" Content="Chase" Margin="0,0,6,6" ui:ButtonIcon.Data="{StaticResource Icon.ExternalLink}" ToolTip="Show the mail you sent in Outlook" Click="OnRowActionClick"
+                        <Button Style="{StaticResource Chase.Secondary}" Content="Open sent email" Margin="0,0,6,6" ui:ButtonIcon.Data="{StaticResource Icon.ExternalLink}" ToolTip="Show the mail you sent in Outlook" Click="OnMailButtonClick"
                                 Command="{Binding ChaseCommand}"
                                 AutomationProperties.Name="{Binding Row.ChaseName}" AutomationProperties.AutomationId="Detail.Chase.WithProposal"/>
+                        <Button Style="{StaticResource Button.Secondary}" Content="Latest in thread" Margin="0,0,6,6" ToolTip="Open the newest email in this Outlook conversation" Click="OnMailButtonClick"
+                                Command="{Binding OpenLatestWaitingCommand}" Visibility="{Binding HasChase, Converter={StaticResource Show}}"
+                                AutomationProperties.Name="{Binding Row.OpenLatestName}" AutomationProperties.AutomationId="Detail.Waiting.OpenLatest"/>
                         <Button Style="{StaticResource Button.Secondary}" Content="Still waiting" Margin="0,0,6,6" ToolTip="Ask again in two working days" Click="OnRowActionClick"
                                 Command="{Binding StillWaitingCommand}" Visibility="{Binding IsOpenAsk, Converter={StaticResource Show}}"
                                 AutomationProperties.Name="{Binding Row.StillWaitingName}" AutomationProperties.AutomationId="Detail.StillWaiting"/>
@@ -187,6 +190,10 @@
                         <Button x:Name="OpenMail" Style="{StaticResource Button.Ghost}" Content="Open in Outlook" Margin="0,0,6,6" ui:ButtonIcon.Data="{StaticResource Icon.ExternalLink}"
                                 Command="{Binding OpenTaskMailCommand}" Visibility="Collapsed"
                                 AutomationProperties.Name="Open this task's mail in Outlook" AutomationProperties.AutomationId="Detail.OpenTaskMail"/>
+                        <Button x:Name="OpenLatest" Style="{StaticResource Button.Ghost}" Content="Latest in thread" Margin="0,0,6,6"
+                                Command="{Binding OpenLatestInThreadCommand}" Visibility="Collapsed"
+                                ToolTip="Open the newest email in this Outlook conversation"
+                                AutomationProperties.Name="Open the latest email in this thread in Outlook" AutomationProperties.AutomationId="Detail.OpenLatest"/>
                     </WrapPanel>
                     <StackPanel Orientation="Horizontal" Margin="0,12,0,0" Visibility="{Binding HasUndo, Converter={StaticResource Show}}">
                         <TextBlock Text="{Binding UndoText}" VerticalAlignment="Center" AutomationProperties.AutomationId="Detail.UndoText"

@@ -5,8 +5,7 @@
 Task reads your Outlook mail, Teams digests, and calendar meetings on your own computer, pulls out the things people asked you to do, and shows you **one task at a time**. No cloud AI, no accounts, and nothing ever leaves your PC.
 
 <p>
-  <img src="docs/screenshots/wide-now-light.png" alt="Task's Now screen with the sidebar on the left, one current task, and the Up next list below it" width="640">
-  <img src="docs/screenshots/now-dark.png" alt="Task in a narrow window with dark theme" width="220">
+  <img src="docs/screenshots/wide-now-light.png" alt="Task's Now screen with the left sidebar, one current task, and the Up next list below it" width="680">
 </p>
 
 ## Why Task?
@@ -31,24 +30,27 @@ New asks from your Outlook email (including Teams missed-activity emails if enab
 </p>
 
 ### 2. Focus on one thing
-The **Now** screen keeps your attention on a single task, with **Start 10 min**, **Done**, **More** (snooze, effort, status, or reply helper), and **Open in Outlook** on email tasks. If someone follows up before you get to a task, an amber **Asked again** badge highlights it right on the card; you can also press the **Refresh** button (`F5`) in the header anytime to check for new mail and update your list. In a wide window, a sidebar keeps your other views one click away and an **Up next** list sits quietly below the current task; when you finish or snooze it, the next item steps up.
+The **Now** screen keeps your attention on a single task, with **Start 10 min**, **Done**, **More** (snooze, effort, status, or reply helper), and **Open in Outlook** plus **Latest in thread** on email tasks. If someone follows up before you get to a task, an amber **Asked again** badge highlights it right on the card; you can also press the **Refresh** button (`F5`) in the header anytime to check for new mail and update your list. The left sidebar keeps your other views one click away, and an **Up next** list sits quietly below the current task — when you finish or snooze it, the next item steps up.
 
 ### 3. Everything in one place — including what you're waiting on
-Open **All tasks** whenever you want the full picture: search, filter by person, add progress notes to a task's timeline, switch to the **Waiting on** tab to track things you asked *other people* for (with a nudge when it is time to follow up), or open the **Asked again** tab to see every task where someone has chased you.
+Open **All tasks** whenever you want the full picture: search, filter by person, start any open task right away with **Start 10 min**, or add progress notes to a task's timeline. Task also watches your **Sent Items** for replies you send on open tasks, adding automatic progress updates — and offering a one-click **Done** confirmation when a reply sounds like you wrapped it up. From the sidebar, switch to **Waiting on** to track things you asked *other people* for (with **Open sent email**, **Latest in thread**, **Open reply** once they write back, and a nudge when it is time to follow up), or open **Asked again** to see every task where someone has chased you.
 
 <p>
-  <img src="docs/screenshots/wide-alltasks-light.png" alt="All tasks: Tasks, Waiting on, and Asked again tabs with the task list on the left, selected task and update timeline on the right" width="680">
+  <img src="docs/screenshots/wide-alltasks-light.png" alt="All tasks: left sidebar with Waiting on and Asked again counts, searchable task list in the middle, and selected task with Start 10 min and update timeline on the right" width="680">
 </p>
 
 ### 4. Capture anything in two seconds
 - Press **`Ctrl+Alt+Space`** anywhere on Windows to type a quick task.
 - Press **`Ctrl+Alt+V`** to turn whatever you just copied into a task.
-- After a calendar meeting ends, Task pops up a short **post-meeting prompt** where you can type or speak follow-ups (voice transcription runs locally on your PC).
+- Record meeting follow-ups early right from **Today**, or wait for the short **post-meeting prompt** that appears after a calendar meeting ends (for tentative meetings, Task checks whether you attended first). You can type or speak follow-ups — voice transcription runs locally on your PC.
 
 ### 5. Plan your day and wrap up your week
-- **Plan my day** suggests what fits around your calendar meetings.
-- **End of day** reviews today and carries open items to tomorrow.
-- **This week** shows what got done, what slipped, and why — without making you reconstruct your week from memory.
+- **Today** brings your day plan and end-of-day wrap-up into one screen: it fits open tasks around your calendar meetings, lets you record meeting actions early, shows what you finished today, and carries open items over to tomorrow in one click.
+- **This week** shows what got done (with clickable completed tasks to open their details), what slipped, and why — without making you reconstruct your week from memory.
+
+<p>
+  <img src="docs/screenshots/wide-today-dark.png" alt="Today screen in dark theme: remaining schedule with meetings and tasks on the left, done today and carry-over wrap-up on the right" width="680">
+</p>
 
 ### 6. Optional Microsoft 365 Copilot helper
 If you use Microsoft 365 Copilot at work, Task can prepare a prompt for you to copy into Copilot, then turn the answer you paste back into proposed tasks or updates. You approve each one before it is added.
@@ -82,11 +84,11 @@ Task is designed so you can use it with real work email without sending anything
 
 - **Windows 11 (64-bit)** (Windows-only app).
 - **Classic Outlook for Windows** (the desktop Outlook app — "New Outlook" does not expose the local Outlook interface Task reads).
-- **Appearance** in **Settings** (**Match Windows**, **Light**, or **Dark**), narrow or wide window, and a quiet **system tray** icon (with optional start at sign-in).
+- **Appearance** in **Settings** (**Match Windows**, **Light**, or **Dark**), full sidebar layout, and a quiet **system tray** icon (with optional start at sign-in).
 
 ## Install
 
-Download from the [Releases](https://github.com/raskinbobbies/task-app/releases) page (no admin rights required; because the app is unsigned, Windows SmartScreen may ask you to choose **More info → Run anyway**):
+Download from the [Task + Focus download page](https://raskinbobbies.github.io/) or directly from GitHub [Releases](https://github.com/raskinbobbies/task-app/releases) (no admin rights required; because the app is unsigned, Windows SmartScreen may ask you to choose **More info → Run anyway**):
 
 - **`Task-win-x64.zip`** — portable version. Unzip it anywhere and run `Task.exe`.
 - **`TaskSetup`** (`.exe`) — per-user installer with a Start menu shortcut and optional start at sign-in.

@@ -7,7 +7,9 @@ using TaskApp.App.Theme;
 using TaskApp.Core;
 using TaskApp.Ui;
 using TaskApp.Ui.Copilot;
+using TaskApp.Ui.Meetings;
 using TaskApp.Ui.Now;
+using TaskApp.Ui.Plan;
 using TaskApp.Ui.Rituals;
 using TaskApp.Ui.Sync;
 using TaskApp.Ui.Week;
@@ -35,12 +37,12 @@ public class ReadmeScreenshotsTests
         Directory.CreateDirectory(outDir!);
 
         CaptureWideNowLight(Path.Combine(outDir!, "wide-now-light.png"));
-        CaptureNarrowNowDark(Path.Combine(outDir!, "now-dark.png"));
         CaptureWideTriageDark(Path.Combine(outDir!, "wide-triage-dark.png"));
         CaptureWideAllTasksLight(Path.Combine(outDir!, "wide-alltasks-light.png"));
+        CaptureWideTodayDark(Path.Combine(outDir!, "wide-today-dark.png"));
         CaptureWideCopilotDark(Path.Combine(outDir!, "wide-copilot-dark.png"));
 
-        foreach (var file in new[] { "wide-now-light.png", "now-dark.png", "wide-triage-dark.png", "wide-alltasks-light.png", "wide-copilot-dark.png" })
+        foreach (var file in new[] { "wide-now-light.png", "wide-triage-dark.png", "wide-alltasks-light.png", "wide-today-dark.png", "wide-copilot-dark.png" })
         {
             var path = Path.Combine(outDir!, file);
             Assert.True(File.Exists(path), $"Missing screenshot: {path}");
@@ -55,10 +57,11 @@ public class ReadmeScreenshotsTests
         s.SavePng(path);
     });
 
-    private static void CaptureNarrowNowDark(string path) => Run(dark: true, async s =>
+    private static void CaptureWideTodayDark(string path) => Run(dark: true, async s =>
     {
-        s.SeedNowTasks();
-        await s.Show(440, 620, Screen.Now);
+        var plan = s.SeedTodayPlan();
+        await s.Show(1200, 680, Screen.Plan, plan: plan);
+        await s.Until(() => plan.HasPlan);
         s.SavePng(path);
     });
 
@@ -135,7 +138,7 @@ public class ReadmeScreenshotsTests
             Now.UseMailOpener(new NoOpMailOpener());
             Now.UseReplyPanel(new FakeCopilotHost(), _ => null);
             Triage = new TriageViewModel(Core, Clock);
-            EndOfDay = new EndOfDayViewModel(Core);
+            EndOfDay = new EndOfDayViewModel(Core, Clock);
             AllTasks = new AllTasksViewModel(Core, clock: Clock, debounce: TimeSpan.Zero);
             Detail = new TaskDetailViewModel(Core, Clock);
             Detail.UseMailOpener(new NoOpMailOpener());
@@ -218,6 +221,65 @@ public class ReadmeScreenshotsTests
             AddWaiting("Send me the vendor quote for the March offsite", "Sam Patel", "sam.patel@example.com", askedDaysAgo: 7, "sent-1");
             AddWaiting("Confirm the catering numbers", "Priya Nair", "priya.nair@example.com", askedDaysAgo: 2, "sent-2");
             AddWaiting("Share the revised lab schedule", "Alex Chen", "alex.chen@example.com", askedDaysAgo: 3, "sent-3");
+        }
+
+        public PlanViewModel SeedTodayPlan()
+        {
+            SeedNowTasks();
+
+            // Mark two quick tasks completed earlier today so the Today wrap-up side shows real progress.
+            AddDoneToday("Send morning check-in notes", "Sam Patel", "sam.patel@example.com", doneHour: 8, doneMinute: 45, "mail-done-1");
+            AddDoneToday("Confirm the travel budget line with finance", "Maya Lin", "maya.lin@example.com", doneHour: 9, doneMinute: 30, "mail-done-2");
+
+            IReadOnlyList<CalendarMeeting> meetings =
+            [
+                new("mtg-1", "Product design review",
+                    new DateTimeOffset(_now.Date.AddHours(11), _now.Offset),
+                    new DateTimeOffset(_now.Date.AddHours(12), _now.Offset),
+                    HasAttendees: true),
+                new("mtg-2", "Q1 staffing sync",
+                    new DateTimeOffset(_now.Date.AddHours(14), _now.Offset),
+                    new DateTimeOffset(_now.Date.AddHours(15), _now.Offset),
+                    HasAttendees: true),
+                new("mtg-3", "Weekly 1:1 with Priya",
+                    new DateTimeOffset(_now.Date.AddHours(16), _now.Offset),
+                    new DateTimeOffset(_now.Date.AddHours(16).AddMinutes(30), _now.Offset),
+                    HasAttendees: true),
+            ];
+
+            return new PlanViewModel(
+                Core,
+                _ => Task.FromResult(meetings),
+                () => new TimeOnly(17, 0),
+                Clock,
+                copyToClipboard: _ => true,
+                recordMeetingActions: _ => Task.CompletedTask,
+                wrapUp: EndOfDay);
+        }
+
+        private void AddDoneToday(string summary, string requester, string address, int doneHour, int doneMinute, string sourceId)
+        {
+            var askedAt = new DateTimeOffset(_now.AddDays(-1).Date.AddHours(15), _now.Offset);
+            var doneAt = new DateTimeOffset(_now.Date.AddHours(doneHour).AddMinutes(doneMinute), _now.Offset);
+            var id = Guid.NewGuid();
+            Store.Save(new TaskItem
+            {
+                Id = id,
+                Summary = summary,
+                Requester = requester,
+                RequesterAddress = address,
+                SourceKind = SourceKind.Email,
+                SourceIds = [sourceId],
+                CreatedAt = askedAt,
+                AskedAt = askedAt,
+                LastTouchedAt = askedAt,
+                Effort = Effort.Quick,
+                State = TaskState.Active,
+            }, TaskEventCause.Owner, askedAt, sourceId);
+
+            Clock.Now = doneAt;
+            Service.Done(id);
+            Clock.Now = _now;
         }
 
         public void SeedTriageTasks()
@@ -362,7 +424,7 @@ public class ReadmeScreenshotsTests
             }, TaskEventCause.Mail, at, sourceId);
         }
 
-        public async Task Show(int width, int height, Screen screen, CopilotImportViewModel? copilot = null)
+        public async Task Show(int width, int height, Screen screen, CopilotImportViewModel? copilot = null, PlanViewModel? plan = null)
         {
             Window = new MainWindow(Now, Triage, EndOfDay, AllTasks, Week, "Ctrl+Alt+Space", Status)
             {
@@ -375,6 +437,7 @@ public class ReadmeScreenshotsTests
             };
             Window.SetDetail(Detail);
             if (copilot is not null) Window.SetCopilot(copilot);
+            if (plan is not null) Window.SetPlan(plan);
             TextOptions.SetTextFormattingMode(Window, TextFormattingMode.Display);
             TextOptions.SetTextRenderingMode(Window, TextRenderingMode.Grayscale);
             Window.Show();

@@ -119,7 +119,7 @@ public class TriageLayoutTests
         Assert.True(t.Top(keep) < 600, $"Keep is pinned to the bottom: {t.Top(keep)}");
     });
 
-    [Fact]
+    [Fact(Skip = NarrowGone.Reason)]
     public void In_a_short_window_the_content_scrolls_by_keyboard_and_by_the_wheel_over_the_preview() => Run(1, async t =>
     {
         await t.Show(420, closed: false);

@@ -8,14 +8,13 @@ using Stage = TaskApp.App.Tests.FocusAfterActionsTests.Stage;
 
 namespace TaskApp.App.Tests;
 
-/// <summary>One name per action (audit F22, F23, F25, F26), on the real main window off screen, narrow and wide. The
+/// <summary>One name per action (audit F22, F23, F25, F26), on the real main window off screen, wide. The
 /// timeline's wording (F24) is in <c>TaskDetailViewModelTests</c>.</summary>
 public class NamesTests
 {
-    private const double Narrow = 440, Wide = 1280;
+    private const double Wide = 1280;
 
     [SkippableTheory]
-    [InlineData(Narrow)]
     [InlineData(Wide)]
     public void Each_button_has_its_one_name(double width) => FocusAfterActionsTests.Run(async t =>
     {
@@ -37,7 +36,6 @@ public class NamesTests
     });
 
     [SkippableTheory]
-    [InlineData(Narrow)]
     [InlineData(Wide)]
     public void Add_update_and_Draft_a_reply_are_their_own_group_in_More(double width) => FocusAfterActionsTests.Run(async t =>
     {
@@ -54,7 +52,6 @@ public class NamesTests
     });
 
     [SkippableTheory]
-    [InlineData(Narrow)]
     [InlineData(Wide)]
     public void Both_menus_say_Add_a_task_with_the_capture_shortcut(double width) => FocusAfterActionsTests.Run(async t =>
     {
@@ -83,7 +80,6 @@ public class NamesTests
 
     /// <summary>Copilot's "this task is done" offer stands on the page with its Done: two buttons, two names.</summary>
     [SkippableTheory]
-    [InlineData(Narrow)]
     [InlineData(Wide)]
     public void Copilots_done_offer_has_its_own_name(double width) => FocusAfterActionsTests.Run(async t =>
     {

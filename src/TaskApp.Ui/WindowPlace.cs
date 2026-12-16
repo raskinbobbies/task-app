@@ -14,6 +14,15 @@ public sealed record WindowPlace(double Width, double Height, int Left, int Top,
     public bool IsSane => Width is >= 100 and <= 20_000 && Height is >= 100 and <= 20_000
         && Left is > -100_000 and < 100_000 && Top is > -100_000 and < 100_000;
 
+    /// <summary>Task's wide default size (MainWindow.xaml), which a saved size from the old narrow window grows to.</summary>
+    public const double WideWidth = 1160, WideHeight = 720;
+
+    /// <summary>A size saved before Task was always wide (narrower than <see cref="WideLayout.Breakpoint"/>, from the old
+    /// 440 × 600 default) grown to the wide default; a wide one as it was. The fit to the monitor still applies after.</summary>
+    public WindowPlace WidenedFromNarrow() => Width < WideLayout.Breakpoint
+        ? this with { Width = Math.Max(Width, WideWidth), Height = Math.Max(Height, WideHeight) }
+        : this;
+
     /// <summary>The window in pixels at <paramref name="dpi"/>, whole inside <paramref name="work"/>: moved, and shrunk if too big.</summary>
     public PixelRect On(PixelRect work, int dpi)
     {

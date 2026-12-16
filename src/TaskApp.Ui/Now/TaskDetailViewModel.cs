@@ -44,12 +44,14 @@ public sealed class TaskDetailViewModel : Observable
         SetStatusCommand = new AsyncCommand(p => SetStatus(p as StatusChoice), () => CanSetStatus);
         OpenInOutlookCommand = new AsyncCommand(p => OpenInOutlook((p as TimelineLine)?.MailId));
         OpenTaskMailCommand = new AsyncCommand(() => OpenInOutlook(_task is null ? null : TaskMail.IdOf(_task)));
+        OpenLatestInThreadCommand = new AsyncCommand(OpenLatestInThread, () => CanOpenInOutlook);
         StartCommand = new AsyncCommand(Start, () => CanStart);
         DoneCommand = new AsyncCommand(Done, () => CanDone);
         UndoCommand = new AsyncCommand(Undo, () => _undo is not null);
         RestoreCommentCommand = new AsyncCommand(RestoreComment, () => _deleted is not null);
         OpenEarlierCommand = new AsyncCommand(OpenEarlier, () => _earlier is not null);
         ChaseCommand = OnRow(list => list.ChaseCommand);
+        OpenLatestWaitingCommand = OnRow(list => list.OpenLatestWaitingCommand);
         StillWaitingCommand = OnRow(list => list.StillWaitingCommand);
         ShowReplyCommand = OnRow(list => list.ShowReplyCommand);
         NotYetCommand = OnRow(list => list.NotYetCommand, after: async (done, _) => { await done; await RefreshAsync(); });
@@ -295,6 +297,7 @@ public sealed class TaskDetailViewModel : Observable
 
     /// <summary>The row's own actions, on the task shown: the list's commands, so the Undo, the errors and the next row are the list's.</summary>
     public AsyncCommand ChaseCommand { get; }
+    public AsyncCommand OpenLatestWaitingCommand { get; }
     public AsyncCommand StillWaitingCommand { get; }
     public AsyncCommand DropCommand { get; }
     public AsyncCommand ShowReplyCommand { get; }
@@ -323,7 +326,9 @@ public sealed class TaskDetailViewModel : Observable
 
     /// <summary>The task's own mail, for "Open in Outlook" beside Done (wide only; narrow has it on the row).</summary>
     public AsyncCommand OpenTaskMailCommand { get; }
+    public AsyncCommand OpenLatestInThreadCommand { get; }
     public bool HasMail => _opener is not null && _task is not null && TaskMail.IdOf(_task) is not null;
+    public bool CanOpenInOutlook => HasMail;
 
     /// <summary>Reloads the page (the task or its history changed elsewhere). The latest call wins.</summary>
     public Task RefreshAsync() => _openId is { } id ? RefreshAsync(id) : Task.CompletedTask;
@@ -551,6 +556,14 @@ public sealed class TaskDetailViewModel : Observable
         if (_openId == task) SetNote(message); // never on the next task's page
     }
 
+    private async Task OpenLatestInThread()
+    {
+        if (_opener is not { } opener || _task is null || TaskMail.IdOf(_task) is not { } id || _openId is not { } task) return;
+        SetNote(null);
+        var message = TaskMail.Message(await TaskMail.OpenLatestInThreadAsync(opener, id, "task detail"));
+        if (_openId == task) SetNote(message);
+    }
+
     /// <summary>The page still shows this task: a save or delete that finished late must not touch another's page.</summary>
     private bool IsShowing(Guid id) => _task?.Id == id;
 
@@ -585,5 +598,6 @@ public sealed class TaskDetailViewModel : Observable
         UndoCommand.RaiseCanExecuteChanged();
         RestoreCommentCommand.RaiseCanExecuteChanged();
         OpenEarlierCommand.RaiseCanExecuteChanged();
+        OpenLatestInThreadCommand.RaiseCanExecuteChanged();
     }
 }

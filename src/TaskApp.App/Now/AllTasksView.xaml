@@ -91,11 +91,16 @@
         <!-- A "Waiting on" row's actions, below the breakpoint; wide has them on the task (TaskDetailView). -->
         <DataTemplate x:Key="WaitingButtons" DataType="{x:Type now:TaskRow}">
             <WrapPanel Margin="-8,4,0,-4">
-                <Button Style="{StaticResource Button.Ghost.Small}" Content="Chase" KeyboardNavigation.TabIndex="0" Margin="0,0,4,4"
+                <Button Style="{StaticResource Button.Ghost.Small}" Content="Open sent email" KeyboardNavigation.TabIndex="0" Margin="0,0,4,4"
                         Command="{Binding DataContext.ChaseCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
                         CommandParameter="{Binding}" Visibility="{Binding HasChase, Converter={StaticResource Show}}"
-                        ToolTip="Show the mail you sent in Outlook" Click="OnWaitingActionClick"
+                        ToolTip="Show the mail you sent in Outlook" Click="OnOpenInOutlookClick"
                         AutomationProperties.Name="{Binding ChaseName}" AutomationProperties.AutomationId="AllTasks.Waiting.Chase"/>
+                <Button Style="{StaticResource Button.Ghost.Small}" Content="Latest in thread" KeyboardNavigation.TabIndex="0" Margin="0,0,4,4"
+                        Command="{Binding DataContext.OpenLatestWaitingCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                        CommandParameter="{Binding}" Visibility="{Binding HasChase, Converter={StaticResource Show}}"
+                        ToolTip="Open the newest email in this Outlook conversation" Click="OnOpenInOutlookClick"
+                        AutomationProperties.Name="{Binding OpenLatestName}" AutomationProperties.AutomationId="AllTasks.Waiting.OpenLatest"/>
                 <Button Style="{StaticResource Button.Ghost.Small}" Content="Still waiting" KeyboardNavigation.TabIndex="1" Margin="0,0,4,4"
                         Command="{Binding DataContext.StillWaitingCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
                         CommandParameter="{Binding}" ToolTip="Ask again in two working days" Click="OnWaitingActionClick"
@@ -369,8 +374,10 @@
             </StackPanel>
         </StackPanel>
 
-        <Grid x:Name="Bottom" DockPanel.Dock="Bottom" Margin="0,8,0,0" KeyboardNavigation.TabIndex="2"
+        <Grid x:Name="Bottom" DockPanel.Dock="Bottom" Margin="0,4,0,0" KeyboardNavigation.TabIndex="2"
               Visibility="{Binding ShowTasksTab, Converter={StaticResource Show}}">
+            <Border Padding="0,10,0,0" BorderBrush="{DynamicResource Brush.Line}" BorderThickness="0,1,0,0">
+            <Grid>
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="Auto"/>
                 <ColumnDefinition Width="*"/>
@@ -380,6 +387,8 @@
                           HorizontalAlignment="Left" IsChecked="{Binding IncludeHistory, Mode=TwoWay}"
                           ToolTip="Also list done and dropped tasks, newest first"
                           AutomationProperties.AutomationId="AllTasks.History" AutomationProperties.Name="Include done and dropped tasks"/>
+            </Grid>
+            </Border>
         </Grid>
 
         <Grid>
@@ -461,24 +470,25 @@
             </StackPanel>
         </ScrollViewer>
 
-        <!-- Wide: the same rows as one list with one selected, whose task stands at the right. Its fill reaches 12 past the text. -->
-        <ListBox x:Name="WideList" PreviewKeyDown="OnListKey" SelectionChanged="OnListSelection" Visibility="Collapsed" Margin="-12,0" ItemsSource="{Binding ListRows}" SelectedItem="{Binding Selected}"
+        <!-- Wide: the same rows as one list with one selected, whose task stands at the right. Its fill lines up with the search box and Everyone; the scrollbar (it overlays) sits 18 into
+             the pane padding, so the fill and its focus ring stay ~8 clear of it. -->
+        <ListBox x:Name="WideList" PreviewKeyDown="OnListKey" SelectionChanged="OnListSelection" Visibility="Collapsed" Margin="0,0,-18,0" ItemsSource="{Binding ListRows}" SelectedItem="{Binding Selected}"
                  ItemContainerStyle="{StaticResource WideRow}" IsTextSearchEnabled="False" KeyboardNavigation.TabIndex="1" KeyboardNavigation.TabNavigation="Local"
                  AutomationProperties.Name="Tasks" AutomationProperties.AutomationId="AllTasks.List" IsTabStop="False">
             <ListBox.Template>
                 <ControlTemplate TargetType="ListBox">
                     <!-- By pixels: by items, the items would be this panel's four parts, and most of a long list out of reach. -->
                     <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" CanContentScroll="False" Focusable="False">
-                        <StackPanel>
-                            <TextBlock Style="{StaticResource Text.Muted}" Text="{Binding EmptyText}" Margin="12,0" AutomationProperties.AutomationId="AllTasks.Empty"
+                        <StackPanel Margin="0,0,18,0">
+                            <TextBlock Style="{StaticResource Text.Muted}" Text="{Binding EmptyText}" Margin="14,0" AutomationProperties.AutomationId="AllTasks.Empty"
                                        AutomationProperties.LiveSetting="Polite" Visibility="{Binding IsEmpty, Converter={StaticResource Show}}"/>
                             <ItemsPresenter/>
-                            <StackPanel Margin="12,20,12,0" Visibility="{Binding HistoryIsEmpty, Converter={StaticResource Show}}">
+                            <StackPanel Margin="14,20,14,0" Visibility="{Binding HistoryIsEmpty, Converter={StaticResource Show}}">
                                 <TextBlock Style="{StaticResource Text.Section}" Text="Done and dropped" AutomationProperties.HeadingLevel="Level2"/>
                                 <TextBlock Style="{StaticResource Text.Muted}" Text="{Binding HistoryEmptyText}"/>
                             </StackPanel>
                             <Button x:Name="ShowMoreButton" Style="{StaticResource Button.Ghost.Small}" Content="Show more" HorizontalAlignment="Left"
-                                    Margin="4,8,0,0" Command="{Binding ShowMoreCommand}" Click="OnShowMoreClick"
+                                    Margin="6,8,0,0" Command="{Binding ShowMoreCommand}" Click="OnShowMoreClick"
                                     Visibility="{Binding HasMoreHistory, Converter={StaticResource Show}}"
                                     AutomationProperties.AutomationId="AllTasks.History.More"
                                     AutomationProperties.Name="Show more done and dropped tasks"/>

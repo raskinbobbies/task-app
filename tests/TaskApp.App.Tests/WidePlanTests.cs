@@ -62,9 +62,9 @@ public class WidePlanTests
     });
 
     [Fact]
-    public void Today_shows_done_tasks_carry_over_and_undo_and_promotes_wrap_up_when_opened_as_EndOfDay() => Run(1, async t =>
+    public void Today_shows_done_tasks_carry_over_and_undo_and_routes_EndOfDay_to_wrap_up_first() => Run(1, async t =>
     {
-        await t.Show(440, 640);
+        await t.Show(1000, 700);
 
         var doneButton = t.Find<Button>("EndOfDay.Done.1");
         var opened = new List<Guid>();
@@ -83,17 +83,14 @@ public class WidePlanTests
         Assert.NotNull(t.FindOrNull<Button>("EndOfDay.Carry"));
         Assert.Null(t.FindOrNull<Button>("EndOfDay.Undo"));
 
-        // Opening via Screen.EndOfDay routes to Today and promotes Wrap up above Schedule in narrow mode.
+        // Opening via Screen.EndOfDay routes to Today with Wrap up first.
         await t.Window.SwitchTo(Screen.EndOfDay);
         await t.WaitForPlan();
         Assert.Equal(Screen.Plan, t.Window.Screen);
         Assert.True(t.Vm.WrapUpFirst);
-        var day = t.Find<FrameworkElement>(null, "DaySide");
-        var wrapUp = t.Find<FrameworkElement>(null, "WrapUpSide");
-        Assert.True(t.At(wrapUp).Y < t.At(day).Y, "Wrap up card should appear above Schedule when opened for end of day");
     });
 
-    [Theory]
+    [Theory(Skip = NarrowGone.Reason)]
     [InlineData("Plan.Line.2.Prep.Copy")]
     [InlineData("Plan.Copilot.Prompt")]
     [InlineData("Plan.Copilot.Copy")]
@@ -131,7 +128,7 @@ public class WidePlanTests
         Assert.Equal(0, said);
     });
 
-    [Fact]
+    [Fact(Skip = NarrowGone.Reason)]
     public void Below_the_breakpoint_the_page_is_one_scrolled_column_as_before() => Run(1, async t =>
     {
         await t.Show(1000, 600);

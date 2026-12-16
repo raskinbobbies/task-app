@@ -21,18 +21,12 @@ namespace TaskApp.App.Tests;
 public class WideSidebarTests
 {
     [Fact]
-    public void Sidebar_is_hidden_below_900_and_220_px_wide_from_900() => Run(async t =>
+    public void Sidebar_is_220_px_wide_and_shown() => Run(async t =>
     {
         var sidebar = (Border)t.Window.FindName("Sidebar");
-        await t.Resize(899);
-        Assert.Equal(Visibility.Collapsed, sidebar.Visibility);
-
         await t.Resize(900);
         Assert.Equal(Visibility.Visible, sidebar.Visibility);
         Assert.Equal(WideLayout.Sidebar, sidebar.ActualWidth, 0.5);
-
-        await t.Resize(899);
-        Assert.Equal(Visibility.Collapsed, sidebar.Visibility);
     });
 
     [Fact]
@@ -151,7 +145,7 @@ public class WideSidebarTests
         Assert.Equal((1, 1), (added, settings));
     });
 
-    [Fact]
+    [Fact(Skip = NarrowGone.Reason)]
     public void Narrowing_while_focused_on_a_sidebar_button_moves_focus_to_the_active_view() => Run(async t =>
     {
         t.AddActive("Send weekly status");
@@ -171,7 +165,7 @@ public class WideSidebarTests
     });
 
     [Fact]
-    public void Top_level_sidebar_screens_hide_Back_in_wide_mode_and_keep_it_in_narrow_mode() => Run(async t =>
+    public void Top_level_sidebar_screens_hide_Back() => Run(async t =>
     {
         await t.Resize(1280);
         foreach (var screen in new[] { Screen.AllTasks, Screen.Triage, Screen.Plan, Screen.Week, Screen.EndOfDay, Screen.Copilot })
@@ -181,14 +175,6 @@ public class WideSidebarTests
             Assert.DoesNotContain(Descendants(t.Window).OfType<Button>(), b => b.IsVisible && b.Name == "BackButton");
             var focused = Keyboard.FocusedElement as UIElement;
             if (focused is not null) Assert.True(focused.IsVisible, $"Focus landed on hidden element on {screen}");
-        }
-
-        await t.Resize(899);
-        foreach (var screen in new[] { Screen.AllTasks, Screen.Triage, Screen.Plan, Screen.Week, Screen.EndOfDay, Screen.Copilot })
-        {
-            await t.Window.SwitchTo(screen);
-            await t.Settle();
-            Assert.Contains(Descendants(t.Window).OfType<Button>(), b => b.IsVisible && b.Name == "BackButton");
         }
     });
 

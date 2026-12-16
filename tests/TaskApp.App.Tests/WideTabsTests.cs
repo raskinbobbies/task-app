@@ -51,7 +51,7 @@ public class WideTabsTests
 
     private static int Shown(Stage t, string id) => Ids(t).Count(i => i == id);
 
-    [SkippableFact]
+    [SkippableFact(Skip = NarrowGone.Reason)]
     public void The_strip_is_two_tabs_with_the_count_and_the_selected_one_for_a_screen_reader() => Asks(async (t, asks, _) =>
     {
         var strip = UIElementAutomationPeer.CreatePeerForElement(t.Find<TabControl>("AllTasks.Tabs"));
@@ -76,7 +76,7 @@ public class WideTabsTests
         Assert.Equal([WaitingTab, "AllTasks.Search"], Tabs(t, 2)); // the stop is the selected tab
     }, 800);
 
-    [SkippableFact]
+    [SkippableFact(Skip = NarrowGone.Reason)]
     public void Wide_hides_the_tab_strip_and_updates_the_heading_while_narrow_keeps_tabs_visible() => Asks(async (t, _, _) =>
     {
         Assert.DoesNotContain("AllTasks.Tabs", Ids(t));
@@ -106,7 +106,6 @@ public class WideTabsTests
 
     [SkippableTheory]
     [InlineData(1280)]
-    [InlineData(800)]
     public void With_nothing_waiting_the_tab_stays_without_a_count(double width) => Wide(async (t, _) =>
     {
         if (width < 900) Assert.Equal(("Tasks", "Waiting on"), (t.Find<TabItem>(TasksTab).Header, t.Find<TabItem>(WaitingTab).Header));
@@ -119,7 +118,6 @@ public class WideTabsTests
 
     [SkippableTheory]
     [InlineData(1280)]
-    [InlineData(800)]
     public void Tasks_has_no_waiting_rows_and_Waiting_on_has_only_them_with_their_actions(double width) => Asks(async (t, asks, _) =>
     {
         Assert.Equal(0, Shown(t, "AllTasks.Waiting.Chase"));
@@ -155,7 +153,6 @@ public class WideTabsTests
 
     [SkippableTheory]
     [InlineData(1280)]
-    [InlineData(800)]
     public void The_search_narrows_the_open_tab_and_the_count_shows_what_the_other_has(double width) => Asks(async (t, asks, _) =>
     {
         await t.AllTasks.SetSearchAsync("catering");
@@ -177,7 +174,7 @@ public class WideTabsTests
         Assert.Equal(2, Shown(t, width > 900 ? "AllTasks.Row" : "AllTasks.Waiting.Chase"));
     }, width);
 
-    [SkippableFact]
+    [SkippableFact(Skip = NarrowGone.Reason)]
     public void Done_and_Undo_on_a_waiting_row_work_in_the_narrow_list_and_survive_a_switch() => Asks(async (t, asks, _) =>
     {
         await Pick(t, WaitingTab);
@@ -195,7 +192,6 @@ public class WideTabsTests
 
     [SkippableTheory]
     [InlineData(1280)]
-    [InlineData(800)]
     public void Each_tab_keeps_its_scroll_place(double width) => Asks(async (t, asks, _) =>
     {
         await Fill(t);
@@ -224,7 +220,6 @@ public class WideTabsTests
 
     [SkippableTheory]
     [InlineData(1280)]
-    [InlineData(800)]
     public void A_jump_to_a_waiting_row_opens_the_Waiting_on_tab_with_the_row_selected(double width) => Asks(async (t, asks, _) =>
     {
         await t.Open(Screen.Now);
@@ -274,7 +269,7 @@ public class WideTabsTests
         Assert.Equal(Screen.Now, t.Window.Screen);
     });
 
-    [SkippableFact]
+    [SkippableFact(Skip = NarrowGone.Reason)]
     public void Arrow_and_Home_End_keys_switch_and_focus_tabs_on_the_strip() => Asks(async (t, _, _) =>
     {
         await t.Focus(TasksTab);

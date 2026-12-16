@@ -20,7 +20,7 @@ public class WideAllTasksTests
     [InlineData(900, 280)]
     [InlineData(1280, 339)]
     [InlineData(1920, 440)]
-    public void Past_the_breakpoint_the_list_is_beside_the_task_and_below_it_nothing_changed(double width, double list) => Wide(async (t, _) =>
+    public void The_list_is_beside_the_task(double width, double list) => Wide(async (t, _) =>
     {
         var (view, page) = (View(t), Page(t));
         var contexts = (view.DataContext, page.DataContext);
@@ -33,18 +33,6 @@ public class WideAllTasksTests
         Assert.Equal(sheetLeft + (width - sheetLeft) / 2, Left(t, box) + box.ActualWidth / 2, 1.5); // centred on the sheet
         Assert.DoesNotContain("Detail.Back", Ids(t));
         Assert.DoesNotContain(Descendants(Row(t, 0)).OfType<Button>(), b => b.IsVisible); // a row holds only its text
-
-        t.Window.Width = 899;
-        await t.Settle();
-        Assert.False(sheet.IsVisible);
-        Assert.False(page.IsVisible);
-        Assert.Equal(392, view.ActualWidth);
-        Assert.Equal((392, 3), (view.ActualWidth, t.Shown<Button>().Count(b => AutomationProperties.GetAutomationId(b) == "AllTasks.Done")));
-        Assert.Equal(3, t.Shown<Button>().Count(b => AutomationProperties.GetAutomationId(b) == "AllTasks.Details"));
-        Assert.DoesNotContain("AllTasks.List", Ids(t));
-        await t.PressFirst(id => id == "AllTasks.Details");
-        Assert.Equal((Screen.Detail, 392.0), (t.Window.Screen, page.ActualWidth));
-        Assert.Contains("Detail.Back", Ids(t));
         Assert.Equal(contexts, (view.DataContext, page.DataContext));
     }, width);
 
@@ -218,7 +206,7 @@ public class WideAllTasksTests
         Assert.StartsWith(t.AllTasks.Rows[1].Summary + ". ", second.GetName());
     });
 
-    [SkippableFact]
+    [SkippableFact(Skip = NarrowGone.Reason)]
     public void A_task_page_opened_from_the_list_moves_beside_it_and_back_with_focus_text_and_panel() => Wide(async (t, _) =>
     {
         await t.PressFirst(id => id == "AllTasks.Details");
@@ -246,7 +234,7 @@ public class WideAllTasksTests
         Assert.Equal(Screen.AllTasks, t.Window.Screen);
     }, 800);
 
-    [SkippableFact]
+    [SkippableFact(Skip = NarrowGone.Reason)]
     public void Narrowed_with_focus_in_the_list_it_is_the_list_with_its_search() => Wide(async (t, _) =>
     {
         await t.AllTasks.SetSearchAsync("the");
@@ -257,7 +245,7 @@ public class WideAllTasksTests
         Assert.False(Shell.DeferredFocus.IsLost(Keyboard.FocusedElement));
     });
 
-    [SkippableFact]
+    [SkippableFact(Skip = NarrowGone.Reason)]
     public void Narrowed_with_focus_on_the_task_it_is_the_task_page() => Wide(async (t, _) =>
     {
         await t.Focus("Detail.Done");
@@ -276,25 +264,28 @@ public class WideAllTasksTests
     });
 
     [SkippableFact]
-    public void Open_in_Outlook_is_beside_Done_in_wide_only() => Wide(async (t, _) =>
+    public void Open_in_Outlook_is_beside_Done() => Wide(async (t, _) =>
     {
         var opener = new Opener();
         t.Detail.UseMailOpener(opener);
         await t.Detail.RefreshAsync();
         await t.Press("Detail.OpenTaskMail");
         Assert.Equal(t.Service.Get(t.Detail.TaskId!.Value)!.SourceIds[0], Assert.Single(opener.Asked));
-        t.Window.Width = 800; // focus is on the task: its page
-        await t.Settle();
         Assert.Contains("Detail.Done", Ids(t));
-        Assert.DoesNotContain("Detail.OpenTaskMail", Ids(t));
     });
 
     internal sealed class Opener : IMailOpener
     {
         public List<string> Asked { get; } = [];
+        public List<string> AskedLatest { get; } = [];
         public Task<MailOpenResult> OpenAsync(string entryId, CancellationToken cancellationToken)
         {
             Asked.Add(entryId);
+            return Task.FromResult(MailOpenResult.Opened);
+        }
+        public Task<MailOpenResult> OpenLatestInThreadAsync(string entryId, CancellationToken cancellationToken)
+        {
+            AskedLatest.Add(entryId);
             return Task.FromResult(MailOpenResult.Opened);
         }
     }
@@ -352,6 +343,22 @@ public class WideAllTasksTests
         Assert.Equal(Screen.Now, t.Window.Screen);
     }, 800);
 
+    [SkippableFact]
+    public void The_list_lines_up_with_the_search_box_and_its_rows_clear_the_scrollbar() => Wide(async (t, _) =>
+    {
+        for (var i = 0; i < 25; i++) t.Add($"Fictional task {i}");
+        await t.AllTasks.RefreshAsync();
+        await t.Settle();
+        var search = t.Find<TextBox>("AllTasks.Search");
+        var list = t.Find<ListBox>("AllTasks.List");
+        var chrome = (FrameworkElement)Row(t, 0).Template.FindName("Chrome", Row(t, 0));
+        var bar = Descendants(list).OfType<System.Windows.Controls.Primitives.ScrollBar>().Single(b => b.Orientation == Orientation.Vertical);
+        Assert.True(bar.IsVisible);
+        Assert.Equal(Left(t, search), Left(t, chrome), 0.5);
+        Assert.InRange(Left(t, bar) - (Left(t, chrome) + chrome.ActualWidth), 6, 10);
+        var pane = (FrameworkElement)list.Parent; // the scrollbar sits in the pane padding; the rows end where the pane does (Everyone's right edge)
+        Assert.Equal(Left(t, pane) + pane.ActualWidth, Left(t, chrome) + chrome.ActualWidth, 0.5);
+    });
     internal static FrameworkElement View(Stage t) => (FrameworkElement)t.Window.FindName("AllTasksView");
     internal static FrameworkElement Page(Stage t) => (FrameworkElement)t.Window.FindName("DetailView");
     internal static ListBoxItem Row(Stage t, int index) =>

@@ -27,4 +27,12 @@ public interface IMailOpener
     /// cancellation: every miss is a <see cref="MailOpenResult"/>. Must not start Outlook.
     /// </summary>
     Task<MailOpenResult> OpenAsync(string entryId, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Opens the newest mail in the same Outlook conversation as <paramref name="entryId"/>, in front. Falls back to
+    /// <paramref name="entryId"/> when the conversation can't be read or has no newer mail. Never throws except for the
+    /// caller's own cancellation. Must not start Outlook.
+    /// </summary>
+    Task<MailOpenResult> OpenLatestInThreadAsync(string entryId, CancellationToken cancellationToken) =>
+        OpenAsync(entryId, cancellationToken);
 }

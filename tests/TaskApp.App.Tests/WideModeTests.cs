@@ -28,7 +28,7 @@ public class WideModeTests
         { Screen.Copilot, 560 },
     };
 
-    [Theory]
+    [Theory(Skip = NarrowGone.Reason)]
     [MemberData(nameof(Columns))]
     public void Each_screens_column_is_todays_below_900_and_its_own_from_900(Screen screen, double wide) => Run(async stage =>
     {
@@ -52,15 +52,13 @@ public class WideModeTests
     public void A_task_page_opened_from_Now_is_680() => Run(async stage =>
     {
         await stage.OpenTask(Screen.Now);
-        await stage.Resize(899);
-        Assert.Equal(392, stage.Column.ActualWidth);
         await stage.Resize(900);
         Assert.Equal(632, stage.Column.ActualWidth); // 900 - 220 sidebar - 48 padding
         await stage.Resize(1000);
         Assert.Equal(680, stage.Column.ActualWidth);
     });
 
-    [Theory]
+    [Theory(Skip = NarrowGone.Reason)]
     [InlineData(Screen.Triage)]
     [InlineData(Screen.EndOfDay)]
     [InlineData(Screen.AllTasks)]
@@ -155,7 +153,7 @@ public class WideModeTests
         }
     });
 
-    [Fact]
+    [Fact(Skip = NarrowGone.Reason)]
     public void A_new_Windows_text_size_moves_the_breakpoint_while_running() => Run(async stage =>
     {
         var resources = Application.Current.Resources;
@@ -185,7 +183,7 @@ public class WideModeTests
         return 0;
     });
 
-    [Fact]
+    [Fact(Skip = NarrowGone.Reason)]
     public void Dragged_by_its_title_it_switches_when_let_go_and_dragged_by_an_edge_at_once() => Run(async stage =>
     {
         var hwnd = new WindowInteropHelper(stage.Window).Handle;

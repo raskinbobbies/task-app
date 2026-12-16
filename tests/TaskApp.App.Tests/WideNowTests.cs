@@ -75,7 +75,7 @@ public class WideNowTests
     });
 
     [Fact]
-    public void Wide_shows_latest_note_or_comment_context_preview_and_hides_it_in_narrow_and_focus() => Run(async t =>
+    public void Wide_shows_latest_note_or_comment_context_preview_and_hides_it_in_focus() => Run(async t =>
     {
         var at = DateTimeOffset.UtcNow.AddDays(-5);
         var id = Guid.NewGuid();
@@ -96,13 +96,7 @@ public class WideNowTests
         await t.Settle();
         Assert.Equal("Waiting on legal sign-off", t.Find<TextBlock>("Now.ContextPreview").Text);
 
-        // Hidden in narrow mode so narrow Now stays unchanged.
-        await t.Resize(440);
-        Assert.DoesNotContain(t.Visible<FrameworkElement>(), e => AutomationProperties.GetAutomationId(e) == "Now.ContextPreview");
-
         // Hidden while focus timer runs, along with Up next.
-        await t.Resize(1280);
-        Assert.Equal("Waiting on legal sign-off", t.Find<TextBlock>("Now.ContextPreview").Text);
         await t.Vm.StartFocusCommand.ExecuteAsync(null);
         await t.Settle();
         Assert.DoesNotContain(t.Visible<FrameworkElement>(), e => AutomationProperties.GetAutomationId(e) == "Now.ContextPreview");
@@ -120,7 +114,7 @@ public class WideNowTests
 
     /// <summary>Below the breakpoint, every part of Now where it stood after the Focus alignment (2026-12-15: Segoe UI
     /// Variable Text and 32×32 header icon buttons). The header is left out: Refresh joins it in both layouts.</summary>
-    [Fact]
+    [Fact(Skip = NarrowGone.Reason)]
     public void Narrow_Now_is_as_before() => Run(async t =>
     {
         t.Add(4);
@@ -228,7 +222,7 @@ public class WideNowTests
         Assert.Equal(at, Buttons(t));
     });
 
-    [Fact]
+    [Fact(Skip = NarrowGone.Reason)]
     public void Crossing_the_breakpoint_keeps_focus_on_the_card_and_a_row_hands_it_to_the_card() => Run(async t =>
     {
         t.Add(4);
@@ -349,14 +343,6 @@ public class WideNowTests
         await t.Settle();
         Assert.Equal(["HeaderMenu.ResumeReading"], OpenMenuIds());
         t.Reading.Resume();
-        await t.Settle();
-
-        // Narrow mode keeps all 6 navigation/action items plus mail pause (Today merges Plan + End of day).
-        await t.Resize(440);
-        var narrow = OpenMenuIds();
-        foreach (var kept in new[] { "HeaderMenu.AddTask", "HeaderMenu.Plan", "HeaderMenu.Copilot", "HeaderMenu.Week", "HeaderMenu.AllTasks", "HeaderMenu.Settings" })
-            Assert.Contains(kept, narrow);
-        Assert.DoesNotContain("HeaderMenu.EndOfDay", narrow);
     });
 
     private static List<ListBoxItem> Rows(ListBox list) =>

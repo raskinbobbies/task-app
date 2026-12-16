@@ -55,6 +55,7 @@ public sealed class TriageViewModel : Observable
         RetryCommand = new AsyncCommand(() => Gated(() => { Trying(); return _retry?.Invoke() ?? Task.CompletedTask; }), () => !_busy && _retry is not null);
         CloseCommand = new AsyncCommand(() => { Closed?.Invoke(); return Task.CompletedTask; });
         OpenInOutlookCommand = new AsyncCommand(OpenInOutlook, () => !_busy && CanOpenInOutlook);
+        OpenLatestInThreadCommand = new AsyncCommand(OpenLatestInThread, () => !_busy && CanOpenInOutlook);
         DoneCommand = new AsyncCommand(() => Gated(() => Decide(TriageDecision.Done)), () => !_busy && HasCurrent);
     }
 
@@ -95,6 +96,7 @@ public sealed class TriageViewModel : Observable
     public AsyncCommand RetryCommand { get; }
     public AsyncCommand CloseCommand { get; }
     public AsyncCommand OpenInOutlookCommand { get; }
+    public AsyncCommand OpenLatestInThreadCommand { get; }
 
     /// <summary>"Already done" (key D): closes the item, in place of a decision, for something the owner dealt with outside Task.
     /// Same action as Done elsewhere (<see cref="TriageDecision.Done"/>); Undo brings it back.</summary>
@@ -285,6 +287,16 @@ public sealed class TriageViewModel : Observable
         OpenMessage = message;
     }
 
+    private async Task OpenLatestInThread()
+    {
+        if (_opener is not { } opener || Current is not { } item || TaskMail.IdOf(item) is not { } id) return;
+        OpenMessage = null;
+        var message = TaskMail.Message(await TaskMail.OpenLatestInThreadAsync(opener, id, "triage"));
+        if (message is null || Current?.Id != item.Id) return;
+        _openFor = item.Id;
+        OpenMessage = message;
+    }
+
     private async Task<string?> SubjectAsync(TaskItem item)
     {
         if (TaskMail.IdOf(item) is not { } id || _subjectOf is not { } subjectOf) return null;
@@ -375,7 +387,7 @@ public sealed class TriageViewModel : Observable
 
     private void RaiseCommands()
     {
-        foreach (var c in new[] { KeepCommand, SnoozeCommand, NotForMeCommand, UndoCommand, KeepGoingCommand, RetryCommand, OpenInOutlookCommand, DoneCommand })
+        foreach (var c in new[] { KeepCommand, SnoozeCommand, NotForMeCommand, UndoCommand, KeepGoingCommand, RetryCommand, OpenInOutlookCommand, OpenLatestInThreadCommand, DoneCommand })
             c.RaiseCanExecuteChanged();
     }
 

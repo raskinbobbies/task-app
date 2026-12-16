@@ -183,7 +183,7 @@ public class WideTriageTests
     });
 
     /// <summary>Below the breakpoint, every part of the card where it stood after the Focus alignment (2026-12-15: Segoe UI Variable Text).</summary>
-    [Theory]
+    [Theory(Skip = NarrowGone.Reason)]
     [InlineData(440, 700, 1, "Triage.Back 16,44 66x24; Triage.Keep 45,410 83x57; Triage.Snooze 134,410 83x57; Triage.NotForMe 223,410 83x57; Triage.Done 312,410 83x57; Triage.MailSubject 45,194 350x20; Triage.PreviewHeader 45,222 350x16; Triage.PreviewText 37,240 366x116; Triage.OpenInOutlook 37,364 137x26; Triage.Undo 376,654 48x26; Snooze|Snooze/13; till tomorrow|till tomorrow/12; |Already/done/13; Mail: Budget review for the fictional quarter 14; Hello, could you look at the fictional budget review before Friday?//It needs the numbers for the quarter.")]
     [InlineData(440, 700, 1.5, "Triage.Back 16,44 80x32; Triage.Keep 45,518 83x96; Triage.Snooze 134,518 83x96; Triage.NotForMe 223,518 83x96; Triage.Done 312,518 83x96; Triage.MailSubject 45,271 350x60; Triage.PreviewHeader 45,339 350x24; Triage.PreviewText 37,365 366x116; Triage.OpenInOutlook 37,489 186x34; Triage.Undo 359,646 65x34; Snooze|Snooze/19.5; till tomorrow|till tomorrow/18; |Already/done/19.5; Mail: Budget review for the fictional quarter 21; Hello, could you look at the fictional budget review before Friday?//It needs the numbers for the quarter.")]
     public void The_narrow_card_is_as_before(int width, int height, double textScale, string expected) => Run(textScale, async t =>
@@ -215,7 +215,7 @@ public class WideTriageTests
         var narrow = t.Tabs();
 
         await t.Resize(1000);
-        Assert.Equal(["Triage.Snooze", "Triage.NotForMe", "Triage.Done", "Triage.Undo", "Triage.PreviewText", "Triage.OpenInOutlook",
+        Assert.Equal(["Triage.Snooze", "Triage.NotForMe", "Triage.Done", "Triage.Undo", "Triage.PreviewText", "Triage.OpenInOutlook", "Triage.OpenLatest",
             "Nav.Now", "Triage.Keep"], t.Tabs());
 
         await t.Resize(440);
@@ -235,7 +235,7 @@ public class WideTriageTests
         Assert.Equal(["No mail with this one."], Inside<TextBlock>(side).Where(x => x.IsVisible).Select(x => x.Text));
     });
 
-    [Theory]
+    [Theory(Skip = NarrowGone.Reason)]
     [InlineData("Triage.OpenInOutlook")]
     [InlineData("Triage.PreviewText")]
     [InlineData("Triage.Snooze")]
@@ -268,7 +268,7 @@ public class WideTriageTests
         Assert.Equal(0, said);
     });
 
-    [Fact]
+    [Fact(Skip = NarrowGone.Reason)]
     public void The_links_focus_ring_is_not_clipped_in_a_scrolled_card() => Run(1, async t =>
     {
         await t.Triage(440, 500, Long);
@@ -283,7 +283,7 @@ public class WideTriageTests
         Assert.True(at.Y + link.ActualHeight + 4 <= scroll.ViewportHeight + 0.5, $"ring cut below: {at.Y + link.ActualHeight} in {scroll.ViewportHeight}");
     });
 
-    [Fact]
+    [Fact(Skip = NarrowGone.Reason)]
     public void A_window_that_grows_under_the_focused_scrolling_part_leaves_focus_where_the_keys_work() => Run(1, async t =>
     {
         await t.Triage(440, 420, Long);
@@ -298,7 +298,7 @@ public class WideTriageTests
     });
 
     [Fact]
-    public void Dismiss_the_rest_stands_under_the_card_when_wide_and_at_the_bottom_when_not() => Run(1, async t =>
+    public void Dismiss_the_rest_stands_under_the_card() => Run(1, async t =>
     {
         var vm = new CopilotImportViewModel(t.Core, new Pasted($"TASK | none | Avery Quinn | teams | {DateTime.Now:yyyy-MM-dd} | Send the deck | none\nEND TASKS 1"), TimeProvider.System);
         await t.Show(1000, 900);
@@ -310,9 +310,6 @@ public class WideTriageTests
         double Gap() => t.At(t.Find<Button>("Copilot.DismissRest")).Y - (t.At(t.Find<Button>("Copilot.Card.DoneForNow")).Y + t.Find<Button>("Copilot.Card.DoneForNow").ActualHeight);
         Assert.InRange(Gap(), 0, 60);
         Assert.Equal(t.At(t.Find<Button>("Copilot.Card.PasteAnother")).Y, t.At(t.Find<Button>("Copilot.DismissRest")).Y, 0.5);
-        await t.Resize(899);
-        var bottom = t.At(t.Find<Button>("Copilot.DismissRest")).Y + t.Find<Button>("Copilot.DismissRest").ActualHeight;
-        Assert.InRange(t.Window.ActualHeight - bottom, 0, 30);
     });
 
     [Fact]

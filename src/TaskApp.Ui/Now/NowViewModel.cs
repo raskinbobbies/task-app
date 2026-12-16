@@ -124,6 +124,7 @@ public sealed class NowViewModel : Observable
             return Act((s, id) => drop ? s.Drop(id) : s.NotMine(id), drop ? "Dropped" : "Not for me");
         }, () => ShowCard);
         ChaseCommand = new AsyncCommand(Chase, () => !_acting && CanChase);
+        OpenLatestWaitingCommand = new AsyncCommand(OpenLatestWaiting, () => !_acting && CanChase);
         StillWaitingCommand = new AsyncCommand(() => Act((s, id) => s.StillWaiting(id), "Still waiting", keepFocus: true), () => !_acting && ShowCard && IsWaiting);
         SnoozeCommand = new AsyncCommand(p => Snooze(p as SnoozeChoice), () => ShowCard && !IsWaiting);
         SetEffortCommand = new AsyncCommand(p => SetEffort(p as EffortChoice), () => ShowCard && !IsWaiting);
@@ -131,6 +132,7 @@ public sealed class NowViewModel : Observable
         UndoCommand = new AsyncCommand(Undo, () => _undo is not null);
         RetryCommand = new AsyncCommand(RefreshAsync, () => HasLoadError);
         OpenInOutlookCommand = new AsyncCommand(OpenInOutlook, () => !_acting && CanOpenInOutlook);
+        OpenLatestInThreadCommand = new AsyncCommand(OpenLatestInThread, () => !_acting && CanOpenInOutlook);
         NotYetCommand = new AsyncCommand(() => Act((s, id) => s.NotYet(id), "Not yet", keepFocus: true), () => !_acting && ShowReply);
         ShowReplyCommand = new AsyncCommand(ShowMyReply, () => !_acting && CanShowReply);
         SetStatusCommand = new AsyncCommand(p => SetStatus(p as StatusChoice), () => ShowCard && !IsWaiting);
@@ -304,12 +306,16 @@ public sealed class NowViewModel : Observable
     public event Action? CardSwapped;
     public AsyncCommand RetryCommand { get; }
     public AsyncCommand OpenInOutlookCommand { get; }
+    public AsyncCommand OpenLatestInThreadCommand { get; }
 
     /// <summary>Waiting on others: the Now task is one the owner is waiting on, not one they owe (docs/SENT-ITEMS.md, F7).</summary>
     public bool IsWaiting => _top?.Item.Direction == TaskDirection.Waiting;
 
-    /// <summary>"Chase": opens the sent mail the ask was in (owner answer 10: a draft is a write to the mailbox). Reply all is one click from there.</summary>
+    /// <summary>"Open sent email": opens the sent mail the ask was in (owner answer 10: a draft is a write to the mailbox). Reply all is one click from there.</summary>
     public AsyncCommand ChaseCommand { get; }
+
+    /// <summary>"Latest in thread" on a waiting card: opens the newest email in the ask's conversation.</summary>
+    public AsyncCommand OpenLatestWaitingCommand { get; }
 
     /// <summary>"Still waiting": the next chase moves two working days on (an owner action).</summary>
     public AsyncCommand StillWaitingCommand { get; }
@@ -902,8 +908,8 @@ public sealed class NowViewModel : Observable
         }
         Raise(string.Empty);
         foreach (var c in new[] { StartFocusCommand, KeepGoingCommand, DoneCommand, NotMineCommand, SnoozeCommand,
-                     SetEffortCommand, UndoCommand, RetryCommand, OpenInOutlookCommand, SetStatusCommand, OpenDetailCommand,
-                     NotYetCommand, ShowReplyCommand, ChaseCommand, StillWaitingCommand, OpenReplyPanelCommand })
+                     SetEffortCommand, UndoCommand, RetryCommand, OpenInOutlookCommand, OpenLatestInThreadCommand, SetStatusCommand, OpenDetailCommand,
+                     NotYetCommand, ShowReplyCommand, ChaseCommand, OpenLatestWaitingCommand, StillWaitingCommand, OpenReplyPanelCommand })
             c.RaiseCanExecuteChanged();
     }
 
@@ -1091,12 +1097,30 @@ public sealed class NowViewModel : Observable
         if (message is not null && TopId == item.Id) OpenMessage = message; // not on the next task, if it moved on
     }
 
+    private async Task OpenLatestInThread()
+    {
+        if (_opener is not { } opener || !CanOpenInOutlook) return;
+        var item = _top!.Item;
+        OpenMessage = null;
+        var message = TaskMail.Message(await TaskMail.OpenLatestInThreadAsync(opener, TaskMail.IdOf(item)!, "now"));
+        if (message is not null && TopId == item.Id) OpenMessage = message;
+    }
+
     private async Task Chase()
     {
         if (_replyOpener is not { } opener || !CanChase) return;
         var item = _top!.Item;
         OpenMessage = null;
         var message = TaskMail.Message(await TaskMail.OpenAsync(opener, TaskMail.SentIdOf(item)!, "now chase"));
+        if (message is not null && TopId == item.Id) OpenMessage = message;
+    }
+
+    private async Task OpenLatestWaiting()
+    {
+        if (_replyOpener is not { } opener || !CanChase) return;
+        var item = _top!.Item;
+        OpenMessage = null;
+        var message = TaskMail.Message(await TaskMail.OpenLatestInThreadAsync(opener, TaskMail.SentIdOf(item)!, "now chase latest"));
         if (message is not null && TopId == item.Id) OpenMessage = message;
     }
 
@@ -1148,7 +1172,7 @@ public sealed class NowViewModel : Observable
     // An action is with Core (or has come back): every command that waits for it re-reads whether it can run.
     private void RaiseActing()
     {
-        foreach (var c in new[] { OpenInOutlookCommand, ChaseCommand, StillWaitingCommand }) c.RaiseCanExecuteChanged();
+        foreach (var c in new[] { OpenInOutlookCommand, OpenLatestInThreadCommand, ChaseCommand, OpenLatestWaitingCommand, StillWaitingCommand }) c.RaiseCanExecuteChanged();
     }
 
     private async Task Undo()

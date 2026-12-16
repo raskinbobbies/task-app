@@ -45,7 +45,7 @@ public class FocusAfterActionsTests
         return 0;
     });
 
-    [SkippableFact]
+    [SkippableFact(Skip = NarrowGone.Reason)]
     public void Coming_back_to_the_window_keeps_the_focus_it_had() => Run(async t =>
     {
         t.Add("Send the deck");
@@ -58,7 +58,7 @@ public class FocusAfterActionsTests
         Assert.Same(row, Keyboard.FocusedElement);
     });
 
-    [SkippableFact]
+    [SkippableFact(Skip = NarrowGone.Reason)]
     public void Coming_back_with_focus_gone_goes_to_the_main_action() => Run(async t =>
     {
         var task = t.Add("Send the deck");
@@ -71,7 +71,7 @@ public class FocusAfterActionsTests
         Assert.False(DeferredFocus.IsLost(Keyboard.FocusedElement), $"focus is on {Keyboard.FocusedElement}");
     });
 
-    [SkippableFact]
+    [SkippableFact(Skip = NarrowGone.Reason)]
     public void Undo_in_All_tasks_gives_focus_to_the_list() => Run(async t =>
     {
         t.Add("Send the deck");
@@ -229,9 +229,10 @@ public class FocusAfterActionsTests
         var shown = t.Now.TopId;
 
         await t.Press("Header.Menu");
-        await t.FocusItem(t.Window.NowView, _ => true); // Add a task
+        await t.FocusItem(t.Window.NowView, _ => true); // wide: its first Pause reading mail choice
         await t.Key(Key.Enter, repeat: true);
         Assert.Equal(0, added);
+        Assert.False(t.Reading.IsPaused);
         await t.CloseMenu(t.Window.NowView);
 
         await t.Focus("Now.Start");
@@ -677,7 +678,7 @@ public class FocusAfterActionsTests
         await t.Open(Screen.AllTasks);
         var search = t.Find<TextBox>("AllTasks.Search");
         Keyboard.ClearFocus();
-        DeferredFocus.RepairIfLost(t.Window, () => t.Find<Button>("AllTasks.Back")); // finds focus gone
+        DeferredFocus.RepairIfLost(t.Window, () => t.Find<Button>("AllTasks.Filter")); // finds focus gone
         _ = t.Window.Dispatcher.BeginInvoke(() => Keyboard.Focus(search), DispatcherPriority.Loaded); // the click, right after that check
         await t.Settle();
         Assert.Same(search, Keyboard.FocusedElement);
@@ -723,7 +724,7 @@ public class FocusAfterActionsTests
                 [new CalendarMeeting("c1", "Budget review", start, start.AddHours(1)) { Organizer = "Sam Rivers", HasAttendees = true }]),
                 () => new TimeOnly(17, 0), _clock, copyToClipboard: _ => true);
             Window = new MainWindow(Now, Triage = new TriageViewModel(core), new EndOfDayViewModel(core), AllTasks = new AllTasksViewModel(core, clock: _clock),
-                new WeekViewModel(core, _clock, TimeSpan.Zero), "Ctrl+Alt+Space", ViewLoadTests.Status())
+                new WeekViewModel(core, _clock, TimeSpan.Zero), "Ctrl+Alt+Space", WithReading(Reading))
             {
                 WindowStartupLocation = WindowStartupLocation.Manual, Left = -32000, Top = -32000,
                 ShowActivated = false, ShowInTaskbar = false, AllowClose = true,
@@ -737,6 +738,17 @@ public class FocusAfterActionsTests
         }
 
         private readonly Morning _clock = new();
+        /// <summary>Mail reading, so wide Now's header menu has its Pause reading mail items (the rest moved to the sidebar).</summary>
+        public ReadingViewModel Reading { get; } = new(TimeProvider.System, _ => { }, _ => { }, (_, _) => new NoHandle());
+
+        private static StatusViewModel WithReading(ReadingViewModel reading)
+        {
+            var status = ViewLoadTests.Status();
+            status.UseReading(reading);
+            return status;
+        }
+
+        private sealed class NoHandle : IDisposable { public void Dispose() { } }
         public TaskStore Store { get; } = TaskStore.InMemory();
         public TaskService Service { get; }
         public CoreGateway Core { get; }

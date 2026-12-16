@@ -227,9 +227,15 @@
                                  VerticalScrollBarVisibility="Auto" AutomationProperties.Name="Note"
                                  Visibility="{Binding NoteShown, Converter={StaticResource Show}}"/>
                         <!-- Mail tasks only (not captures or Teams): the full message is read in Outlook, never kept here. -->
-                        <Button Style="{StaticResource Button.Link}" AutomationProperties.AutomationId="Now.OpenInOutlook" Content="Open in Outlook"
-                                ui:ButtonIcon.Data="{StaticResource Icon.ExternalLink}" Command="{Binding OpenInOutlookCommand}" Click="OnOpenInOutlookClick"
-                                HorizontalAlignment="Left" Margin="-8,6,0,0" Visibility="{Binding CanOpenInOutlook, Converter={StaticResource Show}}"/>
+                        <WrapPanel Margin="-8,6,0,0" Visibility="{Binding CanOpenInOutlook, Converter={StaticResource Show}}">
+                            <Button Style="{StaticResource Button.Link}" AutomationProperties.AutomationId="Now.OpenInOutlook" Content="Open in Outlook"
+                                    ui:ButtonIcon.Data="{StaticResource Icon.ExternalLink}" Command="{Binding OpenInOutlookCommand}" Click="OnOpenInOutlookClick"/>
+                            <TextBlock Text="·" VerticalAlignment="Center" Foreground="{DynamicResource Brush.Muted}" FontSize="{DynamicResource Font.Small}" IsHitTestVisible="False"/>
+                            <Button Style="{StaticResource Button.Link}" AutomationProperties.AutomationId="Now.OpenLatest" Content="Latest in thread"
+                                    Command="{Binding OpenLatestInThreadCommand}" Click="OnOpenInOutlookClick"
+                                    ToolTip="Open the newest email in this Outlook conversation"
+                                    AutomationProperties.Name="Open the latest email in this thread in Outlook"/>
+                        </WrapPanel>
                         <!-- The mail behind the reply line (the owner's sent reply or the incoming reply on a waiting task), by its entry id; nothing is read. -->
                         <Button Style="{StaticResource Button.Link}" AutomationProperties.AutomationId="Now.ShowReply" Content="{Binding ShowReplyLabel}"
                                 ui:ButtonIcon.Data="{StaticResource Icon.ExternalLink}" Command="{Binding ShowReplyCommand}"
@@ -251,12 +257,16 @@
                                     Command="{Binding NotYetCommand}" Margin="0,0,6,6" Visibility="{Binding ShowReply, Converter={StaticResource Show}}"
                                     AutomationProperties.Name="Not yet: keep this task and hide the reply line"/>
                         </WrapPanel>
-                        <!-- Waiting on someone (F7): the person and the ask are the title and the line above; Chase opens the mail you sent. -->
+                        <!-- Waiting on someone (F7): the person and the ask are the title and the line above; Open sent email opens the mail you sent. -->
                         <WrapPanel Margin="0,20,0,-6" Visibility="{Binding IsWaiting, Converter={StaticResource Show}}">
-                            <Button x:Name="ChaseButton" AutomationProperties.AutomationId="Now.Chase" Style="{StaticResource Button.Primary}" Content="Chase"
-                                    ui:ButtonIcon.Data="{StaticResource Icon.ExternalLink}" ToolTip="Chase: show the mail you sent (C or Enter)"
+                            <Button x:Name="ChaseButton" AutomationProperties.AutomationId="Now.Chase" Style="{StaticResource Button.Primary}" Content="Open sent email"
+                                    ui:ButtonIcon.Data="{StaticResource Icon.ExternalLink}" ToolTip="Open sent email: show the mail you sent (C or Enter)"
                                     Command="{Binding ChaseCommand}" Click="OnChaseClick" IsDefault="{Binding CanChase}" Margin="0,0,6,6"
                                     Visibility="{Binding CanChase, Converter={StaticResource Show}}"/>
+                            <Button Style="{StaticResource Button.Secondary}" AutomationProperties.AutomationId="Now.Waiting.OpenLatest" Content="Latest in thread"
+                                    ToolTip="Open the newest email in this Outlook conversation" Command="{Binding OpenLatestWaitingCommand}" Click="OnOpenInOutlookClick"
+                                    Margin="0,0,6,6" Visibility="{Binding CanChase, Converter={StaticResource Show}}"
+                                    AutomationProperties.Name="Open the latest email in this thread in Outlook"/>
                             <Button x:Name="StillWaitingButton" Style="{StaticResource Button.Secondary}" AutomationProperties.AutomationId="Now.StillWaiting" Content="Still waiting"
                                     ToolTip="Still waiting: ask again in two working days (W)" Command="{Binding StillWaitingCommand}" Margin="0,0,6,6"/>
                             <Button Style="{StaticResource Button.Secondary}" AutomationProperties.AutomationId="Now.WaitingDone" Content="Done" ToolTip="Done (D)"

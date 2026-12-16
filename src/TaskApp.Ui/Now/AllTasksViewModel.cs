@@ -42,7 +42,8 @@ public sealed record TaskRow(Guid Id, string Summary, string Explanation)
     /// <summary>The sent mail "Chase" opens; null (no link) when Outlook can't be asked.</summary>
     public string? ChaseId { get; init; }
     public bool HasChase => ChaseId is { Length: > 0 };
-    public string ChaseName => $"Chase {Summary}: show the mail you sent in Outlook";
+    public string ChaseName => $"Open sent email for {Summary} in Outlook";
+    public string OpenLatestName => $"Open latest in thread for {Summary}";
     public string StillWaitingName => $"Still waiting on {Summary}: ask again in two working days";
     public string DoneName => $"Done waiting on {Summary}";
     public string DropName => $"Drop {Summary}: stop waiting";
@@ -194,8 +195,11 @@ public sealed partial class AllTasksViewModel : Observable
     /// <summary>A row's "Not yet" on the reply line: hides that offer for good. Parameter: the <see cref="TaskRow"/>.</summary>
     public AsyncCommand NotYetCommand => Waiting.NotYetCommand;
 
-    /// <summary>A "Waiting on" row's Chase: opens the sent mail the ask was in. Parameter: the <see cref="TaskRow"/>.</summary>
+    /// <summary>A "Waiting on" row's Open sent email: opens the sent mail the ask was in. Parameter: the <see cref="TaskRow"/>.</summary>
     public AsyncCommand ChaseCommand => Waiting.ChaseCommand;
+
+    /// <summary>A "Waiting on" row's Latest in thread: opens the newest mail in the ask's conversation. Parameter: the <see cref="TaskRow"/>.</summary>
+    public AsyncCommand OpenLatestWaitingCommand => Waiting.OpenLatestCommand;
 
     /// <summary>Still waiting: the next chase moves two working days on. Parameter: the <see cref="TaskRow"/>.</summary>
     public AsyncCommand StillWaitingCommand => Waiting.StillWaitingCommand;

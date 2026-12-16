@@ -31,6 +31,18 @@ public static class TaskMail
         }
     }
 
+    /// <summary>Asks the opener to show the newest email in the same Outlook conversation and returns what happened. Never throws.</summary>
+    public static async Task<MailOpenResult> OpenLatestInThreadAsync(IMailOpener opener, string mailId, string what)
+    {
+        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        try { return await opener.OpenLatestInThreadAsync(mailId, limit.Token); }
+        catch (Exception ex)
+        {
+            UiLog.Error($"{what} open latest in thread", ex);
+            return MailOpenResult.Unavailable;
+        }
+    }
+
     /// <summary>The quiet line for a miss; null when the mail opened.</summary>
     public static string? Message(MailOpenResult result) => result switch
     {

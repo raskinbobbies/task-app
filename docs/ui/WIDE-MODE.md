@@ -20,6 +20,11 @@ day, the focus timer and From Copilot gain nothing from it and stay one centred 
 
 ## The breakpoint
 
+- **Changed: 2026-12-16 (owner: always wide):** Task is always wide. `WideLayout.IsWide` is always true, whatever the
+  window width or Windows text size, so the sidebar and every wide screen are never hidden. The first start opens at
+  1160 × 720 (least 900 × 520, lowered only when the monitor's work area is smaller). A size saved by the old narrow
+  window (narrower than 900) opens at 1160 × 720 instead, still fitted to the monitor. The narrow layout below is no
+  longer reachable and goes in a follow-up; the rest of this section is its history.
 - **Wide starts at a 900 px window** (app units, not screen pixels). It follows width only, so dragging, maximising and snapping
   all work the same. Half of a 1920 screen at 100 % is wide (960); half of the laptop at 150 % is not (640).
 - It grows with Windows text size: 900 × the text scale. At 150 % text the laptop stays in one column, since two would not fit.

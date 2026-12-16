@@ -48,7 +48,7 @@ jobs:
             Coming_back_to_another_task_closes_More_and_leaves_the_header_menu
             In_a_short_window_the_content_scrolls_by_keyboard_and_by_the_wheel_over_the_preview
             # Windows wider than 1024 px (clamped by the 1024x768 virtual display)
-            Past_the_breakpoint_the_list_is_beside_the_task_and_below_it_nothing_changed
+            WideAllTasksTests.The_list_is_beside_the_task
             The_buttons_are_in_view_on_a_low_screen_and_with_larger_text
             Days_in_columns_then_Slipped_beside_Owed_and_nothing_is_cut_off
             WidePlanTests.Today_shows_schedule_and_wrap_up_side_by_side_in_wide_mode_and_prompt_preview_collapsed_by_default

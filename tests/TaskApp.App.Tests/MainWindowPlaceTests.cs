@@ -45,20 +45,29 @@ public class MainWindowPlaceTests
     private static bool OnAMonitor(PixelRect window) => MainWindowFrameTests.Monitors().Any(m => WorkAreaFit.IsInside(window, m.Work, 0));
 
     [Fact]
-    public void A_first_start_is_440_by_600_and_saves_nothing() => With(null, (window, _) =>
+    public void A_first_start_is_1160_by_720_wide_and_saves_nothing() => With(null, (window, _) =>
     {
-        Assert.Equal((440d, 600d, WindowState.Normal), (window.Width, window.Height, window.WindowState));
-        Assert.Equal(392, ((FrameworkElement)window.FindName("Column")).MaxWidth); // below the breakpoint, the column
+        Assert.Equal((1160d, 720d, WindowState.Normal), (window.Width, window.Height, window.WindowState));
+        Assert.True(window.Layout.IsWide);
         Assert.Empty(Saved);
     });
+
+    [Fact]
+    public void A_size_saved_by_the_old_narrow_window_opens_wide_and_saves_nothing() =>
+        With(new WindowPlace(440, 600, 40, 40, false), (window, _) =>
+        {
+            Assert.InRange(window.Width, 900 - 0.5, 1160);
+            Assert.InRange(window.Height, 600, 720);
+            Assert.Empty(Saved);
+        });
 
     [Fact]
     public void It_opens_at_the_saved_size_and_place_on_every_monitor_and_maximised_if_it_was()
     {
         foreach (var (_, screen) in MainWindowFrameTests.Monitors())
-            With(new WindowPlace(700, 620, screen.Left + 60, screen.Top + 60, true), (window, hwnd) =>
+            With(new WindowPlace(960, 620, screen.Left + 60, screen.Top + 60, true), (window, hwnd) =>
             {
-                Assert.Equal((700d, 620d), (window.Width, window.Height));
+                Assert.Equal((960d, 620d), (window.Width, window.Height));
                 Assert.Equal((screen.Left + 60, screen.Top + 60), (RectOf(hwnd).Left, RectOf(hwnd).Top));
                 Assert.Equal(WindowState.Maximized, window.WindowState);
                 Assert.Empty(Saved);
@@ -85,7 +94,7 @@ public class MainWindowPlaceTests
     });
 
     [Fact]
-    public void A_finished_edge_drag_is_saved_and_stops_at_the_work_area() => With(new WindowPlace(700, 620, 40, 40, false), (_, hwnd) =>
+    public void A_finished_edge_drag_is_saved_and_stops_at_the_work_area() => With(new WindowPlace(960, 620, 40, 40, false), (_, hwnd) =>
     {
         var start = RectOf(hwnd);
         MainWindowFrameTests.SendMessage(hwnd, 0x0231, 0, 0); // WM_ENTERSIZEMOVE
@@ -102,12 +111,12 @@ public class MainWindowPlaceTests
         MainWindowFrameTests.SendMessage(hwnd, 0x0232, 0, 0); // WM_EXITSIZEMOVE
         Pump();
         var saved = Assert.Single(Saved);
-        Assert.True(saved.Width > 700);
+        Assert.True(saved.Width > 960);
         Assert.Equal((620d, start.Left, start.Top), (saved.Height, saved.Left, saved.Top));
     });
 
     [Fact]
-    public void Maximise_and_restore_are_saved_with_the_normal_size() => With(new WindowPlace(700, 620, 40, 40, false), (window, hwnd) =>
+    public void Maximise_and_restore_are_saved_with_the_normal_size() => With(new WindowPlace(960, 620, 40, 40, false), (window, hwnd) =>
     {
         // What Windows reports, sent to the hidden window: nothing is maximised on screen.
         GetClientRect(hwnd, out var client);
@@ -116,7 +125,7 @@ public class MainWindowPlaceTests
         MainWindowFrameTests.SendMessage(hwnd, 0x0005 /* WM_SIZE */, 2 /* maximised */, size);
         Assert.Equal(WindowState.Maximized, window.WindowState);
         var saved = Assert.Single(Saved);
-        Assert.Equal((700d, 620d, true), (saved.Width, saved.Height, saved.Maximized));
+        Assert.Equal((960d, 620d, true), (saved.Width, saved.Height, saved.Maximized));
 
         MainWindowFrameTests.MarkMaximised(hwnd, false);
         MainWindowFrameTests.SendMessage(hwnd, 0x0005, 0 /* restored */, size);

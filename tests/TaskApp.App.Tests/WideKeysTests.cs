@@ -33,10 +33,6 @@ public class WideKeysTests
         Assert.Same(Row(t, 1), Keyboard.FocusedElement);
         Assert.Equal("Half a sentence", t.Detail.CommentText);
         Assert.False(Press(Key.F6, ModifierKeys.Control));
-
-        t.Window.Width = 800; // an unfinished update: the task page
-        await t.Settle();
-        Assert.False(Press(Key.F6, shift));
     });
 
     [SkippableFact]
@@ -282,7 +278,7 @@ public class WideKeysTests
         Assert.Equal(0, Scroll(t).VerticalOffset);
     });
 
-    [SkippableFact]
+    [SkippableFact(Skip = NarrowGone.Reason)]
     public void A_task_page_between_the_two_keeps_the_lists_place() => Wide(async (t, _) =>
     {
         await Fill(t);
@@ -313,7 +309,7 @@ public class WideKeysTests
         Assert.Equal((Screen.AllTasks, top), (t.Window.Screen, TopRow(t)));
     });
 
-    [SkippableFact]
+    [SkippableFact(Skip = NarrowGone.Reason)]
     public void Narrowed_with_focus_on_a_row_that_row_is_in_view_with_focus_and_widening_selects_it_again() => Wide(async (t, _) =>
     {
         await Fill(t);
@@ -350,7 +346,7 @@ public class WideKeysTests
         Assert.Same(Row(t, 0), Keyboard.FocusedElement);
     });
 
-    [SkippableFact]
+    [SkippableFact(Skip = NarrowGone.Reason)]
     public void Narrowed_while_another_app_is_in_front_the_row_has_focus_on_coming_back() => Wide(async (t, _) =>
     {
         t.AllTasks.UseMailOpener(new NoOutlook());
@@ -372,7 +368,7 @@ public class WideKeysTests
         public Task<MailOpenResult> OpenAsync(string entryId, CancellationToken cancellationToken) => throw new NotSupportedException();
     }
 
-    [SkippableFact]
+    [SkippableFact(Skip = NarrowGone.Reason)]
     public void An_ask_without_Details_gets_focus_on_its_first_button() => Wide(async (t, tasks) =>
     {
         t.Service.Options = t.Service.Options with { TrackWaiting = true };

@@ -196,6 +196,7 @@ internal static class ScreenPlacement
         if (!Fitted.TryGetValue(window, out var fitters) || fitters.Width is not { } width)
             throw new InvalidOperationException("Not a window that can be maximised, or FitToWorkArea was not called.");
         WindowPlaceKeeper? keeper = null;
+        saved = saved?.WidenedFromNarrow(); // a size from the old narrow window opens wide; the work-area fit still clamps it
         if (saved is not null)
         {
             window.Width = Math.Max(saved.Width, window.MinWidth);

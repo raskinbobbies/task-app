@@ -165,8 +165,92 @@ public class NowOpenInOutlookTests : IDisposable
         {
             done = vm.DoneCommand.ExecuteAsync();
             Assert.False(vm.OpenInOutlookCommand.CanExecute(null));
+            Assert.False(vm.OpenLatestInThreadCommand.CanExecute(null));
         }
         await done;
+    }
+
+    [Fact]
+    public async Task Open_latest_in_thread_passes_mail_id_and_surfaces_failure_message()
+    {
+        var t = _h.Add("Send the Q3 numbers", sourceId: "AAA1");
+        _h.Store.Save(t with { SourceIds = ["AAA1", "BBB2#1"] });
+        var vm = Vm();
+        await vm.RefreshAsync();
+
+        Assert.True(vm.OpenLatestInThreadCommand.CanExecute(null));
+        await vm.OpenLatestInThreadCommand.ExecuteAsync();
+        Assert.Equal(["BBB2"], _opener.OpenedLatest);
+        Assert.Empty(_opener.Opened);
+        Assert.False(vm.HasOpenMessage);
+
+        _opener.Result = MailOpenResult.NotFound;
+        await vm.OpenLatestInThreadCommand.ExecuteAsync();
+        Assert.Equal(TaskMail.Message(MailOpenResult.NotFound), vm.OpenMessage);
+    }
+
+    [Fact]
+    public async Task TaskDetail_open_latest_in_thread_passes_mail_id_and_surfaces_failure_message()
+    {
+        var t = _h.Add("Send the Q3 numbers", sourceId: "AAA1");
+        _h.Store.Save(t with { SourceIds = ["AAA1", "BBB2#1"] });
+        var vm = new TaskDetailViewModel(_h.Core, _h.Clock);
+        vm.UseMailOpener(_opener);
+        await vm.OpenAsync(t.Id);
+
+        Assert.True(vm.CanOpenInOutlook);
+        Assert.True(vm.OpenLatestInThreadCommand.CanExecute(null));
+        await vm.OpenLatestInThreadCommand.ExecuteAsync();
+        Assert.Equal(["BBB2"], _opener.OpenedLatest);
+        Assert.Empty(_opener.Opened);
+        Assert.False(vm.HasNote);
+
+        _opener.Result = MailOpenResult.NotRunning;
+        await vm.OpenLatestInThreadCommand.ExecuteAsync();
+        Assert.Equal(TaskMail.Message(MailOpenResult.NotRunning), vm.Note);
+    }
+
+    [Fact]
+    public async Task RecordingMailOpener_records_latest_in_thread_distinctly()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "task-rec-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            var rec = new TaskApp.Ui.Testing.RecordingMailOpener(dir);
+            Assert.Equal(MailOpenResult.Opened, await rec.OpenLatestInThreadAsync("M1", CancellationToken.None));
+            Assert.Equal(["M1"], rec.OpenedLatest);
+            Assert.Equal(["M1"], await File.ReadAllLinesAsync(Path.Combine(dir, TaskApp.Ui.Testing.RecordingMailOpener.OpenedLatestFile)));
+            Assert.False(File.Exists(Path.Combine(dir, TaskApp.Ui.Testing.RecordingMailOpener.OpenedFile)));
+        }
+        finally { Directory.Delete(dir, recursive: true); }
+    }
+
+    [Fact]
+    public async Task Waiting_open_latest_in_thread_calls_opener_with_sent_id_and_surfaces_failure()
+    {
+        using var h = new Harness(new CoreOptions { TrackWaiting = true });
+        var asked = Harness.Wed10am.AddDays(-3);
+        var waiting = new TaskItem
+        {
+            Id = Guid.NewGuid(), Summary = "Confirm catering numbers", State = TaskState.Active, Direction = TaskDirection.Waiting,
+            SourceKind = SourceKind.Sent, SourceIds = ["SENT-1#to-sam"], Requester = "Sam Rivers",
+            CreatedAt = asked, AskedAt = asked, LastTouchedAt = asked, ChaseAt = Harness.Wed10am.AddHours(-1),
+        };
+        h.Store.Save(waiting);
+        var list = new AllTasksViewModel(h.Core, clock: h.Clock);
+        list.UseMailOpener(_opener, _opener);
+        await list.OpenAsync();
+        var row = Assert.Single(list.WaitingRows);
+
+        await list.OpenLatestWaitingCommand.ExecuteAsync(row);
+        Assert.Equal(["SENT-1"], _opener.OpenedLatest);
+        Assert.Empty(_opener.Opened);
+        Assert.False(list.HasOpenMessage);
+
+        _opener.Result = MailOpenResult.NotFound;
+        await list.OpenLatestWaitingCommand.ExecuteAsync(row);
+        Assert.Contains(TaskMail.Message(MailOpenResult.NotFound)!, list.OpenMessage);
     }
 
     public void Dispose() => _h.Dispose();

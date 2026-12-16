@@ -14,7 +14,7 @@ namespace TaskApp.App.Tests;
 /// <summary>Wide All tasks (docs/ui/WIDE-MODE.md, W4): what a row's buttons do is on the task at the right.</summary>
 public class WideWaitingTests
 {
-    private static readonly string[] OnAsk = ["Detail.Chase", "Detail.StillWaiting", "Detail.Done", "Detail.Drop"];
+    private static readonly string[] OnAsk = ["Detail.Chase", "Detail.Waiting.OpenLatest", "Detail.StillWaiting", "Detail.Done", "Detail.Drop"];
 
     [SkippableFact]
     public void An_ask_has_its_actions_at_the_right_and_rows_hold_only_text() => Asks(async (t, asks, _) =>
@@ -28,7 +28,7 @@ public class WideWaitingTests
         Assert.Equal("Done waiting on Confirm the catering numbers", AutomationProperties.GetName(t.Find<Button>("Detail.Done")));
         Assert.All(OnAsk, id => Assert.Contains("Confirm the catering numbers", AutomationProperties.GetName(t.Find<Button>(id))));
         Keyboard.Focus(Row(t, 0)); // the Waiting on tab has no "Include done and dropped" to stand on
-        Assert.Equal([.. OnAsk, "Detail.Comment"], Tabs(t, 5));
+        Assert.Equal([.. OnAsk, "Detail.Comment"], Tabs(t, 6));
 
         await Select(t, t.AllTasks.Rows[0].Id);
         Assert.DoesNotContain(Ids(t), id => id is "Detail.Chase" or "Detail.StillWaiting" or "Detail.Drop");
@@ -42,7 +42,11 @@ public class WideWaitingTests
     {
         await Select(t, asks[0]);
         await t.Press("Detail.Chase");
-        Assert.Equal(("sent-1", asks[0], "Detail.Comment"), (Assert.Single(opener.Asked), t.Detail.TaskId, t.FocusedId));
+        Assert.Equal(("sent-1", asks[0]), (Assert.Single(opener.Asked), t.Detail.TaskId));
+        Assert.NotEqual("Detail.Comment", t.FocusedId);
+        await t.Press("Detail.Waiting.OpenLatest");
+        Assert.Equal(("sent-1", asks[0]), (Assert.Single(opener.AskedLatest), t.Detail.TaskId));
+        Assert.NotEqual("Detail.Comment", t.FocusedId);
         var before = t.Service.Get(asks[0])!.Chases;
         await t.Press("Detail.StillWaiting");
         Assert.Equal((before + 1, asks[0], asks[0]), (t.Service.Get(asks[0])!.Chases, t.AllTasks.Selected?.Id, t.Detail.TaskId));
@@ -120,7 +124,7 @@ public class WideWaitingTests
         Assert.False(Press(Key.Enter)); // a new line of their own
     });
 
-    [SkippableFact]
+    [SkippableFact(Skip = NarrowGone.Reason)]
     public void Below_the_breakpoint_rows_and_the_task_page_are_as_they_were() => Asks(async (t, asks, _) =>
     {
         await Select(t, asks[0]);
@@ -223,10 +227,7 @@ public class WideWaitingTests
         await Fill(t);
         Scroll(t).ScrollToVerticalOffset(600);
         await t.Focus("Detail.Comment");
-        t.Window.Width = 800;
-        await t.Settle();
-        Assert.Equal(Screen.Detail, t.Window.Screen);
-        await t.Open(Screen.Now); // not Back
+        await t.Open(Screen.Now);
         if (preloaded) await t.AllTasks.OpenAsync();
         await t.Window.SwitchTo(Screen.AllTasks, preloaded);
         await t.Settle();

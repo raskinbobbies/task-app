@@ -10,12 +10,24 @@ namespace TaskApp.Ui.Testing;
 public sealed class RecordingMailOpener(string folder) : IMailOpener
 {
     public const string OpenedFile = "opened.txt";
+    public const string OpenedLatestFile = "opened-latest.txt";
 
-    public async Task<MailOpenResult> OpenAsync(string entryId, CancellationToken cancellationToken)
+    public List<string> OpenedLatest { get; } = [];
+
+    public Task<MailOpenResult> OpenAsync(string entryId, CancellationToken cancellationToken) =>
+        RecordAsync(OpenedFile, entryId, cancellationToken);
+
+    public async Task<MailOpenResult> OpenLatestInThreadAsync(string entryId, CancellationToken cancellationToken)
+    {
+        OpenedLatest.Add(entryId);
+        return await RecordAsync(OpenedLatestFile, entryId, cancellationToken);
+    }
+
+    private async Task<MailOpenResult> RecordAsync(string file, string entryId, CancellationToken cancellationToken)
     {
         try
         {
-            await File.AppendAllLinesAsync(Path.Combine(folder, OpenedFile), [entryId], cancellationToken);
+            await File.AppendAllLinesAsync(Path.Combine(folder, file), [entryId], cancellationToken);
             return MailOpenResult.Opened;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)

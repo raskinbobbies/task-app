@@ -30,6 +30,8 @@ public partial class TriageView : UserControl
         // Its focus ring goes below the link: scroll that far too.
         OpenButton.GotKeyboardFocus += (_, _) => Dispatcher.BeginInvoke(
             () => OpenButton.BringIntoView(new Rect(0, 0, OpenButton.ActualWidth, OpenButton.ActualHeight + 6)), DispatcherPriority.Loaded);
+        OpenLatestButton.GotKeyboardFocus += (_, _) => Dispatcher.BeginInvoke(
+            () => OpenLatestButton.BringIntoView(new Rect(0, 0, OpenLatestButton.ActualWidth, OpenLatestButton.ActualHeight + 6)), DispatcherPriority.Loaded);
         DataContextChanged += (_, e) =>
         {
             if (e.OldValue is TriageViewModel old) old.PropertyChanged -= OnVmChanged;
