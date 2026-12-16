@@ -761,4 +761,77 @@ public class PlanViewModelTests : IDisposable
         Assert.True(vm.CarryIsDefault);
         Assert.False(vm.BackIsDefault);
     }
+
+    [Fact]
+    public async Task Clicking_schedule_or_wont_fit_task_opens_detail_while_meeting_does_not()
+    {
+        var scheduled = _h.Add("Send the budget", effort: Effort.Quick);
+        var wontFit = _h.Add("Write the report", effort: Effort.Large);
+        var vm = Vm([Meeting("All afternoon", 10, 15, 17, 30)]);
+        var opened = new List<Guid>();
+        vm.DetailRequested += id => opened.Add(id);
+
+        await vm.LoadAsync();
+
+        var taskRow = Assert.Single(vm.Lines, l => !l.IsMeeting);
+        var meetingRow = Assert.Single(vm.Lines, l => l.IsMeeting);
+        var wontFitRow = Assert.Single(vm.WontFit);
+
+        Assert.Equal(scheduled.Id, taskRow.TaskId);
+        Assert.True(taskRow.IsTask);
+        Assert.Null(meetingRow.TaskId);
+        Assert.False(meetingRow.IsTask);
+        Assert.Equal(wontFit.Id, wontFitRow.TaskId);
+        Assert.True(wontFitRow.IsTask);
+
+        await vm.OpenTaskCommand.ExecuteAsync(taskRow);
+        await vm.OpenTaskCommand.ExecuteAsync(wontFitRow);
+        await vm.OpenTaskCommand.ExecuteAsync(meetingRow);
+
+        Assert.Equal([scheduled.Id, wontFit.Id], opened);
+    }
+
+    [Fact]
+    public async Task Moving_tasks_up_and_down_recalculates_slots_around_meetings_and_persists_for_the_day()
+    {
+        _h.Add("First task", due: At(15), effort: Effort.Medium);
+        _h.Add("Second task", daysAgo: 1, effort: Effort.Medium);
+        _h.Add("Third task", effort: Effort.Medium);
+        // 10:00-10:30 gap, 10:30-11:00 meeting, 11:00-11:30 gap, 11:30-17:30 meeting -> 2 fit, 1 won't fit.
+        var vm = Vm([Meeting("Standup", 10, 30, 11, 0), Meeting("All afternoon", 11, 30, 17, 30)]);
+
+        await vm.LoadAsync();
+        Assert.Equal(["First task", "Standup", "Second task", "All afternoon"], vm.Lines.Select(l => l.Title));
+        Assert.Equal(["Third task"], vm.WontFit.Select(w => w.Title));
+
+        var first = vm.Lines[0];
+        var second = vm.Lines[2];
+        var third = vm.WontFit[0];
+        Assert.False(first.CanMoveUp);
+        Assert.True(first.CanMoveDown);
+        Assert.True(second.CanMoveUp);
+        Assert.True(second.CanMoveDown);
+        Assert.True(third.CanMoveUp);
+        Assert.False(third.CanMoveDown);
+
+        // Move "Second task" up past "First task" across the Standup meeting.
+        await vm.MoveTaskUpCommand.ExecuteAsync(second);
+        Assert.Equal(["Second task", "Standup", "First task", "All afternoon"], vm.Lines.Select(l => l.Title));
+        Assert.Equal(["10:00–10:30", "10:30–11:00", "11:00–11:30", "11:30–17:30"], vm.Lines.Select(l => l.Time));
+
+        // Promote "Third task" from Won't fit into Remaining today.
+        await vm.MoveTaskUpCommand.ExecuteAsync(vm.WontFit[0]);
+        Assert.Equal(["Second task", "Standup", "Third task", "All afternoon"], vm.Lines.Select(l => l.Title));
+        Assert.Equal(["First task"], vm.WontFit.Select(w => w.Title));
+
+        // Refreshing Today on the same day keeps the custom order.
+        await vm.RefreshAsync();
+        Assert.Equal(["Second task", "Standup", "Third task", "All afternoon"], vm.Lines.Select(l => l.Title));
+        Assert.Equal(["First task"], vm.WontFit.Select(w => w.Title));
+
+        // Moving to the next day resets the custom order back to default.
+        _h.Clock.Advance(TimeSpan.FromDays(1));
+        await vm.RefreshAsync();
+        Assert.Equal(["First task", "Second task", "Third task"], vm.Lines.Select(l => l.Title));
+    }
 }

@@ -122,7 +122,7 @@ public sealed class Ranker(CoreOptions options, TimeProvider clock, Func<Guid, C
         task.Direction == TaskDirection.Waiting ? TakesNowSlot(task, now) :
         task.State == TaskState.Active &&
         (task.AskedAgain || task.FlaggedSinceTouched ||
-         (options.NudgeAfterDays > 0 && task.Progress != TaskProgress.Waiting && CalendarDays(task.LastTouchedAt, now) >= options.NudgeAfterDays));
+         (options.NudgeAfterDays > 0 && task.Progress != TaskProgress.Waiting && CalendarDays(task.OwnerHasActed ? task.LastTouchedAt : task.CreatedAt, now) >= options.NudgeAfterDays));
 
     /// <summary>
     /// A waiting task whose chase has come: active, not answered (<see cref="Answered"/>), and its local

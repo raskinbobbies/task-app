@@ -1,7 +1,7 @@
 using System.Windows;
 using System.Windows.Automation;
-using System.Windows.Automation.Peers;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
 using TaskApp.App.Theme;
@@ -13,11 +13,9 @@ using static TaskApp.App.Tests.WideKeysTests;
 
 namespace TaskApp.App.Tests;
 
-/// <summary>"Asked again" tab and amber badge in the real WPF views (wide and narrow), on the hidden desktop.</summary>
+/// <summary>"Asked again" floating, filter chip, and amber pills in the real WPF views, on the hidden desktop.</summary>
 public class AskedAgainTests
 {
-    private const string TasksTab = "AllTasks.Tab.Tasks", WaitingTab = "AllTasks.Tab.Waiting", AskedAgainTab = "AllTasks.Tab.AskedAgain";
-
     private static DateTimeOffset TodayAt9 => new(DateTime.UtcNow.Date.AddHours(9), TimeSpan.Zero);
 
     private static TaskItem AddChased(Stage t, string summary, string requester, TimeSpan ago, TaskState state = TaskState.Active)
@@ -34,118 +32,78 @@ public class AskedAgainTests
         return item;
     }
 
-    private static AutomationPeer TabPeer(Stage t, string id)
-    {
-        var item = t.Find<TabItem>(id);
-        return UIElementAutomationPeer.CreatePeerForElement(t.Find<TabControl>("AllTasks.Tabs")).GetChildren()
-            .Single(p => p is ItemAutomationPeer { Item: var owner } && ReferenceEquals(owner, item));
-    }
-
-    private static void RunChased(Func<Stage, TaskItem, TaskItem, Task> body, double width = 1280) => Run(async t =>
+    private static void RunChased(Func<Stage, TaskItem, TaskItem, TaskItem, Task> body, double width = 1280) => Run(async t =>
     {
         t.Window.Width = width;
         var older = AddChased(t, "Send budget draft", "Sam Rivers", TimeSpan.FromDays(2));
         var newer = AddChased(t, "Confirm vendor date", "Jo Park", TimeSpan.FromMinutes(30));
-        t.Add("Book the room");
+        var plain = t.Add("Book the room");
         await t.Open(Screen.AllTasks);
         await t.Settle();
-        await body(t, newer, older);
+        await body(t, newer, older, plain);
     });
 
-    [SkippableTheory]
-    [InlineData(1280)]
-    public void Asked_again_tab_cycles_with_Ctrl_Tab_shows_badge_and_Narrator_names_and_Esc_goes_to_Now(double width) => RunChased(async (t, newer, older) =>
+    [SkippableFact]
+    public void Chased_tasks_float_to_top_filter_chip_toggles_and_DetailView_shows_amber_pill() => RunChased(async (t, newer, older, plain) =>
     {
         t.AllTasks.Closed += async () => await t.Window.SwitchTo(Screen.Now);
-        if (width < 900)
-        {
-            Assert.Equal("Asked again (2)", t.Find<TabItem>(AskedAgainTab).Header);
-            Assert.Equal("Asked again, 2 tasks", TabPeer(t, AskedAgainTab).GetName());
-        }
-        else
-        {
-            Assert.Equal("Asked again (2)", t.AllTasks.AskedAgainTabLabel);
-            Assert.Equal("Asked again, 2 tasks", t.AllTasks.AskedAgainTabName);
-        }
 
-        // Tasks tab has 2 chased rows (with badges) and 1 plain row (no badge).
+        // Chased tasks float to the top (newest chase first), followed by plain tasks.
+        Assert.Equal([newer.Id, older.Id, plain.Id], t.AllTasks.ListRows.Select(r => r.Id));
         var badges = t.Shown<Border>().Where(b => AutomationProperties.GetAutomationId(b) == "AllTasks.Row.AskedAgain").ToList();
         Assert.Equal(2, badges.Count);
         Assert.Contains(badges, b => AutomationProperties.GetName((TextBlock)b.Child) == "Asked again by Jo Park, today");
 
-        // Ctrl+Tab cycles Tasks -> Waiting -> AskedAgain -> Tasks; Ctrl+Shift+Tab cycles back.
-        await t.Focus("AllTasks.Search");
-        Assert.True(Press(Key.Tab, ModifierKeys.Control));
-        Assert.Equal(AllTasksTab.Waiting, t.AllTasks.Tab);
-        Assert.True(Press(Key.Tab, ModifierKeys.Control));
-        Assert.Equal(AllTasksTab.AskedAgain, t.AllTasks.Tab);
-        await t.Settle();
+        // DetailView beside the list shows the amber Asked again pill + detail for the selected chased task.
+        Assert.Equal(newer.Id, t.Detail.TaskId);
+        var detailBadge = t.Find<Border>("Detail.AskedAgain");
+        Assert.True(detailBadge.IsVisible);
+        Assert.Equal("Asked again by Jo Park, today", AutomationProperties.GetName((TextBlock)detailBadge.Child));
+        Assert.Equal("Jo Park · today", t.Find<TextBlock>("Detail.AskedAgainDetail").Text);
 
-        Assert.Equal([newer.Id, older.Id], t.AllTasks.ListRows.Select(r => r.Id));
-        if (width > 900)
-        {
-            Assert.Equal("Asked again", t.Find<TextBlock>("AllTasks.Heading").Text);
-            Assert.Equal((newer.Id, newer.Id), (t.AllTasks.SelectedId, t.Detail.TaskId));
-            Assert.StartsWith("Asked again by Jo Park, today.", AutomationProperties.GetName(Row(t, 0)));
-        }
-        else
-        {
-            Assert.Equal(2, Ids(t).Count(i => i == "AllTasks.Details"));
-        }
-
-        Assert.True(Press(Key.Tab, ModifierKeys.Control | ModifierKeys.Shift));
-        Assert.Equal(AllTasksTab.Waiting, t.AllTasks.Tab);
-        Assert.True(Press(Key.Tab, ModifierKeys.Control | ModifierKeys.Shift));
-        Assert.Equal(AllTasksTab.Tasks, t.AllTasks.Tab);
-
-        // Esc goes back to Now, not to another tab.
-        await WideTabsTests.Pick(t, AskedAgainTab);
-        await t.Key(Key.Escape);
-        Assert.Equal(Screen.Now, t.Window.Screen);
-    }, width);
-
-    [SkippableTheory]
-    [InlineData(1280)]
-    public void JumpToAskedAgain_selects_the_chased_row_and_Done_Undo_works(double width) => RunChased(async (t, newer, older) =>
-    {
-        await t.Open(Screen.Now);
-        await t.AllTasks.OpenAsync();
-        t.AllTasks.JumpToAskedAgain(older.Id);
-        await t.Window.SwitchTo(Screen.AllTasks, preloaded: true);
-        await t.Settle();
-        Assert.Equal((AllTasksTab.AskedAgain, older.Id), (t.AllTasks.Tab, t.AllTasks.SelectedId));
-        if (width > 900) Assert.Equal(older.Id, t.Detail.TaskId);
-
-        if (width <= 900)
-        {
-            await t.PressFirst(id => id == "AllTasks.Done");
-            Assert.Equal("Asked again (1)", t.Find<TabItem>(AskedAgainTab).Header);
-            await t.Press("AllTasks.Undo");
-            Assert.Equal("Asked again (2)", t.Find<TabItem>(AskedAgainTab).Header);
-        }
-    }, width);
-
-    [SkippableFact(Skip = NarrowGone.Reason)]
-    public void Crossing_the_breakpoint_on_Asked_again_keeps_focus_and_selection_on_the_chased_row() => RunChased(async (t, newer, older) =>
-    {
-        await WideTabsTests.Pick(t, AskedAgainTab);
-        t.AllTasks.Selected = t.AllTasks.ListRows.Single(r => r.Id == older.Id);
+        // Selecting the plain task hides the DetailView pill.
+        t.AllTasks.Selected = t.AllTasks.ListRows.Single(r => r.Id == plain.Id);
         t.AllTasks.ShowNow();
         await t.Settle();
-        Keyboard.Focus(Row(t, 1));
+        Assert.Equal(plain.Id, t.Detail.TaskId);
+        Assert.DoesNotContain("Detail.AskedAgain", Ids(t));
+
+        // Filter chip shows "Asked again (2)" and toggles filtering to only chased tasks.
+        var chip = t.Find<ToggleButton>("AllTasks.AskedAgainFilter");
+        Assert.True(chip.IsVisible);
+        Assert.Equal("Asked again (2)", chip.Content);
+        Assert.Equal("Asked again, 2 tasks", AutomationProperties.GetName(chip));
+
+        chip.IsChecked = true;
+        await t.Settle();
+        Assert.Equal([newer.Id, older.Id], t.AllTasks.ListRows.Select(r => r.Id));
+        Assert.Equal((newer.Id, newer.Id), (t.AllTasks.SelectedId, t.Detail.TaskId));
+        Assert.True(t.Find<Border>("Detail.AskedAgain").IsVisible);
+
+        // Clicking again clears the filter.
+        chip.IsChecked = false;
+        await t.Settle();
+        Assert.Equal([newer.Id, older.Id, plain.Id], t.AllTasks.ListRows.Select(r => r.Id));
+
+        // Esc goes back to Now.
+        await t.Key(Key.Escape);
+        Assert.Equal(Screen.Now, t.Window.Screen);
+    });
+
+    [SkippableFact]
+    public void AllTasksView_hides_weight_radio_buttons_when_filtered_to_a_contact() => Run(async t =>
+    {
+        var sam = new Contact { Id = Guid.NewGuid(), DisplayName = "Sam Rivers", CreatedAt = TodayAt9, UpdatedAt = TodayAt9 };
+        new ContactStore(t.Store).Add(sam);
+        var task = t.Add("Send budget draft");
+        t.Store.Save(task with { ContactId = sam.Id }, TaskEventCause.Owner, TodayAt9);
+
+        await t.Open(Screen.AllTasks);
+        await t.AllTasks.ChooseAsync(t.AllTasks.Contacts.Single(c => c.Id == sam.Id));
         await t.Settle();
 
-        // Wide -> narrow: ReturnButton finds older's Details button in AskedAgainList (not the collapsed RowList).
-        t.Window.Width = 800;
-        await t.Settle();
-        Assert.Equal(AllTasksTab.AskedAgain, t.AllTasks.Tab);
-        Assert.Equal("AllTasks.Details", t.FocusedId);
-        Assert.Equal(older.Id, ((TaskRow)((FrameworkElement)Keyboard.FocusedElement).DataContext).Id);
-
-        // Narrow -> wide: keeps selection on the focused chased row.
-        t.Window.Width = 1280;
-        await t.Settle();
-        Assert.Equal((AllTasksTab.AskedAgain, older.Id, older.Id), (t.AllTasks.Tab, t.AllTasks.SelectedId, t.Detail.TaskId));
+        Assert.True(t.Find<Button>("AllTasks.Clear").IsVisible);
+        Assert.DoesNotContain(t.Shown<RadioButton>(), r => AutomationProperties.GetAutomationId(r).StartsWith("AllTasks.Weight.", StringComparison.Ordinal));
     });
 
     [SkippableTheory]
@@ -247,7 +205,7 @@ public class AskedAgainTests
         await t.Window.ShowDetail(current.Id);
         await t.Settle();
 
-        var toggle = t.Find<System.Windows.Controls.Primitives.ToggleButton>("Detail.Earlier.Toggle");
+        var toggle = t.Find<ToggleButton>("Detail.Earlier.Toggle");
         Assert.True(toggle.IsVisible);
         Assert.Equal("Earlier: done 3 Dec", toggle.Content);
         Assert.DoesNotContain("Detail.Earlier.Body", Ids(t));

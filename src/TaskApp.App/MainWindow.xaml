@@ -7,6 +7,7 @@
         xmlns:plan="clr-namespace:TaskApp.App.Plan"
         xmlns:week="clr-namespace:TaskApp.App.Week"
         xmlns:copilot="clr-namespace:TaskApp.App.Copilot"
+        xmlns:contacts="clr-namespace:TaskApp.App.Contacts"
         AutomationProperties.AutomationId="MainWindow"
         Title="Task" Width="1160" Height="720" MinWidth="900" MinHeight="520"
         Style="{StaticResource Window.Panel}" ui:WindowFrame.CanMaximise="True" WindowStartupLocation="CenterScreen" Closing="OnClosing">
@@ -127,17 +128,10 @@
                                 AutomationProperties.AutomationId="Nav.Now" AutomationProperties.Name="Now">
                             <DockPanel>
                                 <ui:Icon DockPanel.Dock="Left" Data="{StaticResource Icon.CircleDot}" Size="16" Margin="0,0,10,0" VerticalAlignment="Center"/>
-                                <TextBlock Text="Now" VerticalAlignment="Center" TextWrapping="Wrap"/>
-                            </DockPanel>
-                        </Button>
-                        <Button x:Name="NavTriage" Style="{StaticResource Nav.Item}" Click="OnNavTriage"
-                                AutomationProperties.AutomationId="Nav.Triage" AutomationProperties.Name="Triage">
-                            <DockPanel>
-                                <ui:Icon DockPanel.Dock="Left" Data="{StaticResource Icon.Inbox}" Size="16" Margin="0,0,10,0" VerticalAlignment="Center"/>
-                                <Border x:Name="NavTriageBadge" DockPanel.Dock="Right" Style="{StaticResource Nav.Badge}" AutomationProperties.AutomationId="Nav.Triage.Badge">
-                                    <TextBlock x:Name="NavTriageCount" Style="{StaticResource Nav.BadgeText}"/>
+                                <Border x:Name="NavNowBadge" DockPanel.Dock="Right" Style="{StaticResource Nav.Badge}" AutomationProperties.AutomationId="Nav.Now.Badge">
+                                    <TextBlock x:Name="NavNowCount" Style="{StaticResource Nav.BadgeText}"/>
                                 </Border>
-                                <TextBlock Text="Triage" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                                <TextBlock Text="Now" VerticalAlignment="Center" TextWrapping="Wrap"/>
                             </DockPanel>
                         </Button>
                         <Button x:Name="NavAllTasks" Style="{StaticResource Nav.Item}" Click="OnNavAllTasks"
@@ -157,17 +151,11 @@
                                 <TextBlock Text="Waiting on" VerticalAlignment="Center" TextWrapping="Wrap"/>
                             </DockPanel>
                         </Button>
-                        <Button x:Name="NavAskedAgain" Style="{StaticResource Nav.Item}" Click="OnNavAskedAgain"
-                                AutomationProperties.AutomationId="Nav.AskedAgain" AutomationProperties.Name="Asked again">
+                        <Button x:Name="NavContacts" Style="{StaticResource Nav.Item}" Click="OnNavContacts"
+                                AutomationProperties.AutomationId="Nav.Contacts" AutomationProperties.Name="Contacts">
                             <DockPanel>
-                                <ui:Icon DockPanel.Dock="Left" Data="{StaticResource Icon.Alert}" Size="16" Margin="0,0,10,0" VerticalAlignment="Center"/>
-                                <Border x:Name="NavAskedAgainBadge" DockPanel.Dock="Right" Style="{StaticResource Pill.Badge}"
-                                        CornerRadius="9" Padding="6,1" Margin="8,0,0,0" VerticalAlignment="Center" Visibility="Collapsed"
-                                        AutomationProperties.AutomationId="Nav.AskedAgain.Badge">
-                                    <TextBlock x:Name="NavAskedAgainCount" FontSize="{DynamicResource Font.Caption}" LineHeight="{DynamicResource Line.Caption}"
-                                               FontWeight="SemiBold" Foreground="{DynamicResource Brush.Nudge}" Typography.NumeralAlignment="Tabular"/>
-                                </Border>
-                                <TextBlock Text="Asked again" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                                <ui:Icon DockPanel.Dock="Left" Data="{StaticResource Icon.Users}" Size="16" Margin="0,0,10,0" VerticalAlignment="Center"/>
+                                <TextBlock Text="Contacts" VerticalAlignment="Center" TextWrapping="Wrap"/>
                             </DockPanel>
                         </Button>
                         <Border Style="{StaticResource Nav.Divider}"/>
@@ -183,16 +171,6 @@
                             <DockPanel>
                                 <ui:Icon DockPanel.Dock="Left" Data="{StaticResource Icon.Calendar}" Size="16" Margin="0,0,10,0" VerticalAlignment="Center"/>
                                 <TextBlock Text="This week" VerticalAlignment="Center" TextWrapping="Wrap"/>
-                            </DockPanel>
-                        </Button>
-                        <Button x:Name="NavCopilot" Style="{StaticResource Nav.Item}" Click="OnNavCopilot"
-                                AutomationProperties.AutomationId="Nav.Copilot" AutomationProperties.Name="From Copilot">
-                            <DockPanel>
-                                <ui:Icon DockPanel.Dock="Left" Data="{StaticResource Icon.Scan}" Size="16" Margin="0,0,10,0" VerticalAlignment="Center"/>
-                                <Border x:Name="NavCopilotBadge" DockPanel.Dock="Right" Style="{StaticResource Nav.Badge}" AutomationProperties.AutomationId="Nav.Copilot.Badge">
-                                    <TextBlock x:Name="NavCopilotCount" Style="{StaticResource Nav.BadgeText}"/>
-                                </Border>
-                                <TextBlock Text="From Copilot" VerticalAlignment="Center" TextWrapping="Wrap"/>
                             </DockPanel>
                         </Button>
                     </StackPanel>
@@ -229,6 +207,7 @@
                 <plan:PlanView x:Name="PlanView" Visibility="Collapsed"/>
                 <week:WeekView x:Name="WeekView" Visibility="Collapsed"/>
                 <copilot:CopilotView x:Name="CopilotView" Visibility="Collapsed"/>
+                <contacts:ContactsView x:Name="ContactsView" Visibility="Collapsed"/>
             </Grid>
         </Grid>
     </Grid>

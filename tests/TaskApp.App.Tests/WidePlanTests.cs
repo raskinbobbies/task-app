@@ -181,6 +181,92 @@ public class WidePlanTests
         Assert.True(t.Window.PlanView.IsKeyboardFocusWithin, "Focus dropped out of PlanView after Undo");
     });
 
+    [Fact]
+    public void Meeting_rows_render_shaded_calendar_block_while_task_rows_stay_transparent() => Run(1, async t =>
+    {
+        await t.Show(1000, 700);
+
+        var meeting = t.Vm.Lines.First(line => line.IsMeeting);
+        var task = t.Vm.Lines.First(line => !line.IsMeeting);
+
+        var meetingRow = t.Find<Grid>(meeting.AutomationId);
+        var taskRow = t.Find<Grid>(task.AutomationId);
+
+        var controlFill = WpfHost.AppResources()["Brush.ControlFill"] ?? Application.Current.FindResource("Brush.ControlFill");
+        var calendarIcon = Application.Current.FindResource("Icon.Calendar");
+
+        var meetingSurface = Inside<Border>(meetingRow).Single(b => b.Name == "RowSurface");
+        var meetingBar = Inside<Border>(meetingRow).Single(b => b.Name == "MeetingAccentBar");
+        var meetingIcon = Inside<Icon>(meetingRow).Single(i => i.Name == "MeetingIcon");
+        Assert.Equal(controlFill, meetingSurface.Background);
+        Assert.Equal(new Thickness(10, 7, 10, 7), meetingSurface.Padding);
+        Assert.Equal(Visibility.Visible, meetingBar.Visibility);
+        Assert.Equal(Visibility.Visible, meetingIcon.Visibility);
+        Assert.Same(calendarIcon, meetingIcon.Data);
+
+        var taskSurface = Inside<Border>(taskRow).Single(b => b.Name == "RowSurface");
+        var taskBar = Inside<Border>(taskRow).Single(b => b.Name == "MeetingAccentBar");
+        var taskIcon = Inside<Icon>(taskRow).Single(i => i.Name == "MeetingIcon");
+        Assert.Equal(Brushes.Transparent, taskSurface.Background);
+        Assert.Equal(new Thickness(10, 5, 10, 5), taskSurface.Padding);
+        Assert.Equal(Visibility.Collapsed, taskBar.Visibility);
+        Assert.Equal(Visibility.Collapsed, taskIcon.Visibility);
+
+        // Shared Time column stays aligned across meeting and task rows.
+        Assert.Equal(t.At(t.Find<TextBlock>(meeting.TimeId)).X, t.At(t.Find<TextBlock>(task.TimeId)).X, 0.5);
+    });
+
+    [Fact]
+    public void Task_rows_in_schedule_and_wont_fit_open_detail_and_reorder_buttons_move_tasks() => Run(1, async t =>
+    {
+        await t.Show(1000, 700);
+
+        var taskLines = t.Vm.Lines.Where(l => !l.IsMeeting).ToList();
+        Assert.True(taskLines.Count >= 2);
+        var firstTask = taskLines[0];
+        var secondTask = taskLines[1];
+        var meeting = t.Vm.Lines.First(l => l.IsMeeting);
+        var wontFit = t.Vm.WontFit[0];
+
+        // Meeting rows have no task open or reorder buttons.
+        Assert.Null(t.FindOrNull<Button>(meeting.OpenId));
+        Assert.Null(t.FindOrNull<Button>(meeting.MoveUpId));
+        Assert.Null(t.FindOrNull<Button>(meeting.MoveDownId));
+
+        // Task rows in Remaining today and Won't fit today open TaskDetailView via OpenTaskCommand.
+        var opened = new List<Guid>();
+        t.Vm.DetailRequested += id => opened.Add(id);
+        var firstOpen = t.Find<Button>(firstTask.OpenId);
+        Assert.Same(t.Vm.OpenTaskCommand, firstOpen.Command);
+        firstOpen.Command.Execute(firstOpen.CommandParameter);
+        var wontFitOpen = t.Find<Button>(wontFit.OpenId);
+        wontFitOpen.Command.Execute(wontFitOpen.CommandParameter);
+        Assert.Equal([firstTask.TaskId!.Value, wontFit.TaskId!.Value], opened);
+
+        // Top task disables MoveUp and enables MoveDown; MoveDown swaps it with the second task.
+        var firstUp = t.Find<Button>(firstTask.MoveUpId);
+        var firstDown = t.Find<Button>(firstTask.MoveDownId);
+        Assert.False(firstUp.IsEnabled);
+        Assert.True(firstDown.IsEnabled);
+
+        firstDown.Command.Execute(firstDown.CommandParameter);
+        await t.Settle();
+
+        var afterDown = t.Vm.Lines.Where(l => !l.IsMeeting).ToList();
+        Assert.Equal(secondTask.TaskId, afterDown[0].TaskId);
+        Assert.Equal(firstTask.TaskId, afterDown[1].TaskId);
+
+        // MoveUp on the moved task restores the original order.
+        var movedUp = t.Find<Button>(afterDown[1].MoveUpId);
+        Assert.True(movedUp.IsEnabled);
+        movedUp.Command.Execute(movedUp.CommandParameter);
+        await t.Settle();
+
+        var afterUp = t.Vm.Lines.Where(l => !l.IsMeeting).ToList();
+        Assert.Equal(firstTask.TaskId, afterUp[0].TaskId);
+        Assert.Equal(secondTask.TaskId, afterUp[1].TaskId);
+    });
+
     private sealed class Morning : TimeProvider
     {
         public static readonly DateTimeOffset Now = new(2026, 12, 14, 9, 0, 0, TimeSpan.Zero);

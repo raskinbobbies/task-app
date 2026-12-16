@@ -33,14 +33,18 @@ public class WideNowTests
         var column = t.Find<FrameworkElement>(null, "ContentColumn");
         Assert.Equal(WideLayout.NowCanvas, column.ActualWidth, 0.5);
 
-        // Clean top bar: Quick wins in header before Refresh and Menu; duplicate triage link and footer hint hidden.
-        var quickWins = t.Find<FrameworkElement>(null, "QuickWinsToggle");
+        // Clean top bar: Triage button in header before Refresh and Menu; Quick wins and footer hint gone.
+        var triage = t.Find<Button>("Header.Triage");
         var refresh = t.Find<Button>("Header.Refresh");
         var menu = t.Find<Button>("Header.Menu");
-        Assert.True(t.At(quickWins).X < t.At(refresh).X);
-        Assert.True(Math.Abs(t.At(quickWins).Y - t.At(refresh).Y) < 12);
-        Assert.DoesNotContain(t.Visible<FrameworkElement>(), e => e.Name == "CaptureHint");
-        Assert.DoesNotContain(t.Visible<FrameworkElement>(), e => e.Name == "TriageLinkHost");
+        Assert.Equal("Triage", triage.Content);
+        Assert.True(t.At(triage).X < t.At(refresh).X);
+        Assert.True(Math.Abs(t.At(triage).Y - t.At(refresh).Y) < 12);
+        Assert.DoesNotContain(t.Visible<FrameworkElement>(), e => e.Name is "CaptureHint" or "QuickWinsToggle");
+
+        // Hero card offers Details and Ask Copilot about this directly.
+        Assert.NotNull(t.Find<Button>("Now.Details"));
+        Assert.NotNull(t.Find<Button>("Now.AskCopilot"));
 
         // Hero title uses larger hero scale; card drops its outer shadow; Up next sits directly underneath.
         var summary = t.Find<TextBlock>("Now.Summary");
@@ -101,6 +105,27 @@ public class WideNowTests
         await t.Settle();
         Assert.DoesNotContain(t.Visible<FrameworkElement>(), e => AutomationProperties.GetAutomationId(e) == "Now.ContextPreview");
         Assert.False(t.Window.NowView.FindName("UpNextSection") is UIElement { IsVisible: true });
+    });
+
+    [Fact]
+    public void Now_Details_and_Ask_Copilot_open_task_detail_and_Back_returns_to_Now() => Run(async t =>
+    {
+        t.Add(2);
+        await t.Show(1280, 800);
+        var top = t.Vm.TopId!.Value;
+
+        t.Find<Button>("Now.Details").Command!.Execute(null);
+        await t.Until(() => t.Window.Screen == Screen.Detail);
+        Assert.Equal(top, t.Detail.OpenId);
+        Assert.False(t.Detail.Ask?.IsOpen == true);
+
+        await t.Detail.CloseCommand.ExecuteAsync(null);
+        await t.Until(() => t.Window.Screen == Screen.Now);
+
+        t.Find<Button>("Now.AskCopilot").Command!.Execute(null);
+        await t.Until(() => t.Window.Screen == Screen.Detail);
+        Assert.Equal(top, t.Detail.OpenId);
+        Assert.True(t.Detail.Ask?.IsOpen);
     });
 
     [Fact]
@@ -300,18 +325,18 @@ public class WideNowTests
         await t.Show(1280, 700);
         var start = t.Find<Button>("Now.Start");
         Keyboard.Focus(start);
-        var at = Buttons(t);
 
         await t.Key(Key.F5);
         await t.Key(Key.F5); // the first is still running: nothing
         Assert.Equal(1, t.Actions.Checks);
         Assert.False(t.Find<Button>("Header.Refresh").IsEnabled);
         Assert.Same(start, Keyboard.FocusedElement);
-        Assert.Equal(at, Buttons(t));
+        Assert.Contains(t.Visible<TextBlock>(), x => x.Text == StatusViewModel.CheckingText);
 
         t.Actions.Running.SetResult();
         await t.Settle();
         Assert.True(t.Find<Button>("Header.Refresh").IsEnabled);
+        Assert.Contains(t.Visible<TextBlock>(), x => x.Text == StatusViewModel.CheckedNoNewText);
         Assert.False(t.Vm.IsRunning);
     });
 
@@ -404,6 +429,7 @@ public class WideNowTests
             Vm = new NowViewModel(Core, TimeProvider.System);
             Vm.UseReplyPanel(new NoCopilot(), _ => null); // as the app does: the closed panel takes no Tab stops
             Detail = new TaskDetailViewModel(Core, TimeProvider.System);
+            Detail.UseCopilot(new NoCopilot());
             Status = new StatusViewModel(Actions, new Model());
             Reading = new ReadingViewModel(TimeProvider.System, _ => { }, _ => { }, (_, _) => new NoHandle());
             Status.UseReading(Reading);
@@ -444,6 +470,7 @@ public class WideNowTests
             };
             Window.SetDetail(Detail);
             Vm.DetailRequested += id => _ = Window.ShowDetail(id);
+            Vm.AskCopilotRequested += id => _ = Window.ShowDetail(id, openAsk: true);
             Window.Show();
             (Window.Width, Window.Height) = (width, height);
             await Window.SwitchTo(Screen.Now);

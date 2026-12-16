@@ -5,6 +5,7 @@ using System.Windows.Automation.Peers;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
+using System.Windows.Media;
 using System.Windows.Threading;
 using TaskApp.Ui.Plan;
 
@@ -100,12 +101,63 @@ public partial class PlanView : UserControl
             return;
         }
         if (Keyboard.FocusedElement is TextBoxBase) return;
+        var key = e.Key == Key.System ? e.SystemKey : e.Key;
+        if (Keyboard.Modifiers == ModifierKeys.Alt && key is Key.Up or Key.Down &&
+            (Keyboard.FocusedElement as FrameworkElement)?.DataContext is PlanRow { IsTask: true, TaskId: { } taskId } row)
+        {
+            var canMove = key == Key.Up ? row.CanMoveUp : row.CanMoveDown;
+            if (canMove)
+            {
+                var suffix = FocusSuffix(Keyboard.FocusedElement as FrameworkElement, row);
+                (key == Key.Up ? vm.MoveTaskUpCommand : vm.MoveTaskDownCommand).Execute(row);
+                RestoreTaskFocus(taskId, suffix);
+            }
+            e.Handled = true;
+            return;
+        }
         var undo = (e.Key == Key.Z && Keyboard.Modifiers == ModifierKeys.Control) ||
                    (e.Key == Key.U && Keyboard.Modifiers == ModifierKeys.None);
         if (undo) vm.WrapUp.UndoCommand.Execute(null);
         else if (e.Key == Key.C && Keyboard.Modifiers == ModifierKeys.None) vm.WrapUp.CarryOverCommand.Execute(null);
         else return;
         e.Handled = true;
+    }
+
+    private void OnReorderClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button { DataContext: PlanRow { TaskId: { } taskId } row } button)
+            RestoreTaskFocus(taskId, FocusSuffix(button, row));
+    }
+
+    private static string FocusSuffix(FrameworkElement? element, PlanRow row)
+    {
+        var id = element is null ? null : AutomationProperties.GetAutomationId(element);
+        if (id == row.MoveUpId) return ".MoveUp";
+        if (id == row.MoveDownId) return ".MoveDown";
+        return ".Open";
+    }
+
+    private void RestoreTaskFocus(Guid taskId, string suffix)
+    {
+        Shell.DeferredFocus.InActiveWindow(this, () =>
+        {
+            var target = FindTaskButton(this, taskId, suffix) ?? FindTaskButton(this, taskId, ".Open");
+            if (Shell.DeferredFocus.CanReturnTo(target, this)) Keyboard.Focus(target!);
+        }, DispatcherPriority.Loaded);
+    }
+
+    private static Button? FindTaskButton(DependencyObject root, Guid taskId, string suffix)
+    {
+        for (var i = 0; i < VisualTreeHelper.GetChildrenCount(root); i++)
+        {
+            var child = VisualTreeHelper.GetChild(root, i);
+            if (child is Button { DataContext: PlanRow row, IsVisible: true, IsEnabled: true } button &&
+                row.TaskId == taskId &&
+                AutomationProperties.GetAutomationId(button) == row.AutomationId + suffix)
+                return button;
+            if (FindTaskButton(child, taskId, suffix) is { } found) return found;
+        }
+        return null;
     }
 
     /// <summary>A prep box that closed with focus in it (Esc) gives it to its row's icon, which opens it again.</summary>

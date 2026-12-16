@@ -660,7 +660,7 @@ public class CloseOnReplyTests : IDisposable
 
         var task = svc.Ingest(m, Fx.Ask(m)).Task!;
 
-        Assert.Equal(task.CreatedAt, task.LastTouchedAt);
+        Assert.Equal(m.ReceivedAt, task.LastTouchedAt); // the ask's own time, not the read time
         Assert.False(task.OwnerHasActed);
     }
 
@@ -738,7 +738,7 @@ public class CloseOnReplyTests : IDisposable
 
     /// <summary>The audit as a check on the code: only these places in <c>src</c> assign <c>LastTouchedAt</c>.</summary>
     [Fact]
-    public void Only_three_places_in_TaskService_assign_last_touched_and_each_is_an_owner_path()
+    public void Only_four_places_in_TaskService_assign_last_touched_and_each_is_an_owner_path()
     {
         var root = AppContext.BaseDirectory;
         while (!File.Exists(Path.Combine(root, "TaskApp.sln"))) root = Path.GetDirectoryName(root)!;
@@ -749,13 +749,14 @@ public class CloseOnReplyTests : IDisposable
                 if (assign.IsMatch(line) && !line.TrimStart().StartsWith("///", StringComparison.Ordinal))
                     found.Add($"{Path.GetFileName(file)}: {line.Trim()}");
 
-        // TaskService: the creation (CreatedAt's own value), Restore (Undo puts one back) and Act (every owner action).
+        // TaskService: the creation (the ask's own time, clamped to now), Restore (Undo puts one back), Act (every owner action) and
+        // a triage Keep that leaves a chase standing.
         // TaskService.Waiting: a waiting task's creation, the same one clock read. TaskStore: the row, written as given,
         // and read back. Nothing else.
-        Assert.Equal(3, found.Count(f => f.StartsWith("TaskService.cs", StringComparison.Ordinal)));
+        Assert.Equal(4, found.Count(f => f.StartsWith("TaskService.cs", StringComparison.Ordinal)));
         Assert.Equal(["TaskService.Waiting.cs: LastTouchedAt = now,"],
             found.Where(f => f.StartsWith("TaskService.Waiting.cs", StringComparison.Ordinal)));
-        Assert.Contains(found, f => f.Contains("LastTouchedAt = now", StringComparison.Ordinal));
+        Assert.Contains(found, f => f.Contains("LastTouchedAt = message.ReceivedAt < now", StringComparison.Ordinal));
         Assert.Contains(found, f => f.Contains("LastTouchedAt = before.LastTouchedAt", StringComparison.Ordinal));
         Assert.Contains(found, f => f.Contains("with { LastTouchedAt = UtcNow }", StringComparison.Ordinal));
         Assert.DoesNotContain(found, f => !f.StartsWith("TaskService.", StringComparison.Ordinal) && !f.StartsWith("TaskStore.cs", StringComparison.Ordinal));

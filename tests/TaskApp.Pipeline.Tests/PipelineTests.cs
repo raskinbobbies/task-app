@@ -460,23 +460,24 @@ public sealed class LoopTests
 public sealed class RunPolicyTests
 {
     [Fact]
-    public void Runs_on_power_or_when_idle_or_after_run_now()
+    public void Runs_on_power_or_after_run_now_and_stays_paused_when_idle_on_battery()
     {
         var clock = new FakeClock(Fx.Start);
         var sys = new FakeConditions { OnAcPower = false, IdleFor = TimeSpan.FromMinutes(2) };
-        var policy = new ConditionsRunPolicy(sys, TimeSpan.FromMinutes(5), clock);
+        var policy = new ConditionsRunPolicy(sys, clock);
 
-        Assert.False(policy.Evaluate().Allowed);
-        sys.IdleFor = TimeSpan.FromMinutes(5);
-        Assert.Equal("Idle", policy.Evaluate().Reason);
+        Assert.Equal(RunDecision.No(ConditionsRunPolicy.OnBattery), policy.Evaluate());
+        sys.IdleFor = TimeSpan.FromHours(2);
+        Assert.Equal(RunDecision.No(ConditionsRunPolicy.OnBattery), policy.Evaluate());
+
         sys.IdleFor = TimeSpan.Zero;
         sys.OnAcPower = true;
-        Assert.Equal("On power", policy.Evaluate().Reason);
+        Assert.Equal(RunDecision.Yes("On power"), policy.Evaluate());
 
         sys.OnAcPower = false;
         policy.RunNow(TimeSpan.FromMinutes(10));
-        Assert.Equal("Run now", policy.Evaluate().Reason);
+        Assert.Equal(RunDecision.Yes("Run now"), policy.Evaluate());
         clock.Advance(TimeSpan.FromMinutes(10));
-        Assert.False(policy.Evaluate().Allowed);
+        Assert.Equal(RunDecision.No(ConditionsRunPolicy.OnBattery), policy.Evaluate());
     }
 }

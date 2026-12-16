@@ -670,6 +670,12 @@
             </Setter.Value>
         </Setter>
     </Style>
+    <Style TargetType="GroupBox">
+        <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+    </Style>
+    <Style TargetType="ui:NamedSide">
+        <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+    </Style>
 
     <!-- ===== Popups: tooltips and menus float on a card with a drawn shadow (Shadow.Popup, per theme) on a sibling
          border, never the system shadow. HasDropShadow=True keeps the popup window transparent around the margin. ===== -->

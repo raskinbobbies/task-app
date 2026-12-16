@@ -25,6 +25,26 @@ public class TriageViewModelTests : IDisposable
     }
 
     [Fact]
+    public async Task RemainingCount_raises_PropertyChanged_on_start_decide_and_undo()
+    {
+        _h.Add("First", TaskState.New, daysAgo: 2);
+        _h.Add("Second", TaskState.New, daysAgo: 1);
+        var vm = Vm();
+        var observed = new List<int>();
+        vm.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(TriageViewModel.RemainingCount))
+                observed.Add(vm.RemainingCount);
+        };
+
+        await vm.StartAsync();
+        await vm.KeepCommand.ExecuteAsync();
+        await vm.UndoCommand.ExecuteAsync();
+
+        Assert.Equal([2, 1, 2], observed);
+    }
+
+    [Fact]
     public async Task Keep_snooze_not_for_me_apply_in_order_and_finish()
     {
         var a = _h.Add("A", TaskState.New, daysAgo: 3);

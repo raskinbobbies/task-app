@@ -4,7 +4,7 @@ using TaskApp.Ui.Rituals;
 
 namespace TaskApp.Ui.Tests;
 
-/// <summary>"Asked again" tab and badge across All tasks, Now and triage. Fictional data only.</summary>
+/// <summary>"Asked again" floating, filter chip, and amber badges across All tasks, Detail, Now and Triage. Fictional data only.</summary>
 public class AllTasksAskedAgainTests : IDisposable
 {
     private readonly Harness _h = new(new CoreOptions { TrackWaiting = true });
@@ -27,7 +27,7 @@ public class AllTasksAskedAgainTests : IDisposable
     }
 
     [Fact]
-    public async Task Tab_lists_chased_open_tasks_newest_chase_first_while_keeping_them_in_Tasks()
+    public async Task Chased_tasks_float_to_top_newest_first_and_filter_chip_narrows_to_chased_only()
     {
         var older = Chased("Send budget draft", "Sam Rivers", TimeSpan.FromDays(2));
         var newer = Chased("Confirm vendor date", "Jo Park", TimeSpan.FromHours(1));
@@ -45,27 +45,37 @@ public class AllTasksAskedAgainTests : IDisposable
         vm.ShowTask += _shown.Add;
         await vm.OpenAsync();
 
-        Assert.Equal((2, "Asked again (2)", "Asked again, 2 tasks"), (vm.AskedAgainCount, vm.AskedAgainTabLabel, vm.AskedAgainTabName));
-        // Chased tasks stay in Tasks too, with their badge flags and Narrator names.
-        Assert.Contains(vm.Rows, r => r.Id == newer.Id && r.IsAskedAgain && r.AskedAgainSpoken == "Asked again by Jo Park, today");
-        Assert.Contains(vm.Rows, r => r.Id == older.Id && r.IsAskedAgain && r.AskedAgainSpoken == "Asked again by Sam Rivers, 2 days ago");
-        Assert.Contains(vm.Rows, r => r.Id == plain.Id && !r.IsAskedAgain && r.AskedAgainSpoken is null);
+        Assert.Equal((2, true, "Asked again (2)", "Asked again, 2 tasks"),
+            (vm.AskedAgainCount, vm.ShowAskedAgainFilter, vm.AskedAgainFilterLabel, vm.AskedAgainFilterName));
+        // Chased tasks float to the top (newest chase first), followed by remaining open tasks.
+        Assert.Equal([newer.Id, older.Id, plain.Id], vm.Rows.Select(r => r.Id));
+        Assert.Equal([newer.Id, older.Id, plain.Id], vm.ListRows.Select(r => r.Id));
+        Assert.True(vm.Rows[0].IsAskedAgain);
+        Assert.Equal("Asked again by Jo Park, today", vm.Rows[0].AskedAgainSpoken);
+        Assert.True(vm.Rows[1].IsAskedAgain);
+        Assert.Equal("Asked again by Sam Rivers, 2 days ago", vm.Rows[1].AskedAgainSpoken);
+        Assert.False(vm.Rows[2].IsAskedAgain);
+        Assert.Null(vm.Rows[2].AskedAgainSpoken);
 
-        vm.SetTab(AllTasksTab.AskedAgain);
-        Assert.True(vm.ShowAskedAgainTab);
+        // Toggling the filter chip shows only chased tasks; toggling again restores all open tasks.
+        vm.AskedAgainOnly = true;
+        Assert.Equal([newer.Id, older.Id], vm.Rows.Select(r => r.Id));
         Assert.Equal([newer.Id, older.Id], vm.ListRows.Select(r => r.Id));
         Assert.StartsWith("Asked again by Jo Park, today.", vm.ListRows[0].SpokenName);
         Assert.Equal((newer.Id, newer.Id), (vm.SelectedId, _shown[^1]));
+
+        vm.AskedAgainOnly = false;
+        Assert.Equal([newer.Id, older.Id, plain.Id], vm.Rows.Select(r => r.Id));
     }
 
     [Fact]
-    public async Task Any_owner_action_clears_a_task_from_Asked_again_and_count_hides_at_zero()
+    public async Task Any_owner_action_clears_a_task_from_Asked_again_and_chip_hides_at_zero()
     {
         var first = Chased("Send budget draft", "Sam Rivers", TimeSpan.FromHours(1));
         var second = Chased("Confirm vendor date", "Jo Park", TimeSpan.FromHours(2));
         var vm = new AllTasksViewModel(_h.Core, clock: _h.Clock, debounce: TimeSpan.Zero);
         await vm.OpenAsync();
-        vm.SetTab(AllTasksTab.AskedAgain);
+        vm.AskedAgainOnly = true;
         Assert.Equal(2, vm.AskedAgainCount);
 
         // Owner comment clears ChasedSinceTouched (LastTouchedAt moves to now).
@@ -73,35 +83,36 @@ public class AllTasksAskedAgainTests : IDisposable
         _h.Service.AddComment(first.Id, "Working on it");
         await vm.RefreshAsync();
         Assert.Equal([second.Id], vm.AskedAgainRows.Select(r => r.Id));
-        Assert.Equal("Asked again (1)", vm.AskedAgainTabLabel);
-        Assert.Equal("Asked again, 1 task", vm.AskedAgainTabName);
+        Assert.Equal("Asked again (1)", vm.AskedAgainFilterLabel);
+        Assert.Equal("Asked again, 1 task", vm.AskedAgainFilterName);
 
-        // Done clears the last one; count hides and Undo restores it.
+        // Done clears the last one; Undo restores it.
         await vm.DoneCommand.ExecuteAsync(vm.ListRows[0].Row);
         Assert.Equal((0, "Asked again", "Asked again", true, "Nothing asked again."),
-            (vm.AskedAgainCount, vm.AskedAgainTabLabel, vm.AskedAgainTabName, vm.IsEmpty, vm.EmptyText));
+            (vm.AskedAgainCount, vm.AskedAgainFilterLabel, vm.AskedAgainFilterName, vm.IsEmpty, vm.EmptyText));
+        // Clearing the filter when count is 0 hides the chip.
+        vm.AskedAgainOnly = false;
+        Assert.False(vm.ShowAskedAgainFilter);
         await vm.UndoCommand.ExecuteAsync(null);
         Assert.Equal([second.Id], vm.AskedAgainRows.Select(r => r.Id));
+        Assert.True(vm.ShowAskedAgainFilter);
     }
 
     [Fact]
-    public async Task Search_contact_filter_and_JumpToAskedAgain_work_on_the_tab()
+    public async Task Search_and_contact_filter_combine_with_Asked_again_filter()
     {
         var sam = new Contact { Id = Guid.NewGuid(), DisplayName = "Sam Rivers", CreatedAt = Harness.Wed10am, UpdatedAt = Harness.Wed10am };
         new ContactStore(_h.Store).Add(sam);
         var a = Chased("Send budget draft", "Sam Rivers", TimeSpan.FromHours(1));
         _h.Store.Save(a with { ContactId = sam.Id });
-        var b = Chased("Confirm vendor date", "Jo Park", TimeSpan.FromHours(2));
+        Chased("Confirm vendor date", "Jo Park", TimeSpan.FromHours(2));
 
         var vm = new AllTasksViewModel(_h.Core, clock: _h.Clock, debounce: TimeSpan.Zero);
-        vm.ShowTask += _shown.Add;
         await vm.OpenAsync();
-
-        vm.JumpToAskedAgain(b.Id);
-        Assert.Equal((AllTasksTab.AskedAgain, b.Id, b.Id), (vm.Tab, vm.SelectedId, _shown[^1]));
+        vm.AskedAgainOnly = true;
 
         await vm.SetSearchAsync("budget");
-        Assert.Equal([a.Id], vm.AskedAgainRows.Select(r => r.Id));
+        Assert.Equal([a.Id], vm.Rows.Select(r => r.Id));
         Assert.Equal("1 open task found", vm.ResultSpoken);
         await vm.SetSearchAsync("zebra");
         Assert.Equal("Nothing asked again matches \u201czebra\u201d.", vm.EmptyText);
@@ -109,13 +120,13 @@ public class AllTasksAskedAgainTests : IDisposable
 
         var choice = vm.Contacts.Single(c => c.Id == sam.Id);
         await vm.ChooseAsync(choice);
-        Assert.Equal([a.Id], vm.AskedAgainRows.Select(r => r.Id));
+        Assert.Equal([a.Id], vm.Rows.Select(r => r.Id));
     }
 
     [Fact]
-    public async Task Now_and_triage_view_models_expose_badge_and_Narrator_name_without_duplicating_nudge()
+    public async Task Now_Detail_and_Triage_view_models_expose_badge_and_Narrator_name()
     {
-        Chased("Send budget draft", "Sam Rivers", TimeSpan.FromHours(1));
+        var chased = Chased("Send budget draft", "Sam Rivers", TimeSpan.FromHours(1));
         var now = new NowViewModel(_h.Core, _h.Clock);
         await now.RefreshAsync();
         Assert.True(now.ShowNudge);
@@ -124,8 +135,19 @@ public class AllTasksAskedAgainTests : IDisposable
         Assert.Equal("Asked again by Sam Rivers, today", now.AskedAgainSpoken);
         Assert.Equal("Sam Rivers · today", now.AskedAgainDetail);
 
+        // TaskDetailViewModel shows the amber pill + detail for open chased tasks, hidden after Done.
+        var detail = new TaskDetailViewModel(_h.Core, _h.Clock);
+        await detail.OpenAsync(chased.Id);
+        Assert.True(detail.ShowAskedAgain);
+        Assert.Equal("Asked again by Sam Rivers, today", detail.AskedAgainSpoken);
+        Assert.Equal("Sam Rivers · today", detail.AskedAgainDetail);
+
         // Non-chased aged nudge keeps plain nudge pill and no Asked again badge.
         _h.Service.Done(now.TopId!.Value);
+        await detail.RefreshAsync();
+        Assert.False(detail.ShowAskedAgain);
+        Assert.Equal(string.Empty, detail.AskedAgainDetail);
+
         _h.Add("Old task", daysAgo: 4);
         await now.RefreshAsync();
         Assert.True(now.ShowNudge);
@@ -147,7 +169,7 @@ public class AllTasksAskedAgainTests : IDisposable
     }
 
     [Fact]
-    public async Task New_ask_after_done_appears_in_Asked_again_tab_and_triage_until_acted_on()
+    public async Task New_ask_after_done_floats_in_All_tasks_and_shows_in_triage_until_acted_on()
     {
         var done = _h.Add("Send Q1 draft", requester: "Sam Rivers", daysAgo: 4);
         _h.Store.Save(done with { ConversationId = "thread-1" });
@@ -172,6 +194,10 @@ public class AllTasksAskedAgainTests : IDisposable
 
         _h.Clock.Advance(TimeSpan.FromMinutes(5));
         await triage.KeepCommand.ExecuteAsync(null);
+        await vm.RefreshAsync();
+        Assert.Single(vm.AskedAgainRows, r => r.Id == follow.Id); // a triage Keep leaves the mark standing
+
+        _h.Service.Touch(follow.Id); // Start
         await vm.RefreshAsync();
         Assert.Empty(vm.AskedAgainRows);
     }

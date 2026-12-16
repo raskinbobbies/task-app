@@ -47,6 +47,7 @@ public partial class App : Application
     private RitualSchedule? _rituals;
     private AppSync? _sync;
     private ReadingViewModel? _reading;
+    private readonly TriageScanNotifier _triageNotifier = new();
     private string _nowTip = "Task";
     /// <summary>Ends an expired "Pause reading mail" (checked every 15 s).</summary>
     private readonly DispatcherTimer _readingTimer = new() { Interval = TimeSpan.FromSeconds(15) };
@@ -145,6 +146,8 @@ public partial class App : Application
         StartUsageLog();
 
         var core = _core = new CoreGateway(new TaskService(OpenStore(), CoreSettings.OptionsFor(settings), Clock, AppLog.Write));
+        // Seed existing triage IDs before background sync starts so startup never fires a "new asks" balloon.
+        _triageNotifier.Observe(core.Service.TriageQueue().Select(t => t.Id), viewingActiveTriage: false);
         // The one-time contacts backfill, off the UI thread. It logs its own failures; this catches the store's.
         _ = core.RunAsync(s => { s.StartContacts(); return 0; }).ContinueWith(
             t => AppLog.Error("contacts start", t.Exception!.GetBaseException()), TaskContinuationOptions.OnlyOnFaulted);
@@ -158,6 +161,11 @@ public partial class App : Application
         if (_storeTemporary) _now.MarkStoreTemporary();
         // A test switch in use shows in the tray, so a stray TASK_NOW or --fake-* can't go unnoticed.
         _now.TrayTooltipChanged += text => { _nowTip = text; ApplyTrayTooltip(); };
+        _now.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName is nameof(NowViewModel.TriageCount) or "" or null)
+                _tray?.SetTriageCount(_now.TriageCount);
+        };
         // Never steal focus when the timer ends: a quiet balloon and a taskbar flash; the owner comes back by choice.
         _now.FocusEnded += () =>
         {
@@ -204,8 +212,10 @@ public partial class App : Application
                 if (_main?.Screen == Screen.Week) await week.RefreshAsync();
                 if (_main?.Screen is Screen.Plan or Screen.EndOfDay && _plan is not null) await _plan.RefreshAsync();
                 if (_main?.Screen == Screen.Copilot) await copilot.LoadAsync();
+                if (_main?.Screen == Screen.Contacts && _contactsPage is not null) await _contactsPage.RefreshAsync();
                 if (_main?.ShowsTask == true && _detailVm is { } detailVm) await detailVm.RefreshAsync();
                 if (_contactsVm is { } contacts) await contacts.RefreshAsync();
+                await NotifyNewTriageAsync();
             }
             catch (OperationCanceledException) { } // quitting: not an error
             catch (Exception ex) { AppLog.Error("refresh after a change", ex); }
@@ -244,6 +254,7 @@ public partial class App : Application
         triage.UseMail(id => _sync?.Session.Host?.SubjectOf(id), mailOpener);
         _now.UseReplyPanel(copilotHost, id => _sync?.Session.Host?.MailOf(id)); // Draft a reply: a prompt to copy into Copilot; Task writes no draft
         triage.UsePreview(_sync.CanOpenMail ? _sync : null); // a live read of the card's mail; a fake-mail run has none
+        _now.UsePreview(_sync.CanOpenMail ? _sync : null);
         // "Show my reply" needs an opener even in a fake-mail run (which has no mailbox): its own writes the id it was asked for.
         _now.UseMailOpener(mailOpener, mailOpener ?? (_seams.FakeMailDir is { } fakeDir ? new RecordingMailOpener(fakeDir) : null));
         // The contacts page's Chase opens sent mail the same way (and a fake-mail run records it, as for the list).
@@ -254,14 +265,18 @@ public partial class App : Application
         _main.AddTaskRequested += ShowQuickCapture;
         _main.WeekRequested += () => OpenScreen(Screen.Week);
         _main.SetCopilot(copilot);
+        var contactsPage = _contactsPage = new ContactsPageViewModel(core);
+        _main.SetContacts(contactsPage);
         _main.CopilotRequested += () => OpenScreen(Screen.Copilot);
         _main.SettingsRequested += ShowSettings;
         // The task page: from a Now menu item or an All tasks row. A change elsewhere refreshes it while it shows.
         var detail = _detailVm = new TaskDetailViewModel(core, Clock);
         detail.UseMailOpener(mailOpener);
+        detail.UsePreview(_sync.CanOpenMail ? _sync : null);
         detail.UseCopilot(copilotHost); // Ask Copilot about this: Copy and Paste by the owner's click; Task never calls Copilot
         _main.SetDetail(detail);
         _now.DetailRequested += id => _ = _main.ShowDetail(id);
+        _now.AskCopilotRequested += id => _ = _main.ShowDetail(id, openAsk: true);
         allTasks.DetailRequested += id => _ = _main.ShowDetail(id);
         week.DetailRequested += id => _ = _main.ShowDetail(id);
         // Today (unified Plan my day + End of day): reads the calendar, ranking, and done/carry-over state.
@@ -941,6 +956,17 @@ public partial class App : Application
         _main.ShowAndActivate();
     }
 
+    /// <summary>Quiet tray balloon when a background scan adds newly extracted triage items (never on startup,
+    /// never while active Triage is already shown, and never during TASK_DATA_DIR test runs).</summary>
+    private async Task NotifyNewTriageAsync()
+    {
+        if (_quitting || _core is null) return;
+        var ids = await _core.RunAsync(s => s.TriageQueue().Select(t => t.Id).ToList());
+        var viewingActiveTriage = _main is { IsActive: true, Screen: Screen.Triage };
+        if (_triageNotifier.Observe(ids, viewingActiveTriage) is { } message && !AppPaths.Current.IsOverridden)
+            _tray?.ShowGentle("Task", message, () => Dispatcher.BeginInvoke(() => OpenScreen(Screen.Triage)));
+    }
+
     /// <summary>Checked every minute. Each ritual is offered once a day by a quiet balloon; neither opens or focuses
     /// the window by itself. (Triage can also be offered by the first window open, which the owner started.)</summary>
     private async void OfferRituals()
@@ -1009,6 +1035,7 @@ public partial class App : Application
 
     private ContactsWindow? _contacts;
     private ContactsViewModel? _contactsVm;
+    private ContactsPageViewModel? _contactsPage;
     private IMailOpener? _sentMailOpener;
     private AllTasksViewModel? _allTasks;
     private TaskDetailViewModel? _detailVm;

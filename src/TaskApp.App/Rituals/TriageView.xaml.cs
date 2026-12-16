@@ -17,6 +17,7 @@ public partial class TriageView : UserControl
     public TriageView()
     {
         InitializeComponent();
+        Switcher.CopilotRequested += () => CopilotRequested?.Invoke();
         (_snoozeLines, _doneLines) = (SnoozeButton.Content, DoneButton.Content);
         ShowPreview(wide: false);
         Pair.SizeChanged += (_, _) => FitCard();
@@ -32,12 +33,23 @@ public partial class TriageView : UserControl
             () => OpenButton.BringIntoView(new Rect(0, 0, OpenButton.ActualWidth, OpenButton.ActualHeight + 6)), DispatcherPriority.Loaded);
         OpenLatestButton.GotKeyboardFocus += (_, _) => Dispatcher.BeginInvoke(
             () => OpenLatestButton.BringIntoView(new Rect(0, 0, OpenLatestButton.ActualWidth, OpenLatestButton.ActualHeight + 6)), DispatcherPriority.Loaded);
+        // Disabling a focused Refresh button (running, or reading paused) drops focus to the window; repair it to the card after WPF clears it.
+        RefreshButton.IsEnabledChanged += (_, e) =>
+        {
+            if (e.NewValue is false) Dispatcher.BeginInvoke(() => Shell.DeferredFocus.RepairIfLost(this, () => MainAction), DispatcherPriority.Background);
+        };
         DataContextChanged += (_, e) =>
         {
             if (e.OldValue is TriageViewModel old) old.PropertyChanged -= OnVmChanged;
             if (e.NewValue is TriageViewModel vm) vm.PropertyChanged += OnVmChanged;
         };
     }
+
+    /// <summary>The segmented switcher's "Ask Copilot" tab was clicked.</summary>
+    public event Action? CopilotRequested;
+
+    /// <summary>Updates the "Email (N)" count on the segmented switcher.</summary>
+    public void SetEmailCount(int count) => Switcher.SetEmailCount(count);
 
     private TriageViewModel? Vm => DataContext as TriageViewModel;
 
@@ -161,10 +173,10 @@ public partial class TriageView : UserControl
         if (MainAction is { } target) Shell.DeferredFocus.InActiveWindow(this, target);
     }
 
-    // Paused: the card offers Keep going, so a stray Enter or Space doesn't leave the sitting; finished and empty have only Back (or the heading in wide mode).
+    // Paused: the card offers Keep going, so a stray Enter or Space doesn't leave the sitting; finished and empty have Back.
     public IInputElement? MainAction => Vm is not { } vm ? null
         : vm.IsPaused ? KeepGoingButton
-        : vm.CanGoBack ? (BackButton.Visibility == Visibility.Visible ? BackButton : TriageHeading)
+        : vm.CanGoBack ? BackButton
         : KeepButton;
 
     // No focus move after "Open in Outlook": focus stays on the link, so a held or double Enter on coming back can only
@@ -186,6 +198,12 @@ public partial class TriageView : UserControl
         if (Vm is not { } vm) return;
         if (e.Key == Key.Z && Keyboard.Modifiers == ModifierKeys.Control) { vm.UndoCommand.Execute(null); e.Handled = true; return; }
         if (Keyboard.Modifiers != ModifierKeys.None) return;
+        if (e.Key == Key.F5)
+        {
+            if (RefreshButton.Command is { } check && check.CanExecute(null)) check.Execute(null);
+            e.Handled = true;
+            return;
+        }
         switch (e.Key)
         {
             case Key.K: vm.KeepCommand.Execute(null); break;

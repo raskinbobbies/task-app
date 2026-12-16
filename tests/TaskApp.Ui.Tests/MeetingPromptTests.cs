@@ -97,12 +97,21 @@ public class MeetingPromptTests
     }
 
     [Fact]
-    public async Task Newer_meeting_replaces_an_untouched_prompt_but_not_one_in_use()
+    public async Task Open_prompt_is_never_overwritten_until_closed()
     {
         var (vm, _, _) = Make();
-        await vm.ShowAsync(Review);
+        Assert.True(await vm.ShowAsync(Review));
+        Assert.Equal(Review, vm.Meeting);
+
+        // Even while untouched, a newer meeting never overwrites an open prompt.
+        Assert.False(await vm.ShowAsync(Standup));
+        Assert.Equal(Review, vm.Meeting);
+
+        // Once closed, the next meeting can open.
+        vm.Dismiss();
         Assert.True(await vm.ShowAsync(Standup));
         Assert.Equal(Standup, vm.Meeting);
+
         vm.Text = "Follow up on the budget";
         Assert.False(await vm.ShowAsync(Review));
         Assert.Equal(Standup, vm.Meeting);
@@ -276,9 +285,10 @@ public class MeetingPromptTests
         Assert.Equal("Nothing", vm.DismissLabel);
         Assert.Contains(nameof(MeetingPromptViewModel.DismissLabel), changed);
 
+        vm.Dismiss();
         changed.Clear();
         var tentative = Review with { Tentative = true };
-        await vm.ShowAsync(tentative);
+        Assert.True(await vm.ShowAsync(tentative));
         Assert.Equal("Did you attend Design review? Any actions?", vm.Heading);
         Assert.Equal("Didn't attend", vm.DismissLabel);
         Assert.Contains(nameof(MeetingPromptViewModel.DismissLabel), changed);

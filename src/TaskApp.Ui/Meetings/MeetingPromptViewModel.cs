@@ -57,13 +57,13 @@ public static class MeetingCaptureFactory
 
 /// <summary>
 /// "Any actions from &lt;subject&gt;?" Non-modal: Add saves the text as a task, Nothing (or being ignored) hides it.
-/// One prompt at a time: a newer meeting replaces the shown one unless the owner has started typing, talking or a
-/// download (then the newer one is dropped, so nothing they wrote is lost).
+/// One prompt at a time: a newer meeting never replaces the open one; it is shown after the open one is saved or
+/// dismissed (the watcher offers it again on its next check).
 /// <para>
 /// Errors are fixed sentences per case (the details go to the log), never the raw exception message.
 /// </para>
 /// </summary>
-public sealed class MeetingPromptViewModel(ICaptureSink sink, IVoiceInput? voice, TimeProvider clock) : Observable
+public sealed class MeetingPromptViewModel(ICaptureSink sink, IVoiceInput? voice, TimeProvider clock) : Observable, IMeetingPromptHost
 {
     public const string NoMicrophone = "No microphone found. Plug one in, or type instead.";
     public const string MicrophoneBlocked =
@@ -88,6 +88,12 @@ public sealed class MeetingPromptViewModel(ICaptureSink sink, IVoiceInput? voice
 
     /// <summary>The prompt should hide (saved, Nothing, or ignored).</summary>
     public event Action? Closed;
+
+    event Action? IMeetingPromptHost.PromptClosed
+    {
+        add => Closed += value;
+        remove => Closed -= value;
+    }
 
     public MeetingEnded? Meeting => _meeting;
     public string Heading => _meeting?.Prompt ?? "";
@@ -151,10 +157,10 @@ public sealed class MeetingPromptViewModel(ICaptureSink sink, IVoiceInput? voice
     public bool IsBusy => _saving || Text.Trim().Length > 0
         || Mic is MicState.Recording or MicState.Transcribing or MicState.Downloading;
 
-    /// <summary>Shows the prompt for <paramref name="meeting"/>. False when the current one is in use and is kept.</summary>
+    /// <summary>Shows the prompt for <paramref name="meeting"/>. False when a prompt is already open (it is kept).</summary>
     public async Task<bool> ShowAsync(MeetingEnded meeting)
     {
-        if (IsOpen && IsBusy) return false;
+        if (IsOpen) return false; // never overwrite an open prompt; the watcher offers it again once this one closes
         _meeting = meeting;
         Text = "";
         ClearError();

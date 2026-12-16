@@ -6,6 +6,7 @@
              xmlns:ui="clr-namespace:TaskApp.App.Controls"
              xmlns:status="clr-namespace:TaskApp.App.Status"
              xmlns:sync="clr-namespace:TaskApp.Ui.Sync;assembly=TaskApp.Ui"
+             xmlns:local="clr-namespace:TaskApp.App.Now"
              Focusable="False">
     <!--
       Keys (only while the window is active and no text box has focus; NowViewModel.MapKey decides):
@@ -74,12 +75,13 @@
                     </StackPanel>
                 </StackPanel>
                 <StackPanel x:Name="HeaderRight" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,0,-6,0">
-                    <!-- Hidden in wide mode: the left sidebar already shows Triage with its count badge. -->
-                    <Border x:Name="TriageLinkHost">
-                        <Button Style="{StaticResource Button.Link}" ui:ButtonIcon.Data="{StaticResource Icon.Inbox}"
+                    <!-- Always shown in idle Now: "N to triage" when items wait, else a quiet "Triage" button (opens Triage + Ask Copilot). -->
+                    <Border x:Name="TriageLinkHost" Margin="0,0,4,0" VerticalAlignment="Center">
+                        <Button x:Name="TriageButton" Style="{StaticResource Button.Link}" ui:ButtonIcon.Data="{StaticResource Icon.Inbox}"
+                                AutomationProperties.AutomationId="Header.Triage"
                                 Command="{Binding OpenTriageCommand}" Content="{Binding TriageText}" ToolTip="Triage (T)"
                                 Visibility="{Binding ShowTriageLink, Converter={StaticResource Show}}"
-                                AutomationProperties.Name="{Binding TriageText, StringFormat='Open triage, {0}'}"/>
+                                AutomationProperties.Name="{Binding TriageSpoken}"/>
                     </Border>
                     <!-- Refresh: reads Outlook now instead of at the next 5-minute check. Off while one runs or reading is paused; the
                          reading line above the card says what it does. Never takes focus. -->
@@ -104,17 +106,9 @@
             </Grid>
         </Grid>
 
-        <!-- Narrow: switch and capture hint docked Bottom. Wide: hidden (Quick wins moves to HeaderRight; sidebar has Add task). -->
+        <!-- Narrow: capture hint docked Bottom. Wide: hidden (sidebar has Add task). -->
         <Grid x:Name="FooterBar" DockPanel.Dock="Bottom" KeyboardNavigation.TabIndex="3">
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="Auto"/>
-                <ColumnDefinition Width="*"/>
-            </Grid.ColumnDefinitions>
-            <ToggleButton x:Name="QuickWinsToggle" Style="{StaticResource Switch}" Content="Quick wins first" ToolTip="Quick wins first (Q)"
-                          IsChecked="{Binding EnergyLow}" HorizontalAlignment="Left"
-                          Visibility="{Binding ShowChrome, Converter={StaticResource Show}}"
-                          AutomationProperties.Name="Quick wins first"/>
-            <TextBlock x:Name="CaptureHint" Grid.Column="1" Style="{StaticResource Text.Hint}" Margin="12,0,0,0"
+            <TextBlock x:Name="CaptureHint" Style="{StaticResource Text.Hint}"
                        TextAlignment="Right" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
         </Grid>
 
@@ -226,15 +220,23 @@
                                  Background="Transparent" BorderBrush="Transparent" Foreground="{DynamicResource Brush.Muted}"
                                  VerticalScrollBarVisibility="Auto" AutomationProperties.Name="Note"
                                  Visibility="{Binding NoteShown, Converter={StaticResource Show}}"/>
-                        <!-- Mail tasks only (not captures or Teams): the full message is read in Outlook, never kept here. -->
-                        <WrapPanel Margin="-8,6,0,0" Visibility="{Binding CanOpenInOutlook, Converter={StaticResource Show}}">
-                            <Button Style="{StaticResource Button.Link}" AutomationProperties.AutomationId="Now.OpenInOutlook" Content="Open in Outlook"
-                                    ui:ButtonIcon.Data="{StaticResource Icon.ExternalLink}" Command="{Binding OpenInOutlookCommand}" Click="OnOpenInOutlookClick"/>
+                        <!-- Secondary task links: Outlook mail links (mail tasks only), plus Details and Ask Copilot about this. -->
+                        <WrapPanel Margin="-8,6,0,0">
+                            <StackPanel Orientation="Horizontal" Visibility="{Binding CanOpenInOutlook, Converter={StaticResource Show}}">
+                                <Button Style="{StaticResource Button.Link}" AutomationProperties.AutomationId="Now.OpenInOutlook" Content="Open in Outlook"
+                                        ui:ButtonIcon.Data="{StaticResource Icon.ExternalLink}" Command="{Binding OpenInOutlookCommand}" Click="OnOpenInOutlookClick"/>
+                                <TextBlock Text="·" VerticalAlignment="Center" Foreground="{DynamicResource Brush.Muted}" FontSize="{DynamicResource Font.Small}" IsHitTestVisible="False"/>
+                                <Button Style="{StaticResource Button.Link}" AutomationProperties.AutomationId="Now.OpenLatest" Content="Latest in thread"
+                                        Command="{Binding OpenLatestInThreadCommand}" Click="OnOpenInOutlookClick"
+                                        ToolTip="Open the newest email in this Outlook conversation"
+                                        AutomationProperties.Name="Open the latest email in this thread in Outlook"/>
+                                <TextBlock Text="·" VerticalAlignment="Center" Foreground="{DynamicResource Brush.Muted}" FontSize="{DynamicResource Font.Small}" IsHitTestVisible="False"/>
+                            </StackPanel>
+                            <Button Style="{StaticResource Button.Link}" AutomationProperties.AutomationId="Now.Details" Content="Details"
+                                    Command="{Binding OpenDetailCommand}" ToolTip="Open task details, status and timeline"/>
                             <TextBlock Text="·" VerticalAlignment="Center" Foreground="{DynamicResource Brush.Muted}" FontSize="{DynamicResource Font.Small}" IsHitTestVisible="False"/>
-                            <Button Style="{StaticResource Button.Link}" AutomationProperties.AutomationId="Now.OpenLatest" Content="Latest in thread"
-                                    Command="{Binding OpenLatestInThreadCommand}" Click="OnOpenInOutlookClick"
-                                    ToolTip="Open the newest email in this Outlook conversation"
-                                    AutomationProperties.Name="Open the latest email in this thread in Outlook"/>
+                            <Button Style="{StaticResource Button.Link}" AutomationProperties.AutomationId="Now.AskCopilot" Content="Ask Copilot about this"
+                                    Command="{Binding OpenAskCopilotCommand}" ToolTip="Ask Copilot for an update on this task"/>
                         </WrapPanel>
                         <!-- The mail behind the reply line (the owner's sent reply or the incoming reply on a waiting task), by its entry id; nothing is read. -->
                         <Button Style="{StaticResource Button.Link}" AutomationProperties.AutomationId="Now.ShowReply" Content="{Binding ShowReplyLabel}"
@@ -242,6 +244,8 @@
                                 HorizontalAlignment="Left" Margin="-8,6,0,0" Visibility="{Binding CanShowReply, Converter={StaticResource Show}}"/>
                         <TextBlock Style="{StaticResource Text.Hint}" Text="{Binding OpenMessage}" Margin="0,2,0,0" TextWrapping="Wrap"
                                    AutomationProperties.LiveSetting="Polite" Visibility="{Binding HasOpenMessage, Converter={StaticResource Show}}"/>
+                        <!-- The live start of the card's mail (or the ask a waiting card sent), in memory only. -->
+                        <local:MailPreviewCard x:Name="PreviewCard" DataContext="{Binding Preview}" Margin="0,12,0,0"/>
                         <WrapPanel Margin="0,20,0,-6" Style="{StaticResource OwedActions}">
                             <Grid Margin="0,0,6,6">
                                 <Button x:Name="StartButton" AutomationProperties.AutomationId="Now.Start" Style="{StaticResource Start.Primary}" Content="Start 10 min" ui:ButtonIcon.Data="{StaticResource Icon.Play}" ToolTip="Start 10 min (F or Enter)"
@@ -250,6 +254,7 @@
                                         Command="{Binding StartFocusCommand}"/>
                             </Grid>
                             <Button Style="{StaticResource Button.Secondary}" AutomationProperties.AutomationId="Now.Done" Content="Done" ToolTip="Done (D)" Command="{Binding DoneCommand}" Margin="0,0,6,6"/>
+                            <Button Style="{StaticResource Button.Secondary}" AutomationProperties.AutomationId="Now.DoneForNow" Content="Done for now" ToolTip="Save progress and shift this task" Command="{Binding DoneForNow.ToggleCommand}" Margin="0,0,6,6"/>
                             <Button Style="{StaticResource Button.Secondary}" AutomationProperties.AutomationId="Now.More" ToolTip="Snooze, effort or not for me (S or M)" Click="OnMoreClick" Margin="0,0,6,6"
                                     Content="{StaticResource MoreContent}" AutomationProperties.Name="More actions"/>
                             <!-- Only with the reply line: the least likely action, so Ghost. An owner action: the line stays gone. -->
@@ -325,6 +330,7 @@
                                      AutomationProperties.Name="Focus progress"/>
                         <WrapPanel Margin="0,20,0,-6">
                             <Button x:Name="RunningDone" AutomationProperties.AutomationId="Now.RunningDone" Style="{StaticResource Button.Primary}" Content="Done" ui:ButtonIcon.Data="{StaticResource Icon.Check}" ToolTip="Done (D)" Command="{Binding DoneCommand}" Margin="0,0,6,6"/>
+                            <Button Style="{StaticResource Button.Secondary}" AutomationProperties.AutomationId="Now.RunningDoneForNow" Content="Done for now" ToolTip="Save progress and shift this task" Command="{Binding DoneForNow.ToggleCommand}" Margin="0,0,6,6"/>
                             <Button Style="{StaticResource Button.Secondary}" Content="Stop timer" AutomationProperties.AutomationId="Now.StopTimer" Command="{Binding StopFocusCommand}" Margin="0,0,6,6"/>
                         </WrapPanel>
                         <TextBlock Style="{StaticResource Text.Hint}" Text="{Binding FocusMessage}" Margin="0,12,0,0" TextWrapping="Wrap"
@@ -338,12 +344,17 @@
                                    AutomationProperties.LiveSetting="Polite" ui:LiveRegion.When="{Binding IsEnded}"/>
                         <WrapPanel Margin="0,20,0,-6">
                             <Button x:Name="KeepGoing" AutomationProperties.AutomationId="Now.KeepGoing" Style="{StaticResource Button.Primary}" Content="10 more min" ui:ButtonIcon.Data="{StaticResource Icon.Play}" ToolTip="10 more min (F or Enter)"
-                                    Command="{Binding KeepGoingCommand}" IsDefault="{Binding IsEnded}" Margin="0,0,6,6"/>
+                                    Command="{Binding KeepGoingCommand}" IsDefault="{Binding KeepGoingIsDefault}" Margin="0,0,6,6"/>
                             <Button Style="{StaticResource Button.Secondary}" AutomationProperties.AutomationId="Now.EndedDone" Content="Done" ToolTip="Done (D)" Command="{Binding DoneCommand}" Margin="0,0,6,6"/>
+                            <Button Style="{StaticResource Button.Secondary}" AutomationProperties.AutomationId="Now.EndedDoneForNow" Content="Done for now" ToolTip="Save progress and shift this task" Command="{Binding DoneForNow.ToggleCommand}" Margin="0,0,6,6"/>
                             <Button Style="{StaticResource Button.Secondary}" AutomationProperties.AutomationId="Now.EndedMore" ToolTip="Snooze, effort or not for me (S or M)" Click="OnMoreClick" Margin="0,0,6,6"
                                     Content="{StaticResource MoreContent}" AutomationProperties.Name="More actions"/>
                         </WrapPanel>
                     </StackPanel>
+
+                    <!-- Inline "Done for now" strip for idle, running, and ended owed cards. -->
+                    <local:DoneForNowStrip x:Name="DoneForNowStrip" DataContext="{Binding DoneForNow}" Margin="0,16,0,0"
+                                           IsVisibleChanged="OnDoneForNowVisibleChanged"/>
                 </StackPanel>
             </Border>
             </Grid>

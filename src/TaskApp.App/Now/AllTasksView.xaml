@@ -294,22 +294,21 @@
                            AutomationProperties.HeadingLevel="Level1" AutomationProperties.AutomationId="AllTasks.Heading"/>
             </Border>
 
-            <!-- Tasks, Waiting on (N) and Asked again (N): both layouts, between Back and the search. The search and the filter below narrow the open one. -->
+            <!-- Tasks and Waiting on (N): between Back and the search. The search and the filter below narrow the open one. -->
             <TabControl x:Name="Tabs" Style="{StaticResource AllTasks.Tabs}" Margin="0,0,0,12" SelectedIndex="{Binding TabIndex, Mode=TwoWay}"
                         PreviewKeyDown="OnTabsKey"
                         AutomationProperties.AutomationId="AllTasks.Tabs" AutomationProperties.Name="Task lists">
                 <TabItem Header="Tasks" AutomationProperties.AutomationId="AllTasks.Tab.Tasks" AutomationProperties.Name="Tasks"/>
                 <TabItem Header="{Binding WaitingTabLabel}" AutomationProperties.AutomationId="AllTasks.Tab.Waiting"
                          AutomationProperties.Name="{Binding WaitingTabName}"/>
-                <TabItem Header="{Binding AskedAgainTabLabel}" AutomationProperties.AutomationId="AllTasks.Tab.AskedAgain"
-                         AutomationProperties.Name="{Binding AskedAgainTabName}"/>
             </TabControl>
 
             <!-- Search: filters as you type, after a short pause. Esc or the clear button empties it.
-                 Everyone sits inline to its right when unfiltered, saving vertical height; when filtered, the chip row appears below. -->
+                 Everyone and the Asked again filter chip sit inline to its right. -->
             <Grid Margin="0,0,0,12">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
                     <ColumnDefinition Width="Auto"/>
                 </Grid.ColumnDefinitions>
                 <Grid>
@@ -331,6 +330,35 @@
                         <ui:Icon Data="{StaticResource Icon.ChevronDown}" Size="16" Margin="4,0,-2,0" VerticalAlignment="Center"/>
                     </StackPanel>
                 </Button>
+                <ToggleButton x:Name="AskedAgainFilterButton" Grid.Column="2" Margin="8,0,0,0"
+                              IsChecked="{Binding AskedAgainOnly, Mode=TwoWay}"
+                              Visibility="{Binding ShowAskedAgainFilter, Converter={StaticResource Show}}"
+                              Content="{Binding AskedAgainFilterLabel}"
+                              ToolTip="Show only tasks someone asked about again"
+                              AutomationProperties.AutomationId="AllTasks.AskedAgainFilter"
+                              AutomationProperties.Name="{Binding AskedAgainFilterName}">
+                    <ToggleButton.Style>
+                        <Style TargetType="ToggleButton" BasedOn="{StaticResource Button.Secondary}">
+                            <Setter Property="Foreground" Value="{DynamicResource Brush.Nudge}"/>
+                            <Style.Triggers>
+                                <Trigger Property="IsChecked" Value="True">
+                                    <Setter Property="Background" Value="{DynamicResource Brush.NudgeSoft}"/>
+                                    <Setter Property="BorderBrush" Value="{DynamicResource Brush.Nudge}"/>
+                                    <Setter Property="FontWeight" Value="SemiBold"/>
+                                </Trigger>
+                                <MultiDataTrigger>
+                                    <MultiDataTrigger.Conditions>
+                                        <Condition Binding="{Binding Path=(SystemParameters.HighContrast)}" Value="True"/>
+                                        <Condition Binding="{Binding IsChecked, RelativeSource={RelativeSource Self}}" Value="True"/>
+                                    </MultiDataTrigger.Conditions>
+                                    <Setter Property="Background" Value="{DynamicResource Brush.Accent}"/>
+                                    <Setter Property="BorderBrush" Value="{DynamicResource Brush.Accent}"/>
+                                    <Setter Property="Foreground" Value="{DynamicResource Brush.AccentInk}"/>
+                                </MultiDataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </ToggleButton.Style>
+                </ToggleButton>
             </Grid>
 
             <StackPanel Visibility="{Binding IsFiltered, Converter={StaticResource Show}}">
@@ -343,21 +371,6 @@
                         <TextBlock Text="{Binding ContactName}" MaxWidth="330" TextTrimming="CharacterEllipsis"/>
                     </DockPanel>
                 </Button>
-                <ItemsControl ItemsSource="{Binding Weights}" Focusable="False" Margin="0,8,0,0" AutomationProperties.Name="Weight">
-                    <ItemsControl.ItemsPanel>
-                        <ItemsPanelTemplate>
-                            <WrapPanel/>
-                        </ItemsPanelTemplate>
-                    </ItemsControl.ItemsPanel>
-                    <ItemsControl.ItemTemplate>
-                        <DataTemplate DataType="{x:Type now:WeightChoice}">
-                            <RadioButton GroupName="ContactWeight" Content="{Binding Label}" Margin="0,0,6,0"
-                                         IsChecked="{Binding IsSelected, Mode=OneWay}" Click="OnWeightClick"
-                                         AutomationProperties.Name="{Binding SpokenName}"
-                                         AutomationProperties.AutomationId="{Binding AutomationId}"/>
-                        </DataTemplate>
-                    </ItemsControl.ItemTemplate>
-                </ItemsControl>
             </StackPanel>
 
             <TextBlock Style="{StaticResource Text.Hint}" Text="{Binding OpenMessage}" Margin="0,8,0,0" TextWrapping="Wrap"
@@ -393,7 +406,7 @@
 
         <Grid>
         <ScrollViewer x:Name="ListScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
-                      AutomationProperties.Name="Tasks" KeyboardNavigation.TabIndex="1" FocusVisualStyle="{StaticResource FocusRing}">
+                      AutomationProperties.Name="Tasks" KeyboardNavigation.TabIndex="1" FocusVisualStyle="{x:Null}">
             <StackPanel>
                 <TextBlock Style="{StaticResource Text.Muted}" Text="{Binding EmptyText}" TextWrapping="Wrap"
                            AutomationProperties.LiveSetting="Polite" Visibility="{Binding IsEmpty, Converter={StaticResource Show}}"/>
@@ -428,11 +441,6 @@
                     <ItemsControl x:Name="OwnWaitingList" ItemsSource="{Binding OwnWaitingRows}" ItemTemplate="{StaticResource OwedRow}" Focusable="False"
                                   AutomationProperties.AutomationId="AllTasks.Waiting.OwnList"/>
                 </StackPanel>
-
-                <!-- The Asked again tab: open tasks chased since your last action, newest chase first. -->
-                <ItemsControl x:Name="AskedAgainList" ItemsSource="{Binding AskedAgainRows}" ItemTemplate="{StaticResource OwedRow}" Focusable="False"
-                              Visibility="{Binding ShowAskedAgainTab, Converter={StaticResource Show}}"
-                              AutomationProperties.AutomationId="AllTasks.AskedAgain.List"/>
 
                 <!-- History: read-only rows, each with its state and the day it was closed. -->
                 <StackPanel Visibility="{Binding ShowHistory, Converter={StaticResource Show}}" Margin="0,20,0,0">

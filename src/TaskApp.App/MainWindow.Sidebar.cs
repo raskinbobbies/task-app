@@ -20,9 +20,13 @@ public partial class MainWindow
     {
         _now.PropertyChanged += (_, e) =>
         {
-            if (e.PropertyName is nameof(NowViewModel.TriageCount) or nameof(NowViewModel.WaitingCount)
-                or nameof(NowViewModel.AskedAgainCount) or nameof(NowViewModel.CopilotWaiting) or "" or null)
+            if (e.PropertyName is nameof(NowViewModel.TriageCount) or nameof(NowViewModel.WaitingCount) or "" or null)
                 UpdateSidebarCounts();
+        };
+        _triage.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName is nameof(TaskApp.Ui.Rituals.TriageViewModel.RemainingCount) or "" or null)
+                UpdateTriageSwitcherCount(_triage.RemainingCount);
         };
         _allTasks.PropertyChanged += (_, _) => UpdateSidebarActive();
         UpdateSidebarCounts();
@@ -31,10 +35,25 @@ public partial class MainWindow
 
     private void UpdateSidebarCounts()
     {
-        SetBadge(NavTriage, NavTriageBadge, NavTriageCount, "Triage", _now.TriageCount);
+        UpdateNowBadge(_now.TriageCount);
         SetBadge(NavWaiting, NavWaitingBadge, NavWaitingCount, "Waiting on", _now.WaitingCount);
-        SetBadge(NavAskedAgain, NavAskedAgainBadge, NavAskedAgainCount, "Asked again", _now.AskedAgainCount);
-        SetBadge(NavCopilot, NavCopilotBadge, NavCopilotCount, "From Copilot", _now.CopilotWaiting);
+        SetTriageBadge(_now.TriageCount);
+        UpdateTriageSwitcherCount(_now.TriageCount);
+    }
+
+    private void UpdateNowBadge(int triageCount)
+    {
+        NavNowBadge.Visibility = triageCount > 0 ? Visibility.Visible : Visibility.Collapsed;
+        NavNowCount.Text = triageCount > 0 ? triageCount.ToString(CultureInfo.InvariantCulture) : string.Empty;
+        var label = triageCount > 0 ? $"Now, {triageCount} to triage" : "Now";
+        AutomationProperties.SetName(NavNow, label);
+        NavNow.ToolTip = triageCount > 0 ? label : null;
+    }
+
+    private void UpdateTriageSwitcherCount(int count)
+    {
+        TriageView.SetEmailCount(count);
+        CopilotView.SetEmailCount(count);
     }
 
     private static void SetBadge(Button button, Border badge, TextBlock text, string label, int count)
@@ -50,8 +69,7 @@ public partial class MainWindow
     {
         var active = Screen switch
         {
-            Screen.Now => NavNow,
-            Screen.Triage => NavTriage,
+            Screen.Now or Screen.Triage or Screen.Copilot => NavNow,
             Screen.AllTasks => AllTasksNavButton(),
             Screen.Detail => _detailFrom switch
             {
@@ -62,17 +80,16 @@ public partial class MainWindow
             },
             Screen.Plan or Screen.EndOfDay => NavPlan,
             Screen.Week => NavWeek,
-            Screen.Copilot => NavCopilot,
+            Screen.Contacts => NavContacts,
             _ => null,
         };
-        foreach (var item in new[] { NavNow, NavTriage, NavAllTasks, NavWaiting, NavAskedAgain, NavPlan, NavWeek, NavCopilot })
+        foreach (var item in new[] { NavNow, NavAllTasks, NavWaiting, NavContacts, NavPlan, NavWeek })
             item.Tag = ReferenceEquals(item, active) ? "Active" : null;
     }
 
     private Button AllTasksNavButton() => _allTasks.Tab switch
     {
         AllTasksTab.Waiting => NavWaiting,
-        AllTasksTab.AskedAgain => NavAskedAgain,
         _ => NavAllTasks,
     };
 
@@ -81,7 +98,6 @@ public partial class MainWindow
         if (Screen == Screen.AllTasks)
         {
             if (tab == AllTasksTab.Waiting) _allTasks.JumpToWaiting();
-            else if (tab == AllTasksTab.AskedAgain) _allTasks.JumpToAskedAgain();
             else _allTasks.SetTab(AllTasksTab.Tasks);
             UpdateSidebarActive();
             return;
@@ -90,7 +106,6 @@ public partial class MainWindow
         await _allTasks.OpenAsync();
         if (nav != _navigations) return;
         if (tab == AllTasksTab.Waiting) _allTasks.JumpToWaiting();
-        else if (tab == AllTasksTab.AskedAgain) _allTasks.JumpToAskedAgain();
         await SwitchTo(Screen.AllTasks, preloaded: true);
     }
 
@@ -99,16 +114,14 @@ public partial class MainWindow
         if (Screen != Screen.Now) _ = SwitchTo(Screen.Now);
     }
 
-    private void OnNavTriage(object sender, RoutedEventArgs e)
-    {
-        if (Screen != Screen.Triage) _ = SwitchTo(Screen.Triage);
-    }
-
     private void OnNavAllTasks(object sender, RoutedEventArgs e) => _ = OpenAllTasksTabAsync(AllTasksTab.Tasks);
 
     private void OnNavWaiting(object sender, RoutedEventArgs e) => _ = OpenAllTasksTabAsync(AllTasksTab.Waiting);
 
-    private void OnNavAskedAgain(object sender, RoutedEventArgs e) => _ = OpenAllTasksTabAsync(AllTasksTab.AskedAgain);
+    private void OnNavContacts(object sender, RoutedEventArgs e)
+    {
+        if (Screen != Screen.Contacts) _ = SwitchTo(Screen.Contacts);
+    }
 
     private void OnNavPlan(object sender, RoutedEventArgs e)
     {
@@ -118,11 +131,6 @@ public partial class MainWindow
     private void OnNavWeek(object sender, RoutedEventArgs e)
     {
         if (Screen != Screen.Week) _ = SwitchTo(Screen.Week);
-    }
-
-    private void OnNavCopilot(object sender, RoutedEventArgs e)
-    {
-        if (Screen != Screen.Copilot) _ = SwitchTo(Screen.Copilot);
     }
 
     private void OnNavAddTask(object sender, RoutedEventArgs e) => AddTaskRequested?.Invoke();

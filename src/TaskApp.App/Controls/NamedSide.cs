@@ -8,7 +8,11 @@ namespace TaskApp.App.Controls;
 /// (AutomationProperties.Name). Unlike a named ScrollViewer it takes neither focus nor the mouse wheel.</summary>
 public sealed class NamedSide : ContentControl
 {
-    public NamedSide() => (Focusable, IsTabStop) = (false, false);
+    public NamedSide()
+    {
+        (Focusable, IsTabStop) = (false, false);
+        FocusVisualStyle = null;
+    }
 
     protected override AutomationPeer OnCreateAutomationPeer() => new Peer(this);
 

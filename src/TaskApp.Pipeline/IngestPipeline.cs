@@ -879,6 +879,10 @@ public sealed class IngestPipeline : IAsyncDisposable
             {
                 // With the flag it was read with: Finish requeues a row whose flag is another one (flagged meanwhile), so
                 // saying "not flagged" of a flagged row would requeue it for ever.
+                // A filtered short bump ("Any update?") on an open owed thread still chases that task.
+                if (!entry.Flagged && !skip.StartsWith("out-of-office", StringComparison.Ordinal) && !skip.StartsWith("calendar response", StringComparison.Ordinal)
+                    && !skip.StartsWith("delivery failure", StringComparison.Ordinal))
+                    _tasks.NoteChase(message); // not auto-replies, calendar responses or bounces
                 _inbox.Finish(entry.SourceId, InboxState.FilteredOut, skip, entry.Attempts, _clock.GetUtcNow(), entry.Flagged);
                 outcome = "filtered";
             }

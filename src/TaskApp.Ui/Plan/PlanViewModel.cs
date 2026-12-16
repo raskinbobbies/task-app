@@ -8,16 +8,23 @@ namespace TaskApp.Ui.Plan;
 
 /// <summary>One line on the plan screen: the time, the title, and a few words of why (or what it needs).</summary>
 public sealed record PlanRow(string AutomationId, string Time, string Title, string? Detail, bool IsMeeting,
-    MeetingPrepBox? Prep = null, AsyncCommand? RecordActionsCommand = null)
+    MeetingPrepBox? Prep = null, AsyncCommand? RecordActionsCommand = null,
+    Guid? TaskId = null, bool CanMoveUp = false, bool CanMoveDown = false)
 {
     public bool HasDetail => !string.IsNullOrEmpty(Detail);
     public bool HasPrep => Prep is not null;
     public bool HasActions => RecordActionsCommand is not null;
+    public bool IsTask => !IsMeeting && TaskId is not null;
     public string TimeId => AutomationId + ".Time";
     public string TitleId => AutomationId + ".Title";
     public string DetailId => AutomationId + ".Detail";
     public string ActionsId => AutomationId + ".Actions";
     public string ActionsName => $"Record actions: {Title}";
+    public string OpenId => AutomationId + ".Open";
+    public string MoveUpId => AutomationId + ".MoveUp";
+    public string MoveDownId => AutomationId + ".MoveDown";
+    public string MoveUpName => $"Move up: {Title}";
+    public string MoveDownName => $"Move down: {Title}";
 
     /// <summary>What a screen reader says for the line.</summary>
     public string SpokenName => (IsMeeting ? "Meeting " : "") + $"{Time}, {Title}" + (Detail is null ? "" : $", {Detail}");
@@ -125,6 +132,10 @@ public sealed class PlanViewModel : Observable
     private bool _loaded;
     private Task? _running;
     private bool _again;
+    private DateOnly? _preferredOrderDate;
+    private List<Guid>? _preferredOrder;
+    private (DateTimeOffset Now, IReadOnlyList<RankedTask> Ranked, string? Note,
+        Dictionary<BusyInterval, CalendarMeeting> Busy, List<Guid> TaskOrder)? _lastPlan;
 
     /// <param name="calendar">Today's meetings; null, or throwing, means "no calendar".</param>
     /// <param name="dayEnd">The local time the working day ends (the end-of-day setting).</param>
@@ -174,6 +185,21 @@ public sealed class PlanViewModel : Observable
             if (p is DoneTaskRow row) DetailRequested?.Invoke(row.Id);
             return Task.CompletedTask;
         });
+        OpenTaskCommand = new AsyncCommand(p =>
+        {
+            if (p is PlanRow { IsTask: true, TaskId: { } id }) DetailRequested?.Invoke(id);
+            return Task.CompletedTask;
+        });
+        MoveTaskUpCommand = new AsyncCommand(p =>
+        {
+            if (p is PlanRow { IsTask: true, TaskId: { } id }) MoveTask(id, -1);
+            return Task.CompletedTask;
+        });
+        MoveTaskDownCommand = new AsyncCommand(p =>
+        {
+            if (p is PlanRow { IsTask: true, TaskId: { } id }) MoveTask(id, 1);
+            return Task.CompletedTask;
+        });
     }
 
     public event Action? Closed;
@@ -184,6 +210,9 @@ public sealed class PlanViewModel : Observable
     public AsyncCommand RetryCommand { get; }
     public AsyncCommand CopyPlanCommand { get; }
     public AsyncCommand OpenDoneTaskCommand { get; }
+    public AsyncCommand OpenTaskCommand { get; }
+    public AsyncCommand MoveTaskUpCommand { get; }
+    public AsyncCommand MoveTaskDownCommand { get; }
 
     /// <summary>The exact text "Copy day plan for Copilot" puts on the clipboard (top 8 tasks); null when there is nothing
     /// to plan (no open tasks, or the working day is over) or no clipboard.</summary>
@@ -302,7 +331,7 @@ public sealed class PlanViewModel : Observable
                 if (PlanCalendar.Busy(meeting) is { } interval) busy[interval] = meeting;
             var zone = _clock.LocalTimeZone;
             var plan = DayPlanner.Plan(now, DayPlanner.LocalTime(now, zone, _dayEnd()),
-                DayPlanner.LocalTime(now, zone, TimeOnly.MaxValue), busy.Keys, ranked);
+                DayPlanner.LocalTime(now, zone, TimeOnly.MaxValue), busy.Keys, ranked, PreferredOrderFor(now));
             Show(plan, now, ranked, note, busy);
         }
         catch (Exception ex)
@@ -343,6 +372,10 @@ public sealed class PlanViewModel : Observable
         _boxes = [];
         Lines.Clear();
         WontFit.Clear();
+        var taskOrder = plan.Lines.Where(l => l.Task is not null).Select(l => l.Task!.Item.Id)
+            .Concat(plan.WontFit.Select(t => t.Item.Id)).ToList();
+        var totalTasks = taskOrder.Count;
+        var taskIndex = 0;
         foreach (var line in plan.Lines)
         {
             var time = $"{Clock(line.Start)}–{Clock(line.End)}";
@@ -351,11 +384,20 @@ public sealed class PlanViewModel : Observable
                 Lines.Add(new PlanRow(id, time, m.Title, m.Start <= now ? "Under way now" : null, true,
                     PrepFor(id, m, ranked, meetings, oldBoxes), ActionsFor(m, meetings)));
             else
-                Lines.Add(new PlanRow(id, time, line.Task!.Item.Summary, WhyText(line.Task), false));
+            {
+                var idx = taskIndex++;
+                Lines.Add(new PlanRow(id, time, line.Task!.Item.Summary, WhyText(line.Task), false,
+                    TaskId: line.Task.Item.Id, CanMoveUp: idx > 0, CanMoveDown: idx < totalTasks - 1));
+            }
         }
         foreach (var task in plan.WontFit.Take(WontFitShown))
+        {
+            var idx = taskIndex++;
             WontFit.Add(new PlanRow($"Plan.WontFit.{WontFit.Count + 1}", Length(DayPlanner.LengthOf(task.Item.Effort)),
-                task.Item.Summary, WhyText(task), false));
+                task.Item.Summary, WhyText(task), false,
+                TaskId: task.Item.Id, CanMoveUp: idx > 0, CanMoveDown: idx < totalTasks - 1));
+        }
+        _lastPlan = (now, ranked, note, meetings, taskOrder);
 
         var placed = plan.Lines.Count(l => l.Task is not null);
         Summary = (plan.DayIsOver, taskCount, placed) switch
@@ -429,6 +471,36 @@ public sealed class PlanViewModel : Observable
             try { await _recordMeetingActions(source); }
             catch (Exception ex) { UiLog.Error("plan meeting actions", ex); }
         });
+    }
+
+    private DateOnly LocalDate(DateTimeOffset at) =>
+        DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(at, _clock.LocalTimeZone).DateTime);
+
+    private IReadOnlyList<Guid>? PreferredOrderFor(DateTimeOffset now)
+    {
+        var today = LocalDate(now);
+        if (_preferredOrderDate != today)
+        {
+            _preferredOrderDate = today;
+            _preferredOrder = null;
+        }
+        return _preferredOrder;
+    }
+
+    private void MoveTask(Guid taskId, int delta)
+    {
+        if (_lastPlan is not { } last) return;
+        var order = new List<Guid>(last.TaskOrder);
+        var from = order.IndexOf(taskId);
+        var to = from + delta;
+        if (from < 0 || to < 0 || to >= order.Count) return;
+        (order[from], order[to]) = (order[to], order[from]);
+        _preferredOrderDate = LocalDate(last.Now);
+        _preferredOrder = order;
+        var zone = _clock.LocalTimeZone;
+        var plan = DayPlanner.Plan(last.Now, DayPlanner.LocalTime(last.Now, zone, _dayEnd()),
+            DayPlanner.LocalTime(last.Now, zone, TimeOnly.MaxValue), last.Busy.Keys, last.Ranked, _preferredOrder);
+        Show(plan, last.Now, last.Ranked, last.Note, last.Busy);
     }
 
     /// <summary>The ranking's own line ("Due today · from Sam Rivers"), plus a short note when the effort was a guess.</summary>

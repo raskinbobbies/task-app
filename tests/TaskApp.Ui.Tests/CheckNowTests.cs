@@ -35,18 +35,46 @@ public sealed class CheckNowTests
         public Task<string> ImportAsync(string file, IProgress<ModelDownloadProgress> progress, CancellationToken ct) => Task.FromResult("");
     }
 
-    private sealed class NoHandle : IDisposable { public void Dispose() { } }
+    private sealed class Handle : IDisposable
+    {
+        public bool Disposed;
+        public void Dispose() => Disposed = true;
+    }
 
     private readonly Actions _actions = new();
+    private readonly List<(TimeSpan Delay, Action Run, Handle Handle)> _scheduled = [];
+    private readonly List<(TimeSpan Delay, Action Run, Handle Handle)> _readingScheduled = [];
     private readonly StatusViewModel _status;
     private readonly ReadingViewModel _reading;
+    private long _sequence;
 
     public CheckNowTests()
     {
-        _status = new StatusViewModel(_actions, new Model());
+        _status = new StatusViewModel(_actions, new Model())
+        {
+            After = (delay, run) =>
+            {
+                var h = new Handle();
+                _scheduled.Add((delay, run, h));
+                return h;
+            },
+        };
         _reading = new ReadingViewModel(new FakeClock(new DateTimeOffset(2026, 12, 15, 9, 0, 0, TimeSpan.Zero)), _ => { }, _ => { },
-            (_, _) => new NoHandle()) { Culture = CultureInfo.InvariantCulture };
+            (delay, run) =>
+            {
+                var h = new Handle();
+                _readingScheduled.Add((delay, run, h));
+                return h;
+            }) { Culture = CultureInfo.InvariantCulture };
         _status.UseReading(_reading);
+    }
+
+    private void Feed(int queued = 0, SourceState? mail = null, bool polling = false)
+    {
+        var sources = mail is { } state ? new[] { new SourceStatus(StatusViewModel.MailSource, state, null, null) } : Array.Empty<SourceStatus>();
+        var status = new PipelineStatus(sources, queued, null, 0, true, null, Polling: polling);
+        _status.Update(status, ++_sequence);
+        _reading.Update(status, _sequence);
     }
 
     [Fact]
@@ -98,5 +126,85 @@ public sealed class CheckNowTests
 
         Assert.Equal(1, _actions.Checks);
         Assert.True(_status.CheckNowCommand.CanExecute(null));
+        Assert.Empty(_status.Lines);
+    }
+
+    [Fact]
+    public async Task Manual_check_shows_checking_then_no_new_tasks_and_clears_itself()
+    {
+        var check = _status.CheckNowCommand.ExecuteAsync();
+        Assert.Equal(StatusViewModel.CheckingText, Assert.Single(_status.Lines).Text);
+        Assert.Equal(StatusViewModel.CheckingText, _status.Announcement);
+
+        _actions.Running.SetResult();
+        await check;
+        Assert.Equal(StatusViewModel.CheckedNoNewText, Assert.Single(_status.Lines).Text);
+        Assert.Equal(StatusViewModel.CheckedNoNewText, _status.Announcement);
+        var notice = Assert.Single(_scheduled);
+        Assert.Equal(StatusViewModel.CheckedNoticeLifetime, notice.Delay);
+
+        notice.Run();
+        Assert.Empty(_status.Lines);
+        Assert.Null(_status.Announcement);
+    }
+
+    [Fact]
+    public async Task A_second_manual_check_cancels_the_previous_notice_timer()
+    {
+        _actions.Running.SetResult();
+        await _status.CheckNowCommand.ExecuteAsync();
+        var firstTimer = Assert.Single(_scheduled);
+        Assert.Equal(StatusViewModel.CheckedNoNewText, Assert.Single(_status.Lines).Text);
+
+        _actions.Running = new TaskCompletionSource();
+        var second = _status.CheckNowCommand.ExecuteAsync();
+        Assert.True(firstTimer.Handle.Disposed);
+        Assert.Equal(StatusViewModel.CheckingText, Assert.Single(_status.Lines).Text);
+
+        _actions.Running.SetResult();
+        await second;
+        Assert.Equal(StatusViewModel.CheckedNoNewText, Assert.Single(_status.Lines).Text);
+    }
+
+    [Fact]
+    public void Background_polls_stay_quiet_and_never_show_manual_refresh_lines()
+    {
+        Feed(mail: SourceState.Ok, polling: true);
+        _readingScheduled.Single().Run();
+        Assert.Equal(ReadingPhase.Checking, _reading.Phase);
+        Assert.Empty(_status.Lines);
+
+        Feed(mail: SourceState.Ok, polling: false);
+        Assert.Empty(_status.Lines);
+        Assert.Empty(_scheduled);
+    }
+
+    [Fact]
+    public async Task Manual_check_that_queues_new_mail_hands_off_to_the_reading_line()
+    {
+        var check = _status.CheckNowCommand.ExecuteAsync();
+        Assert.Equal(StatusViewModel.CheckingText, Assert.Single(_status.Lines).Text);
+
+        Feed(queued: 2, mail: SourceState.Ok);
+        Assert.Equal("Reading mail… 2 left", Assert.Single(_status.Lines).Text);
+
+        _actions.Running.SetResult();
+        await check;
+        Assert.Equal("Reading mail… 2 left", Assert.Single(_status.Lines).Text);
+        Assert.Empty(_scheduled);
+    }
+
+    [Fact]
+    public async Task Manual_check_never_pretends_it_checked_when_Outlook_is_unavailable()
+    {
+        Feed(mail: SourceState.NotRunning);
+        var check = _status.CheckNowCommand.ExecuteAsync();
+        Assert.Contains(_status.Lines, l => l.Text == StatusViewModel.CheckingText);
+
+        _actions.Running.SetResult();
+        await check;
+        Assert.DoesNotContain(_status.Lines, l => l.Text == StatusViewModel.CheckedNoNewText);
+        Assert.Contains(_status.Lines, l => l.Text == "Outlook isn't running.");
+        Assert.Empty(_scheduled);
     }
 }

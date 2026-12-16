@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using Microsoft.CSharp.RuntimeBinder;
 using TaskApp.Core;
 using TaskApp.Outlook.Mapping;
 
@@ -22,6 +23,10 @@ public sealed class OutlookMailOpener : IMailOpener
 
     private const int AsfwAny = -1;
     private const string PrDeliveryTime = "http://schemas.microsoft.com/mapi/proptag/0x0E060040";
+    private const string PrMessageFlags = "http://schemas.microsoft.com/mapi/proptag/0x0E070003";
+    private const int MsgFlagUnsent = 0x08;
+    private static readonly string[] ExtraTableColumns = ["ReceivedTime", "SentOn", "StoreID", PrDeliveryTime, PrMessageFlags];
+    private static readonly string[] DateColumns = ["ReceivedTime", "SentOn", PrDeliveryTime, "CreationTime", "LastModificationTime"];
     private readonly Func<Func<object, MailOpenResult>, CancellationToken, TimeSpan, Task<MailOpenResult>> _run;
     private readonly Action _allowForeground;
     private readonly TimeSpan _timeout;
@@ -108,17 +113,20 @@ public sealed class OutlookMailOpener : IMailOpener
             if (item is null) return MailOpenResult.NotFound;
 
             var target = item;
-            var latestId = FindLatestEntryId(item);
-            if (!string.IsNullOrEmpty(latestId) && !string.Equals(latestId, entryId, StringComparison.OrdinalIgnoreCase))
+            var latest = FindLatestEntryId(item);
+            var fellBack = false;
+            if (!string.IsNullOrEmpty(latest.EntryId) && !string.Equals(latest.EntryId, entryId, StringComparison.OrdinalIgnoreCase))
             {
-                try
-                {
-                    latestItem = ((dynamic)ns!).GetItemFromID(latestId);
-                    if (latestItem is not null) target = latestItem;
-                }
-                catch (Exception e) when (Com.IsLookupError(e)) { } // fall back to the original item
+                latestItem = TryGetItem(ns!, latest.EntryId, latest.StoreId);
+                if (latestItem is not null) target = latestItem;
+                else fellBack = true;
+            }
+            else if (string.IsNullOrEmpty(latest.EntryId))
+            {
+                fellBack = true;
             }
 
+            Log($"outlook open latest: rows={latest.RowCount} switched={target != item} fallback={fellBack}");
             return ShowItem(target);
         }
         finally { Com.Release(latestItem); Com.Release(item); Com.Release(ns); }
@@ -141,33 +149,56 @@ public sealed class OutlookMailOpener : IMailOpener
         finally { Com.Release(inspector); }
     }
 
-    private static string? FindLatestEntryId(object item)
+    private readonly record struct LatestMatch(string? EntryId, string? StoreId, int RowCount);
+
+    private static object? TryGetItem(object ns, string entryId, string? storeId)
     {
-        object? conv = null, table = null, columns = null, addedColumn = null;
+        if (!string.IsNullOrWhiteSpace(storeId))
+        {
+            try
+            {
+                var withStore = ((dynamic)ns).GetItemFromID(entryId, storeId);
+                if (withStore is not null) return withStore;
+            }
+            catch (Exception e) when (Com.IsLookupError(e) || e is RuntimeBinderException or MissingMemberException) { }
+        }
+
+        try { return ((dynamic)ns).GetItemFromID(entryId); }
+        catch (Exception e) when (Com.IsLookupError(e)) { return null; }
+    }
+
+    private static LatestMatch FindLatestEntryId(object item)
+    {
+        object? conv = null, table = null, columns = null;
+        var addedColumns = new List<object>(ExtraTableColumns.Length);
         try
         {
             try { conv = ((dynamic)item).GetConversation(); }
-            catch (COMException e) when (!Com.IsFatal(e)) { return null; }
-            if (conv is null) return null;
+            catch (COMException e) when (!Com.IsFatal(e)) { return default; }
+            if (conv is null) return default;
 
             try { table = ((dynamic)conv).GetTable(); }
-            catch (COMException e) when (!Com.IsFatal(e)) { return null; }
-            if (table is null) return null;
+            catch (COMException e) when (!Com.IsFatal(e)) { return default; }
+            if (table is null) return default;
 
-            var hasDeliveryTime = false;
-            try
+            try { columns = ((dynamic)table).Columns; }
+            catch (COMException e) when (!Com.IsFatal(e)) { }
+            if (columns is not null)
             {
-                columns = ((dynamic)table).Columns;
-                if (columns is not null)
+                foreach (var colName in ExtraTableColumns)
                 {
-                    addedColumn = ((dynamic)columns).Add(PrDeliveryTime);
-                    hasDeliveryTime = true;
+                    try
+                    {
+                        var col = ((dynamic)columns).Add(colName);
+                        if (col is not null) addedColumns.Add(col);
+                    }
+                    catch (Exception e) when (e is (COMException or ArgumentException) && !Com.IsFatal(e)) { }
                 }
             }
-            catch (COMException e) when (!Com.IsFatal(e)) { }
 
-            string? bestId = null;
-            DateTime bestTime = DateTime.MinValue;
+            string? bestId = null, bestStoreId = null;
+            var bestTime = DateTime.MinValue;
+            var rowCount = 0;
             try
             {
                 while (!(bool)((dynamic)table).EndOfTable)
@@ -177,23 +208,24 @@ public sealed class OutlookMailOpener : IMailOpener
                     {
                         row = ((dynamic)table).GetNextRow();
                         if (row is null) break;
+                        rowCount++;
 
                         var messageClass = RowString(row, "MessageClass");
                         if (!string.IsNullOrEmpty(messageClass)
                             && !messageClass.StartsWith("IPM.Note", StringComparison.OrdinalIgnoreCase))
                             continue;
 
+                        if (RowInt(row, PrMessageFlags) is { } flags && (flags & MsgFlagUnsent) != 0)
+                            continue;
+
                         var rowId = RowString(row, "EntryID");
                         if (string.IsNullOrWhiteSpace(rowId)) continue;
 
-                        var time = (hasDeliveryTime ? RowDate(row, PrDeliveryTime) : null)
-                            ?? RowDate(row, "CreationTime")
-                            ?? RowDate(row, "LastModificationTime")
-                            ?? DateTime.MinValue;
-
+                        var time = RowTimestamp(row);
                         if (bestId is null || time > bestTime)
                         {
                             bestId = rowId;
+                            bestStoreId = RowString(row, "StoreID");
                             bestTime = time;
                         }
                     }
@@ -201,25 +233,59 @@ public sealed class OutlookMailOpener : IMailOpener
                 }
             }
             catch (COMException e) when (!Com.IsFatal(e)) { }
-            return bestId;
+            return new LatestMatch(bestId, bestStoreId, rowCount);
         }
-        finally { Com.Release(addedColumn); Com.Release(columns); Com.Release(table); Com.Release(conv); }
+        finally
+        {
+            foreach (var col in addedColumns) Com.Release(col);
+            Com.Release(columns);
+            Com.Release(table);
+            Com.Release(conv);
+        }
     }
+
+    private static bool IsRowLookupError(Exception e) =>
+        e is (COMException or ArgumentException or KeyNotFoundException or RuntimeBinderException or MissingMemberException)
+        && !Com.IsFatal(e);
 
     private static object? RowValue(object row, string column)
     {
+        try { return ((dynamic)row).Item(column); }
+        catch (Exception e) when (e is RuntimeBinderException or MissingMemberException) { }
+        catch (Exception e) when (IsRowLookupError(e)) { return null; }
+
         try { return ((dynamic)row)[column]; }
-        catch (Exception e) when (e is (COMException or ArgumentException or KeyNotFoundException) && !Com.IsFatal(e)) { return null; }
+        catch (Exception e) when (IsRowLookupError(e)) { return null; }
     }
 
     private static string? RowString(object row, string column) => RowValue(row, column) as string;
 
-    private static DateTime? RowDate(object row, string column) => RowValue(row, column) switch
+    private static int? RowInt(object row, string column) => RowValue(row, column) switch
     {
-        DateTime dt => dt.Kind == DateTimeKind.Local ? dt.ToUniversalTime() : dt,
-        DateTimeOffset dto => dto.UtcDateTime,
+        int i => i,
+        long l => unchecked((int)l),
+        uint u => unchecked((int)u),
+        short s => s,
         _ => null,
     };
+
+    private static DateTime? RowDate(object row, string column) => RowValue(row, column) switch
+    {
+        DateTime { Year: > 1601 and < 4501 } dt => dt.Kind == DateTimeKind.Local ? dt.ToUniversalTime() : dt,
+        DateTimeOffset { Year: > 1601 and < 4501 } dto => dto.UtcDateTime,
+        _ => null,
+    };
+
+    private static DateTime RowTimestamp(object row)
+    {
+        DateTime? best = null;
+        foreach (var col in DateColumns)
+        {
+            if (RowDate(row, col) is { } dt && (best is null || dt > best.Value))
+                best = dt;
+        }
+        return best ?? DateTime.MinValue;
+    }
 
     private void Log(string line)
     {

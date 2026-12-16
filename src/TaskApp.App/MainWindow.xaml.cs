@@ -6,13 +6,14 @@ using System.Windows.Interop;
 using TaskApp.Ui;
 using TaskApp.Ui.Now;
 using TaskApp.Ui.Copilot;
+using TaskApp.Ui.Contacts;
 using TaskApp.Ui.Plan;
 using TaskApp.Ui.Rituals;
 using TaskApp.Ui.Week;
 
 namespace TaskApp.App;
 
-public enum Screen { Now, Triage, EndOfDay, AllTasks, Week, Plan, Detail, Copilot }
+public enum Screen { Now, Triage, EndOfDay, AllTasks, Week, Plan, Detail, Copilot, Contacts }
 
 /// <summary>Now, all tasks, triage or end of day, one at a time. Closing hides it; the app keeps running in the tray.</summary>
 public partial class MainWindow : Window
@@ -22,6 +23,7 @@ public partial class MainWindow : Window
     private readonly AllTasksViewModel _allTasks;
     private PlanViewModel? _plan;
     private CopilotImportViewModel? _copilot;
+    private ContactsPageViewModel? _contactsPage;
     private TaskDetailViewModel? _detail;
     private Screen _detailFrom = Screen.Now;
     private int _navigations; // counts screen switches, so a slow ShowDetail can tell the user has moved on
@@ -36,6 +38,7 @@ public partial class MainWindow : Window
         NowView.DataContext = now;
         NowView.StatusLines.DataContext = status;
         TriageView.DataContext = triage;
+        TriageView.StatusLines.DataContext = status;
         _ = endOfDay; // kept for constructor compatibility; End of day is unified into Today (PlanView)
         _allTasks = allTasks;
         AllTasksView.DataContext = allTasks;
@@ -44,6 +47,8 @@ public partial class MainWindow : Window
         NowView.AllTasksRequested += () => _ = SwitchTo(Screen.AllTasks);
         NowView.AddTaskRequested += () => AddTaskRequested?.Invoke();
         NowView.SettingsRequested += () => SettingsRequested?.Invoke();
+        TriageView.CopilotRequested += () => { if (Screen != Screen.Copilot) _ = SwitchTo(Screen.Copilot); };
+        CopilotView.EmailRequested += () => { if (Screen != Screen.Triage) _ = SwitchTo(Screen.Triage); };
         SetCaptureHint(captureHotkey);
         InitSidebar();
         // Waiting tasks (F7) join the Now card only for a window someone can see: a hidden or minimised refresh never calls Now().
@@ -163,6 +168,7 @@ public partial class MainWindow : Window
         {
             Screen.Now => WideLayout.NowCanvas,
             Screen.Copilot => WideLayout.Column,
+            Screen.Contacts => WideLayout.TaskPage,
             Screen.Detail when _detailFrom is Screen.Now or Screen.Week or Screen.Plan or Screen.EndOfDay => WideLayout.TaskPage,
             Screen.Triage => WideLayout.Triage,
             Screen.Week => WideLayout.Week,
@@ -194,13 +200,14 @@ public partial class MainWindow : Window
         NowView.Margin = wideNow ? new Thickness(-pad.Left, -pad.Top, -pad.Right, -pad.Bottom) : default;
 
         // Top-level sidebar screens hide their redundant ← Back button in wide mode (Esc still returns to Now).
-        // TaskDetailView keeps its own BackButton visibility (always shown when opened from Now, or when CanGoBack).
+        // Triage, Ask Copilot and TaskDetailView are subviews under Now, so they keep ← Back visible.
         var backVisibility = wide ? Visibility.Collapsed : Visibility.Visible;
         AllTasksView.BackButton.Visibility = backVisibility;
-        TriageView.BackButton.Visibility = backVisibility;
         PlanView.BackButton.Visibility = backVisibility;
         WeekView.BackButton.Visibility = backVisibility;
-        CopilotView.BackButton.Visibility = backVisibility;
+        ContactsView.BackButton.Visibility = backVisibility;
+        TriageView.BackButton.Visibility = Visibility.Visible;
+        CopilotView.BackButton.Visibility = Visibility.Visible;
 
         // Triage and From Copilot start 8 % down; From Copilot ends with its content.
         var top = Math.Round(ActualHeight * 0.08);
@@ -212,7 +219,7 @@ public partial class MainWindow : Window
         foreach (var back in new[]
         {
             DetailView.BackButton, AllTasksView.BackButton, TriageView.BackButton,
-            PlanView.BackButton, WeekView.BackButton, CopilotView.BackButton,
+            PlanView.BackButton, WeekView.BackButton, CopilotView.BackButton, ContactsView.BackButton,
         })
             back.RenderTransform = new System.Windows.Media.TranslateTransform(-left, 0);
     }
@@ -231,6 +238,7 @@ public partial class MainWindow : Window
             Screen.Detail => _detail?.RefreshAsync(),
             Screen.Week => _week.RefreshAsync(),
             Screen.Copilot => _copilot?.LoadAsync(),
+            Screen.Contacts => _contactsPage?.RefreshAsync(),
             _ => null,
         } ?? Task.CompletedTask);
         RestoreFocus();
@@ -303,6 +311,25 @@ public partial class MainWindow : Window
         copilot.Closed += () => _ = SwitchTo(Screen.Now);
     }
 
+    /// <summary>Contacts sidebar page view model; set once, before the window is shown.</summary>
+    public void SetContacts(ContactsPageViewModel contacts)
+    {
+        _contactsPage = contacts;
+        ContactsView.DataContext = contacts;
+        contacts.Closed += () => _ = SwitchTo(Screen.Now);
+        contacts.ContactTasksRequested += choice => _ = OpenContactTasksAsync(choice);
+    }
+
+    private async Task OpenContactTasksAsync(ContactChoice choice)
+    {
+        var nav = _navigations;
+        await _allTasks.OpenAsync();
+        if (nav != _navigations) return;
+        await _allTasks.ChooseAsync(choice);
+        if (nav != _navigations) return;
+        await SwitchTo(Screen.AllTasks, preloaded: true);
+    }
+
     /// <summary>Reloads From Copilot when something changed elsewhere and the page is showing.</summary>
     public Task RefreshCopilotAsync() => _copilot?.LoadAsync() ?? Task.CompletedTask;
 
@@ -322,14 +349,15 @@ public partial class MainWindow : Window
         detail.DoneInList = id => _side && _allTasks.DoneAsync(id) is { } done ? BackToList(done) : null;
     }
 
-    /// <summary>Opens a task's page (from Now's menu or an All tasks row) and remembers where Back goes.</summary>
-    public async Task ShowDetail(Guid id)
+    /// <summary>Opens a task's page (from Now's card/menu or an All tasks row) and remembers where Back goes.</summary>
+    public async Task ShowDetail(Guid id, bool openAsk = false)
     {
         if (_detail is null) return;
         if (Screen != Screen.Detail) _detailFrom = Screen;
         var nav = _navigations;
         await _detail.OpenAsync(id);
         if (nav != _navigations) return; // they went somewhere else while it loaded: don't pull them back
+        if (openAsk && _detail.Ask is { } ask) ask.IsOpen = true;
         if (_side) // the window got wide while it loaded
         {
             _allTasks.SelectShown(id);
@@ -401,6 +429,19 @@ public partial class MainWindow : Window
         FlashWindowEx(ref info);
     }
 
+    /// <summary>Updates the Windows taskbar icon overlay with the current triage count, or clears it when 0.</summary>
+    public void SetTriageBadge(int count)
+    {
+        var overlay = Shell.TriageBadge.CreateOverlay(count);
+        if (overlay is null)
+        {
+            if (TaskbarItemInfo is not null) TaskbarItemInfo.Overlay = null;
+            return;
+        }
+        TaskbarItemInfo ??= new System.Windows.Shell.TaskbarItemInfo();
+        TaskbarItemInfo.Overlay = overlay;
+    }
+
     private const uint FlashTray = 0x2, FlashUntilForeground = 0xC;
 
     [StructLayout(LayoutKind.Sequential)]
@@ -434,6 +475,7 @@ public partial class MainWindow : Window
             Screen.Week => preloaded ? Task.CompletedTask : _week.LoadAsync(),
             Screen.Plan => preloaded ? (_plan?.RefreshAsync() ?? Task.CompletedTask) : (_plan?.LoadAsync(focusWrapUp) ?? Task.CompletedTask),
             Screen.Copilot => _copilot?.OpenAsync() ?? Task.CompletedTask,
+            Screen.Contacts => _contactsPage?.OpenAsync() ?? Task.CompletedTask,
             Screen.Detail => Task.CompletedTask, // ShowDetail has opened it
             _ => _now.RefreshAsync(),
         });
@@ -450,6 +492,7 @@ public partial class MainWindow : Window
         PlanView.Visibility = Screen == Screen.Plan ? Visibility.Visible : Visibility.Collapsed;
         WeekView.Visibility = Screen == Screen.Week ? Visibility.Visible : Visibility.Collapsed;
         CopilotView.Visibility = Screen == Screen.Copilot ? Visibility.Visible : Visibility.Collapsed;
+        ContactsView.Visibility = Screen == Screen.Contacts ? Visibility.Visible : Visibility.Collapsed;
         DetailView.Visibility = ShowsTask ? Visibility.Visible : Visibility.Collapsed;
         UpdateSidebarActive();
         Arrange();
@@ -467,6 +510,7 @@ public partial class MainWindow : Window
         Screen.Plan or Screen.EndOfDay => PlanView.MainAction,
         Screen.Week => WeekView.MainAction,
         Screen.Copilot => CopilotView.MainAction,
+        Screen.Contacts => ContactsView.MainAction,
         Screen.Detail => DetailView.MainAction,
         _ => NowView.MainAction,
     };

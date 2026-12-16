@@ -133,6 +133,11 @@ public sealed class StatusViewModel : Observable
     private bool _storeFailed, _syncOff, _expanded, _skippedOpen, _skippedAll, _scrolls;
     private string? _announcement, _announcedId, _moreText;
     private ReadingViewModel? _reading;
+    private bool _manualCheckInFlight, _checkedNotice;
+    private IDisposable? _checkedTimer;
+
+    /// <summary>Runs an action later on the UI thread; Dispose cancels it. Tests pass a fake; the default uses <see cref="Task.Delay(TimeSpan, CancellationToken)"/>.</summary>
+    public Func<TimeSpan, Action, IDisposable> After { get; init; } = DelayAfter;
 
     /// <summary>Whether the loaded model is on the CPU because the last load didn't finish.</summary>
     public Func<bool> CpuAfterUnfinishedLoad { get; init; } = () => LlamaBackend.CpuAfterUnfinishedLoad;
@@ -191,15 +196,78 @@ public sealed class StatusViewModel : Observable
     public const string CheckNowText = "Check for new mail now";
     public const string CheckNowKey = "F5";
     public const string CheckNowPausedText = "Reading is paused";
+    public const string CheckingText = "Checking Outlook…";
+    public const string CheckedNoNewText = "Checked just now — no new tasks";
+    /// <summary>How long <see cref="CheckedNoNewText"/> stays after a manual check finds no new mail.</summary>
+    public static readonly TimeSpan CheckedNoticeLifetime = TimeSpan.FromSeconds(5);
 
     /// <summary>The Refresh button's tooltip: what it does and its key, or why it is off.</summary>
     public string CheckNowTip => _reading is { IsPaused: true } ? CheckNowPausedText : $"{CheckNowText} ({CheckNowKey})";
 
     private async Task CheckNowAsync()
     {
+        ClearCheckedNotice();
+        _manualCheckInFlight = true;
+        Rebuild();
+        var failed = false;
         try { await _actions.CheckNowAsync(); }
-        catch (OperationCanceledException) { }
-        catch (Exception ex) { UiLog.Error("check mail now", ex); } // the reading line shows the source's own problem
+        catch (OperationCanceledException) { failed = true; }
+        catch (Exception ex) { failed = true; UiLog.Error("check mail now", ex); } // the reading line shows the source's own problem
+        finally { _manualCheckInFlight = false; }
+        if (!failed && CanShowCheckedNoNew())
+        {
+            _checkedNotice = true;
+            _checkedTimer = After(CheckedNoticeLifetime, () =>
+            {
+                if (!_checkedNotice) return;
+                ClearCheckedNotice();
+                Rebuild();
+            });
+        }
+        Rebuild();
+    }
+
+    private void ClearCheckedNotice()
+    {
+        _checkedNotice = false;
+        _checkedTimer?.Dispose();
+        _checkedTimer = null;
+    }
+
+    private bool HasOutlookIssue() =>
+        _pipeline?.Sources.FirstOrDefault(s => s.Name == MailSource) is { } mail && OutlookLine(mail) is not null;
+
+    private bool CanShowCheckedNoNew() =>
+        !_storeFailed && !_syncOff
+        && _reading is not { Phase: ReadingPhase.Paused or ReadingPhase.Reading or ReadingPhase.WaitingForModel }
+        && _pipeline is not { QueueDepth: > 0 }
+        && !HasOutlookIssue();
+
+    private static IDisposable DelayAfter(TimeSpan delay, Action action)
+    {
+        var cts = new CancellationTokenSource();
+        _ = RunAsync(delay, action, cts);
+        return new CancelHandle(cts);
+
+        static async Task RunAsync(TimeSpan delay, Action action, CancellationTokenSource cts)
+        {
+            try
+            {
+                await Task.Delay(delay, cts.Token);
+                if (!cts.IsCancellationRequested) action();
+            }
+            catch (OperationCanceledException) { }
+            finally { cts.Dispose(); }
+        }
+    }
+
+    private sealed class CancelHandle(CancellationTokenSource cts) : IDisposable
+    {
+        public void Dispose()
+        {
+            try { cts.Cancel(); }
+            catch (ObjectDisposedException) { }
+        }
     }
 
     /// <summary>"Set up": opens Settings on the You tab, to add an address (the app sets what it does).</summary>
@@ -593,7 +661,7 @@ public sealed class StatusViewModel : Observable
         return reason switch
         {
             ConditionsRunPolicy.OnBattery => Keyed("battery", Line("waiting", $"{messages} waiting until you're plugged in.",
-                "Reading mail uses a lot of power, so on battery Task waits until the laptop is plugged in or left idle.",
+                "Reading mail uses a lot of power, so on battery Task waits until the laptop is plugged in.",
                 "Read now", ReadNowCommand)),
             // The wait doubles from a minute up to half an hour, so no interval is promised.
             IngestPipeline.ModelHold => Keyed("hold", Line("waiting", $"Task couldn't read mail just now. {messages} will be tried again later.")),
@@ -610,20 +678,43 @@ public sealed class StatusViewModel : Observable
     /// </summary>
     private StatusLine? ReadingLine()
     {
-        // "Checking Outlook…" is the tray tooltip only: most polls outlast 1.5 s, and a line that comes and goes would
-        // make the card jump.
-        if (_reading is not { Phase: not (ReadingPhase.Idle or ReadingPhase.Checking) } r || _storeFailed || _syncOff) return null;
-        if (r.Phase == ReadingPhase.Paused)
+        if (_storeFailed || _syncOff)
+        {
+            ClearCheckedNotice();
+            return null;
+        }
+        if (_reading is { Phase: ReadingPhase.Paused } paused)
+        {
+            ClearCheckedNotice();
             return new StatusLine(ReadingId)
             {
-                Text = r.Text!, Hint = r.Hint, ActionText = "Resume", Action = r.ResumeCommand, AnnounceKey = "paused", IsPaused = true,
+                Text = paused.Text!, Hint = paused.Hint, ActionText = "Resume", Action = paused.ResumeCommand, AnnounceKey = "paused", IsPaused = true,
             };
-        if (r.Phase == ReadingPhase.WaitingForModel && ModelLine() is not null) return null;
-        return new StatusLine(ReadingId)
+        }
+        if (_reading is { Phase: ReadingPhase.Reading or ReadingPhase.WaitingForModel } active)
         {
-            Text = r.Text!, Progress = r.Progress, ProgressLabel = "Reading progress", Silent = true,
-            Choices = r.PauseChoices, ChoicesText = "Pause", AnnounceKey = r.Phase.ToString(),
-        };
+            ClearCheckedNotice();
+            if (active.Phase == ReadingPhase.WaitingForModel && ModelLine() is not null) return null;
+            return new StatusLine(ReadingId)
+            {
+                Text = active.Text!, Progress = active.Progress, ProgressLabel = "Reading progress", Silent = true,
+                Choices = active.PauseChoices, ChoicesText = "Pause", AnnounceKey = active.Phase.ToString(),
+            };
+        }
+        if (_manualCheckInFlight)
+            return new StatusLine(ReadingId) { Text = CheckingText, AnnounceKey = "checking" };
+        if (_checkedNotice)
+        {
+            if (!CanShowCheckedNoNew())
+            {
+                ClearCheckedNotice();
+                return null;
+            }
+            return new StatusLine(ReadingId) { Text = CheckedNoNewText, AnnounceKey = "checked" };
+        }
+        // Background "Checking Outlook…" is the tray tooltip only: most polls outlast 1.5 s, and a line that comes and goes
+        // would make the card jump.
+        return null;
     }
 
     private static StatusLine Keyed(string key, StatusLine line)

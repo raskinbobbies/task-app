@@ -1,18 +1,23 @@
 using System.ComponentModel;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Threading;
 using TaskApp.Ui.Copilot;
 
 namespace TaskApp.App.Copilot;
 
-/// <summary>"From Copilot". Logic lives in <see cref="CopilotImportViewModel"/>; this maps Esc and keeps focus on the
-/// page's main action: Copy before a paste, Keep on a card, Back otherwise.</summary>
+/// <summary>"Ask Copilot". Logic lives in <see cref="CopilotImportViewModel"/>; this maps Esc, opens the themed
+/// calendar picker for "Since", and keeps focus on the page's main action: Copy before a paste, Keep on a card, Back otherwise.</summary>
 public partial class CopilotView : UserControl
 {
     public CopilotView()
     {
         InitializeComponent();
+        Switcher.EmailRequested += () => EmailRequested?.Invoke();
         PreviewKeyDown += OnKey;
         DataContextChanged += (_, e) =>
         {
@@ -32,10 +37,15 @@ public partial class CopilotView : UserControl
             _focused = e.NewFocus as UIElement;
             _onUnreadable = e.NewFocus is FrameworkElement { DataContext: UnreadableRow };
         };
+        IsVisibleChanged += (_, _) => { if (!IsVisible && _sincePicker is not null) _sincePicker.IsOpen = false; };
+        Unloaded += (_, _) => { if (_sincePicker is not null) _sincePicker.IsOpen = false; };
     }
 
     private UIElement? _focused;
     private bool _onUnreadable; // read when it gets focus: a row that is gone has no DataContext
+    private Popup? _sincePicker;
+
+    internal Popup? SincePickerPopup => _sincePicker;
 
     private void OnVmChanged(object? sender, PropertyChangedEventArgs e)
     {
@@ -56,6 +66,12 @@ public partial class CopilotView : UserControl
         return vm.ShowUnreadable && _onUnreadable ? UnreadableToggle : MainAction;
     });
 
+    /// <summary>The segmented switcher's "Email (N)" tab was clicked.</summary>
+    public event Action? EmailRequested;
+
+    /// <summary>Updates the "Email (N)" count on the segmented switcher.</summary>
+    public void SetEmailCount(int count) => Switcher.SetEmailCount(count);
+
     private CopilotImportViewModel? Vm => DataContext as CopilotImportViewModel;
 
     public void FocusMainAction() => Shell.DeferredFocus.InActiveWindow(this, MainAction);
@@ -63,7 +79,7 @@ public partial class CopilotView : UserControl
     public IInputElement MainAction =>
         Vm is { ShowImport: true } ? CopyButton
         : Vm is { ShowCard: true } ? KeepButton
-        : BackButton.Visibility == Visibility.Visible ? BackButton : CopilotHeading;
+        : BackButton;
 
     private void OnKey(object sender, KeyEventArgs e)
     {
@@ -76,11 +92,90 @@ public partial class CopilotView : UserControl
             e.Handled = true;
             return;
         }
-        // An open Since list takes Esc to close itself (focus is then on an item in its popup, not on the box); the page stays.
-        if (e.Key == Key.Escape && SinceBox.IsDropDownOpen) return;
+        // An open Since calendar popup takes Esc to close itself; the page stays.
+        if (e.Key == Key.Escape && _sincePicker is { IsOpen: true })
+        {
+            _sincePicker.IsOpen = false;
+            e.Handled = true;
+            return;
+        }
         // Esc in a box that holds the prompt is still "back": nothing here is a draft to lose.
         if (e.Key != Key.Escape || Keyboard.Modifiers != ModifierKeys.None) return;
         vm.CloseCommand.Execute(null);
         e.Handled = true;
+    }
+
+    private void OnPickSince(object sender, RoutedEventArgs e)
+    {
+        if (Vm is not { } vm) return;
+        if (_sincePicker is { IsOpen: true })
+        {
+            _sincePicker.IsOpen = false;
+            return;
+        }
+        _sincePicker = OpenSincePicker(SinceButton, vm);
+    }
+
+    private Popup OpenSincePicker(FrameworkElement anchor, CopilotImportViewModel vm)
+    {
+        var earliest = vm.EarliestSince.ToDateTime(TimeOnly.MinValue);
+        var latest = vm.LatestSince.ToDateTime(TimeOnly.MinValue);
+        var current = vm.Since.ToDateTime(TimeOnly.MinValue);
+        var calendar = new Calendar
+        {
+            DisplayDateStart = earliest,
+            DisplayDateEnd = latest,
+            SelectedDate = current,
+            DisplayDate = current,
+        };
+        AutomationProperties.SetAutomationId(calendar, "Copilot.Since.Calendar");
+        AutomationProperties.SetName(calendar, "Pick the first day Copilot looks at");
+        var popup = new Popup
+        {
+            PlacementTarget = anchor,
+            Placement = PlacementMode.Bottom,
+            StaysOpen = false,
+            Child = calendar,
+            AllowsTransparency = true,
+        };
+        void Choose()
+        {
+            if (calendar.SelectedDate is not { } d) return;
+            popup.IsOpen = false;
+            vm.Since = DateOnly.FromDateTime(d);
+        }
+        calendar.PreviewMouseUp += (_, _) => { if (Mouse.Captured is CalendarItem) Mouse.Capture(null); };
+        calendar.PreviewMouseLeftButtonUp += (_, e) =>
+        {
+            for (var at = e.OriginalSource as DependencyObject; at is Visual and not Calendar;
+                 at = VisualTreeHelper.GetParent(at))
+            {
+                if (at is not CalendarDayButton { IsBlackedOut: false, DataContext: DateTime day }) continue;
+                calendar.SelectedDate = day;
+                Choose();
+                return;
+            }
+        };
+        Shell.HeldKeys.IgnoreRepeats(calendar);
+        calendar.PreviewKeyDown += (_, e) =>
+        {
+            if (e.Key != Key.Enter) return;
+            if (e.OriginalSource is CalendarDayButton { IsBlackedOut: false, DataContext: DateTime day }) calendar.SelectedDate = day;
+            else if (e.OriginalSource != calendar || calendar.DisplayMode != CalendarMode.Month || calendar.SelectedDate is not { } at
+                     || (at.Year, at.Month) != (calendar.DisplayDate.Year, calendar.DisplayDate.Month)) return;
+            Choose();
+            e.Handled = true;
+        };
+        calendar.KeyDown += (_, e) =>
+        {
+            if (e.Key == Key.Escape) { popup.IsOpen = false; e.Handled = true; }
+        };
+        popup.Closed += (_, _) => RepairFocus();
+        popup.IsOpen = true;
+        calendar.Dispatcher.BeginInvoke(() =>
+        {
+            if (popup.IsOpen && Window.GetWindow(this)?.IsActive == true) calendar.Focus();
+        }, DispatcherPriority.Input);
+        return popup;
     }
 }

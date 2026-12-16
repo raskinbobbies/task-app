@@ -1,0 +1,136 @@
+using System.Windows;
+using System.Windows.Automation;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Input;
+using System.Windows.Threading;
+using TaskApp.App.Copilot;
+using TaskApp.Core;
+using TaskApp.Ui;
+using TaskApp.Ui.Copilot;
+using TaskApp.Ui.Now;
+
+namespace TaskApp.App.Tests;
+
+public class CopilotImportViewTests
+{
+    private sealed class FixedClock(DateTimeOffset now) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => now;
+        public override TimeZoneInfo LocalTimeZone => TimeZoneInfo.Utc;
+    }
+
+    private sealed class StubHost : ICopilotHost
+    {
+        public string? ReadClipboardText() => null;
+        public bool CopyToClipboard(string text) => true;
+        public bool OpenInBrowser(Uri uri) => true;
+        public IReadOnlyList<string> TenantHosts => [];
+        public void ConfirmTenantHost(string host) { }
+        public DateOnly? LastImportOn { get; set; }
+        public void RecordImport(DateOnly day) => LastImportOn = day;
+    }
+
+    private static (CoreGateway Gateway, IDisposable Cleanup) CreateGateway(TimeProvider clock)
+    {
+        var store = TaskStore.InMemory();
+        var service = new TaskService(store, new CoreOptions(), clock);
+        var gateway = new CoreGateway(service);
+        return (gateway, store);
+    }
+
+    [Fact]
+    public void Switcher_replaces_duplicate_heading_and_prompt_is_always_visible_with_no_hide_toggle() => WpfHost.Run(() =>
+    {
+        WpfHost.AppResources();
+        var clock = new FixedClock(new DateTimeOffset(2026, 12, 16, 9, 0, 0, TimeSpan.Zero));
+        var (gateway, cleanup) = CreateGateway(clock);
+        using var _ = cleanup;
+        var vm = new CopilotImportViewModel(gateway, new StubHost(), clock);
+        var view = new CopilotView { DataContext = vm };
+        view.SetEmailCount(3);
+        view.Measure(new Size(600, 600));
+        view.Dispatcher.Invoke(() => { }, DispatcherPriority.Loaded);
+
+        Assert.Equal("Email (3)", view.Switcher.EmailTab.Content);
+        Assert.Equal("Ask Copilot", view.Switcher.CopilotTab.Content);
+        Assert.Equal("Active", view.Switcher.CopilotTab.Tag);
+        Assert.DoesNotContain(All<TextBlock>(view), t => AutomationProperties.GetAutomationId(t) is "Copilot.Title" or "Copilot.Summary");
+
+        Assert.Equal(Visibility.Visible, view.PromptBox.Visibility);
+        Assert.True(view.PromptBox.IsReadOnly);
+        Assert.Equal("Copilot.Prompt", AutomationProperties.GetAutomationId(view.PromptBox));
+        Assert.Contains("Wednesday 9 December 2026 (2026-12-09)", view.PromptBox.Text);
+
+        var toggles = All<ToggleButton>(view)
+            .Where(t => AutomationProperties.GetAutomationId(t) == "Copilot.TogglePrompt")
+            .ToList();
+        Assert.Empty(toggles);
+        return 0;
+    });
+
+    [Fact]
+    public void Picking_a_date_from_the_Since_calendar_updates_the_prompt_and_disallows_future_dates() => WpfHost.Run(() =>
+    {
+        WpfHost.AppResources();
+        var today = new DateOnly(2026, 12, 16);
+        var clock = new FixedClock(new DateTimeOffset(2026, 12, 16, 9, 0, 0, TimeSpan.Zero));
+        var (gateway, cleanup) = CreateGateway(clock);
+        using var _ = cleanup;
+        var vm = new CopilotImportViewModel(gateway, new StubHost(), clock);
+        var view = new CopilotView { DataContext = vm };
+        void Bind()
+        {
+            view.Measure(new Size(600, 600));
+            view.Dispatcher.Invoke(() => { }, DispatcherPriority.Loaded);
+        }
+        Bind();
+
+        Assert.Equal("Copilot.Since", AutomationProperties.GetAutomationId(view.SinceButton));
+        Assert.Equal("Wed 9 Dec", view.SinceButton.Content);
+
+        // Open the calendar popup via the Since button.
+        view.SinceButton.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+        Bind();
+
+        Assert.NotNull(view.SincePickerPopup);
+        var popup = view.SincePickerPopup!;
+        Assert.True(popup.IsOpen);
+        var calendar = Assert.IsType<Calendar>(popup.Child);
+        Assert.Equal(today.AddDays(-CopilotImportViewModel.MaxDays).ToDateTime(TimeOnly.MinValue), calendar.DisplayDateStart);
+        Assert.Equal(today.ToDateTime(TimeOnly.MinValue), calendar.DisplayDateEnd);
+
+        // Pick a date in the calendar (Enter on the selected date) and confirm prompt + button update immediately.
+        var picked = new DateOnly(2026, 12, 12);
+        calendar.SelectedDate = picked.ToDateTime(TimeOnly.MinValue);
+        calendar.DisplayDate = picked.ToDateTime(TimeOnly.MinValue);
+        var enter = new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(calendar) ?? new StubSource(), 0, Key.Enter)
+        {
+            RoutedEvent = UIElement.PreviewKeyDownEvent,
+        };
+        calendar.RaiseEvent(enter);
+        Bind();
+
+        Assert.False(popup.IsOpen);
+        Assert.Equal(picked, vm.Since);
+        Assert.Equal("Sat 12 Dec", view.SinceButton.Content);
+        Assert.Contains("Saturday 12 December 2026 (2026-12-12)", view.PromptBox.Text);
+        return 0;
+    });
+
+    private sealed class StubSource : PresentationSource
+    {
+        public override System.Windows.Media.Visual? RootVisual { get; set; }
+        public override bool IsDisposed => false;
+        protected override System.Windows.Media.CompositionTarget? GetCompositionTargetCore() => null;
+    }
+
+    private static IEnumerable<T> All<T>(DependencyObject root) where T : DependencyObject
+    {
+        foreach (var child in LogicalTreeHelper.GetChildren(root).OfType<DependencyObject>())
+        {
+            if (child is T found) yield return found;
+            foreach (var inner in All<T>(child)) yield return inner;
+        }
+    }
+}

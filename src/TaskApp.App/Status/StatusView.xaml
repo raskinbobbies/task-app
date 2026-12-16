@@ -11,7 +11,7 @@
              Otherwise the wheel goes to the page (StatusView.OnWheel). -->
         <ScrollViewer x:Name="Scroller" PreviewMouseWheel="OnWheel" Focusable="False" IsTabStop="False" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
             <ScrollViewer.Style>
-                <Style TargetType="ScrollViewer">
+                <Style TargetType="ScrollViewer" BasedOn="{StaticResource {x:Type ScrollViewer}}">
                     <Style.Triggers>
                         <DataTrigger Binding="{Binding Scrolls}" Value="True">
                             <Setter Property="MaxHeight" Value="200"/>

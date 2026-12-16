@@ -28,33 +28,36 @@
         </Grid.RowDefinitions>
         <Button x:Name="BackButton" Style="{StaticResource Button.Back}" AutomationProperties.AutomationId="Week.Back"
                 ToolTip="Back (Esc or Enter)" Command="{Binding CloseCommand}" IsDefault="True" KeyboardNavigation.TabIndex="0"/>
-        <!-- The same height as the Now header (which holds a 28 px button), so the label doesn't jump between screens. -->
-        <Grid Grid.Row="1" MinHeight="28" Margin="0,0,0,12">
+        <!-- Centered week title/range with Previous/Next week arrows on the left and right. -->
+        <Grid Grid.Row="1" MinHeight="32" Margin="0,0,0,12">
             <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" MinWidth="32"/>
                 <ColumnDefinition Width="*"/>
-                <ColumnDefinition Width="Auto"/>
+                <ColumnDefinition Width="Auto" MinWidth="32"/>
             </Grid.ColumnDefinitions>
-            <WrapPanel VerticalAlignment="Center" Orientation="Horizontal">
-                <TextBlock Style="{StaticResource Text.Label}" Text="{Binding Title}" VerticalAlignment="Center" Margin="0,0,12,0"
+            <Button Grid.Column="0" AutomationProperties.AutomationId="Week.Earlier" Style="{StaticResource Button.Icon}"
+                    ui:ButtonIcon.Data="{StaticResource Icon.ChevronLeft}" HorizontalAlignment="Left" VerticalAlignment="Center"
+                    ToolTip="Previous week (Left arrow)" Command="{Binding EarlierCommand}"
+                    AutomationProperties.Name="Previous week" Visibility="{Binding CanGoEarlier, Converter={StaticResource Show}}"
+                    IsVisibleChanged="OnStepVisibleChanged"/>
+            <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="8,0">
+                <TextBlock Style="{StaticResource Text.Label}" Text="{Binding Title}" VerticalAlignment="Center" TextAlignment="Center"
                            AutomationProperties.AutomationId="Week.Title" AutomationProperties.HeadingLevel="Level1"/>
+                <TextBlock Style="{StaticResource Text.Hint}" Text="·" VerticalAlignment="Center" Margin="6,0"
+                           Visibility="{Binding ShowRange, Converter={StaticResource Show}}"/>
                 <TextBlock x:Name="RangeText" Style="{StaticResource Text.Hint}" Text="{Binding Range}" VerticalAlignment="Center"
                            Visibility="{Binding ShowRange, Converter={StaticResource Show}}" AutomationProperties.AutomationId="Week.Range"
                            AutomationProperties.Name="{Binding Range, StringFormat='Dates {0}'}"/>
-            </WrapPanel>
-            <StackPanel x:Name="Steps" Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Right" Margin="8,0,0,0">
-                <Button AutomationProperties.AutomationId="Week.Earlier" Style="{StaticResource Button.Link}"
-                        Content="Earlier" ToolTip="The week before (Left arrow)" Command="{Binding EarlierCommand}"
-                        AutomationProperties.Name="Earlier, the week before" Visibility="{Binding CanGoEarlier, Converter={StaticResource Show}}"
-                        IsVisibleChanged="OnStepVisibleChanged"/>
-                <Button AutomationProperties.AutomationId="Week.Later" Style="{StaticResource Button.Link}"
-                        Content="Later" ToolTip="The week after (Right arrow)" Margin="0,0,-8,0" Command="{Binding LaterCommand}"
-                        AutomationProperties.Name="Later, the week after" Visibility="{Binding CanGoLater, Converter={StaticResource Show}}"
-                        IsVisibleChanged="OnStepVisibleChanged"/>
             </StackPanel>
+            <Button Grid.Column="2" AutomationProperties.AutomationId="Week.Later" Style="{StaticResource Button.Icon}"
+                    ui:ButtonIcon.Data="{StaticResource Icon.ChevronRight}" HorizontalAlignment="Right" VerticalAlignment="Center"
+                    ToolTip="Next week (Right arrow)" Command="{Binding LaterCommand}"
+                    AutomationProperties.Name="Next week" Visibility="{Binding CanGoLater, Converter={StaticResource Show}}"
+                    IsVisibleChanged="OnStepVisibleChanged"/>
         </Grid>
 
         <ScrollViewer x:Name="Scroll" Grid.Row="2" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
-                      AutomationProperties.Name="Your week" KeyboardNavigation.TabIndex="1" FocusVisualStyle="{StaticResource FocusRing}"
+                      AutomationProperties.Name="Your week" KeyboardNavigation.TabIndex="1" FocusVisualStyle="{x:Null}"
                       ScrollChanged="OnScrolled">
             <StackPanel x:Name="Page">
                 <DockPanel Margin="0,0,0,8" Visibility="{Binding HasStatus, Converter={StaticResource Show}}">

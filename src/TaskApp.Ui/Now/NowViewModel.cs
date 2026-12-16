@@ -98,7 +98,7 @@ public sealed class NowViewModel : Observable
     private IReadOnlyDictionary<Guid, string?> _chasedFrom = new Dictionary<Guid, string?>();
     private bool _quickWinsFellBack;
     private bool _storeTemporary;
-    private (TaskItem Before, string Label, DateTimeOffset Until)? _undo;
+    private (TaskItem Before, string Label, DateTimeOffset Until, TaskEvent? Comment)? _undo;
 
     // One refresh runs at a time. A request while one runs bumps the sequence; the running one then drops its
     // (stale) result and runs again, so the last request always wins and results never land out of order.
@@ -114,6 +114,9 @@ public sealed class NowViewModel : Observable
     {
         _core = core;
         _clock = clock;
+        Preview = new MailPreviewViewModel("now", clock);
+        DoneForNow = new DoneForNowViewModel("now", SubmitDoneForNowAsync, () => ShowCard && !IsWaiting);
+        DoneForNow.PropertyChanged += OnDoneForNowChanged;
         StartFocusCommand = new AsyncCommand(() => StartFocus(openWorkspace: true), () => ShowCard && !IsWaiting);
         KeepGoingCommand = new AsyncCommand(() => StartFocus(openWorkspace: false), () => ShowCard && !IsWaiting);
         StopFocusCommand = new AsyncCommand(StopFocus);
@@ -139,6 +142,11 @@ public sealed class NowViewModel : Observable
         OpenDetailCommand = new AsyncCommand(() =>
         {
             if (TopId is { } id) DetailRequested?.Invoke(id);
+            return Task.CompletedTask;
+        }, () => ShowCard);
+        OpenAskCopilotCommand = new AsyncCommand(() =>
+        {
+            if (TopId is { } id) AskCopilotRequested?.Invoke(id);
             return Task.CompletedTask;
         }, () => ShowCard);
         OpenReplyPanelCommand = new AsyncCommand(() =>
@@ -176,8 +184,25 @@ public sealed class NowViewModel : Observable
     // The panel opening or closing changes whether Start is the default button (Enter in its note box).
     private void OnReplyPanelChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
     {
-        if (e.PropertyName is nameof(ReplyPanelViewModel.IsOpen) or "" or null) Raise(nameof(StartIsDefault));
+        if (e.PropertyName is nameof(ReplyPanelViewModel.IsOpen) or "" or null)
+        {
+            if (ReplyPanel is { IsOpen: true }) DoneForNow.Close();
+            Raise(nameof(StartIsDefault));
+        }
     }
+
+    private void OnDoneForNowChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName is nameof(DoneForNowViewModel.IsOpen) or "" or null)
+        {
+            if (DoneForNow.IsOpen) ReplyPanel?.Close();
+            Raise(nameof(StartIsDefault));
+            Raise(nameof(KeepGoingIsDefault));
+        }
+    }
+
+    /// <summary>Inline "Done for now" progress/shift strip under the card's action buttons.</summary>
+    public DoneForNowViewModel DoneForNow { get; }
 
     /// <summary>The panel under the card; null when the app has no clipboard.</summary>
     public ReplyPanelViewModel? ReplyPanel { get; private set; }
@@ -241,7 +266,11 @@ public sealed class NowViewModel : Observable
     /// <summary>The card's "Add update…" and "Details": show this task's page (the view opens it).</summary>
     public event Action<Guid>? DetailRequested;
 
+    /// <summary>The card's "Ask Copilot about this": show this task's page with Ask Copilot expanded.</summary>
+    public event Action<Guid>? AskCopilotRequested;
+
     public AsyncCommand OpenDetailCommand { get; }
+    public AsyncCommand OpenAskCopilotCommand { get; }
 
     /// <summary>Parameter: a <see cref="StatusChoice"/> from <see cref="StatusChoices"/>. The ticked one does nothing; "No status" clears.</summary>
     public AsyncCommand SetStatusCommand { get; }
@@ -269,6 +298,23 @@ public sealed class NowViewModel : Observable
 
     /// <summary>Wires Focus ("Open the task's view in Focus when I press Start"). Null when the setting is off or in tests.</summary>
     public void UseWorkspaceOpener(IWorkspaceOpener? opener) => _workspaceOpener = opener;
+
+    /// <summary>Wires the live mail preview on the idle card (the task's mail, or the ask a waiting task sent). Null (a
+    /// fake-mail run) shows none.</summary>
+    public void UsePreview(IMailPreview? previewer)
+    {
+        Preview.UsePreview(previewer);
+        SyncPreview();
+    }
+
+    /// <summary>The idle card's mail preview, held in memory for that card only: another card or a focus clears it.</summary>
+    public MailPreviewViewModel Preview { get; }
+
+    private void SyncPreview()
+    {
+        if (IsIdle && _top is { } top) Preview.Load(top.Item.Id, TaskMail.PreviewIdOf(top.Item));
+        else Preview.Clear();
+    }
 
     /// <summary>The owner asked for triage (the count was clicked).</summary>
     public event Action? TriageRequested;
@@ -324,8 +370,11 @@ public sealed class NowViewModel : Observable
     public AsyncCommand DropCommand => NotMineCommand;
 
     /// <summary>Enter starts the timer only on an owed card: a waiting card's default button is Chase, never Start. Not while the
-    /// Draft a reply panel is open either: Enter in its note box would start the timer (audit F1).</summary>
-    public bool StartIsDefault => IsIdle && !IsWaiting && ReplyPanel is not { IsOpen: true };
+    /// Draft a reply panel or Done for now strip is open either: Enter in its note box would start the timer (audit F1).</summary>
+    public bool StartIsDefault => IsIdle && !IsWaiting && ReplyPanel is not { IsOpen: true } && !DoneForNow.IsOpen;
+
+    /// <summary>Enter on the Ended card starts 10 more min unless the Done for now strip is open.</summary>
+    public bool KeepGoingIsDefault => IsEnded && !DoneForNow.IsOpen;
 
     // Chase opens a sent mail, as "Show my reply" does, so it uses that opener (a fake-mail run's own records the id).
     public bool CanChase => IsIdle && IsWaiting && _replyOpener is not null && TaskMail.SentIdOf(_top?.Item) is not null;
@@ -343,6 +392,7 @@ public sealed class NowViewModel : Observable
             if (!value)
             {
                 ReplyPanel?.Close(); // hidden: nothing is kept (docs/DRAFT-REPLY.md)
+                DoneForNow.Close();
                 return;
             }
             _ = RefreshAsync();
@@ -527,9 +577,9 @@ public sealed class NowViewModel : Observable
     public bool HasUndo => _undo is not null && !HasStatus;
     public string UndoLabel => _undo?.Label ?? string.Empty;
 
-    /// <summary>Header count, "Then" and the switch hide while a focus runs or has just ended.</summary>
+    /// <summary>Header Triage button and "Then" hide while a focus runs or has just ended.</summary>
     public bool ShowChrome => _focus == FocusState.Idle;
-    public bool ShowTriageLink => HasTriage && ShowChrome;
+    public bool ShowTriageLink => ShowChrome;
 
     public string TrayTooltip => TrayText.Tooltip(_top?.Item.Summary, IsRunning ? _focusRemaining : null);
 
@@ -550,6 +600,7 @@ public sealed class NowViewModel : Observable
             if (!Set(ref _triageCount, value)) return;
             Raise(nameof(HasTriage));
             Raise(nameof(TriageText));
+            Raise(nameof(TriageSpoken));
         }
     }
 
@@ -580,10 +631,12 @@ public sealed class NowViewModel : Observable
         }
     }
 
-    /// <summary>The header menu row: "From Copilot…", or "From Copilot (3 to look at)" while proposals wait.</summary>
-    public string CopilotMenuText => _copilotWaiting == 0 ? "From Copilot…" : $"From Copilot ({_copilotWaiting} to look at)";
+    /// <summary>The header menu row: "Ask Copilot…", or "Ask Copilot (3 to look at)" while proposals wait.</summary>
+    public string CopilotMenuText => _copilotWaiting == 0 ? "Ask Copilot…" : $"Ask Copilot ({_copilotWaiting} to look at)";
 
-    public string TriageText => TriageCount == 1 ? "1 to triage" : $"{TriageCount} to triage";
+    public string TriageText => TriageCount == 0 ? "Triage" : TriageCount == 1 ? "1 to triage" : $"{TriageCount} to triage";
+
+    public string TriageSpoken => TriageCount == 0 ? "Open triage" : $"Open triage, {TriageText}";
 
     /// <summary>A short error line when Core refused an action; empty otherwise. It stays until the next action,
     /// so a refresh that follows it can't wipe it. (A failed load replaces the card instead.)</summary>
@@ -662,7 +715,7 @@ public sealed class NowViewModel : Observable
             'O' when HasNote => NowKey.Note,
             'L' when ShowUpNext => NowKey.AllTasks,
             'Q' when ShowChrome => NowKey.QuickWins,
-            'T' when ShowChrome && HasTriage => NowKey.Triage,
+            'T' when ShowChrome => NowKey.Triage,
             _ => NowKey.None,
         };
     }
@@ -823,6 +876,7 @@ public sealed class NowViewModel : Observable
             OpenMessage = null;
             FocusMessage = null;
             ReplyPanel?.Close(); // the owner's note and prompt belong to the card they were written on
+            DoneForNow.Close();
             _replyMail = null;
         }
         _top = top;
@@ -906,9 +960,12 @@ public sealed class NowViewModel : Observable
             if (ReplyOfferedForCard && _top is { } shown && _replyMail is { } mail) panel.Update(shown.Item, mail.Mail);
             else panel.Close();
         }
+        if (!ShowCard || IsWaiting) DoneForNow.Close();
         Raise(string.Empty);
+        SyncPreview();
+        DoneForNow.RaiseCanExecuteChanged();
         foreach (var c in new[] { StartFocusCommand, KeepGoingCommand, DoneCommand, NotMineCommand, SnoozeCommand,
-                     SetEffortCommand, UndoCommand, RetryCommand, OpenInOutlookCommand, OpenLatestInThreadCommand, SetStatusCommand, OpenDetailCommand,
+                     SetEffortCommand, UndoCommand, RetryCommand, OpenInOutlookCommand, OpenLatestInThreadCommand, SetStatusCommand, OpenDetailCommand, OpenAskCopilotCommand,
                      NotYetCommand, ShowReplyCommand, ChaseCommand, OpenLatestWaitingCommand, StillWaitingCommand, OpenReplyPanelCommand })
             c.RaiseCanExecuteChanged();
     }
@@ -970,6 +1027,7 @@ public sealed class NowViewModel : Observable
             OpenMessage = null;
             FocusMessage = null;
             ReplyPanel?.Close();
+            DoneForNow.Close();
             _replyMail = null;
         }
         _top = target;
@@ -991,16 +1049,22 @@ public sealed class NowViewModel : Observable
         finally { _ownChanges--; }
     }
 
-    private Task StartFocus(bool openWorkspace, bool force = false)
+    private async Task StartFocus(bool openWorkspace, bool force = false)
     {
-        if (!ShowCard || IsWaiting || _top is not { } top) return Task.CompletedTask;
+        if (!ShowCard || IsWaiting || _top is not { } top) return;
         _focusEnds = _clock.GetUtcNow() + FocusLength;
         SetRemaining(FocusLength);
         SetFocus(FocusState.Running, pushState: false, force: force);
         var attempt = ++_focusAttempt;
         if (_workspaceOpener is { } opener)
             _ = PushStartedAsync(opener, top.Item, _focusEnds, openWorkspace, attempt);
-        return Task.CompletedTask;
+        // Starting is an owner action: it clears "Asked again". The timer starts at once; the command returns once Core has it.
+        try { await _core.ActAsync(s => s.Touch(top.Item.Id)); }
+        catch (Exception ex)
+        {
+            UiLog.Error("now start focus", ex);
+            SetActionError(SaveErrorText);
+        }
     }
 
     private async Task PushStartedAsync(IWorkspaceOpener opener, TaskItem item, DateTimeOffset endsAt, bool openWorkspace, int attempt)
@@ -1133,6 +1197,43 @@ public sealed class NowViewModel : Observable
         if (message is not null && TopId == id) OpenMessage = message; // not on the next task, if it moved on
     }
 
+    private async Task SubmitDoneForNowAsync(DoneForNowRequest request)
+    {
+        if (!ShowCard || IsWaiting) return;
+        var id = _top!.Item.Id;
+        var until = DoneForNowViewModel.ResolveUntil(_clock.GetUtcNow(), _core.Service.Options.MorningHour, _clock.LocalTimeZone, request.When);
+        SetActionError(null);
+        SetUndo(null);
+        _acting = true;
+        _ownChanges++;
+        RaiseActing();
+        try
+        {
+            var (before, comment) = await _core.ActAsync(s =>
+            {
+                var before = s.Get(id) ?? throw new KeyNotFoundException($"No task {id}.");
+                var comment = string.IsNullOrWhiteSpace(request.Note) ? null : s.AddComment(id, request.Note);
+                s.SetProgress(id, request.Progress);
+                s.Snooze(id, until);
+                return (before, comment);
+            });
+            if (TopId == id) SetFocus(FocusState.Idle);
+            SetUndo((before, "Shifted", _clock.GetUtcNow() + UndoFor, comment));
+        }
+        catch (Exception ex)
+        {
+            UiLog.Error("now done for now", ex);
+            SetActionError(SaveErrorText);
+        }
+        finally
+        {
+            _acting = false;
+            RaiseActing();
+        }
+        try { await RefreshAsync(); }
+        finally { _ownChanges--; }
+    }
+
     /// <summary>Runs an action on the Now task. The id is read here, on the UI thread, before going to Core.</summary>
     /// <summary>On success, offers Undo for <see cref="UndoFor"/> with <paramref name="label"/> ("Done").</summary>
     private async Task Act(Func<TaskService, Guid, TaskItem> action, string label, bool keepFocus = false)
@@ -1153,7 +1254,7 @@ public sealed class NowViewModel : Observable
                 return before;
             });
             if (TopId == id && !keepFocus) SetFocus(FocusState.Idle);
-            SetUndo((before, label, _clock.GetUtcNow() + UndoFor));
+            SetUndo((before, label, _clock.GetUtcNow() + UndoFor, null));
         }
         catch (Exception ex)
         {
@@ -1183,7 +1284,12 @@ public sealed class NowViewModel : Observable
         _ownChanges++;
         try
         {
-            await _core.ActAsync(s => s.Restore(u.Before));
+            await _core.ActAsync(s =>
+            {
+                var restored = s.Restore(u.Before);
+                if (u.Comment is { } c) s.DeleteComment(u.Before.Id, c.Seq);
+                return restored;
+            });
         }
         catch (Exception ex)
         {
@@ -1194,7 +1300,7 @@ public sealed class NowViewModel : Observable
         finally { _ownChanges--; }
     }
 
-    private void SetUndo((TaskItem Before, string Label, DateTimeOffset Until)? undo)
+    private void SetUndo((TaskItem Before, string Label, DateTimeOffset Until, TaskEvent? Comment)? undo)
     {
         if (_undo is null && undo is null) return;
         _undo = undo;

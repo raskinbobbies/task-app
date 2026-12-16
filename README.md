@@ -5,7 +5,7 @@
 Task reads your Outlook mail, Teams digests, and calendar meetings on your own computer, pulls out the things people asked you to do, and shows you **one task at a time**. No cloud AI, no accounts, and nothing ever leaves your PC.
 
 <p>
-  <img src="docs/screenshots/wide-now-light.png" alt="Task's Now screen with the left sidebar, one current task, and the Up next list below it" width="680">
+  <img src="docs/screenshots/wide-now-light.png" alt="Task's Now screen with the 6-item left sidebar, one current task with a live email preview and Done for now button, and the Up next list below it" width="680">
 </p>
 
 ## Why Task?
@@ -23,40 +23,46 @@ Task was built for an ADHD workstyle, and works well for anyone whose day is dri
 ## A day with Task
 
 ### 1. Morning triage
-New asks from your Outlook email (including Teams missed-activity emails if enabled in Outlook) show up one at a time; live Teams chats and meetings can be brought in through **From Copilot** rather than reading Teams directly. You see the suggested task on the left and the original message on the right, so you can decide in seconds: **Keep**, **Snooze**, **Not for me**, or **Already done**.
+Open triage right from **Now** using the **`N to triage`** / **Triage** button — you'll also see the triage count badge on **Now**, the Windows taskbar, and the system tray, plus a quiet notification whenever a 5-minute scan finds new asks.
+
+- **Email** shows new asks from your Outlook email (including Teams missed-activity emails if enabled in Outlook) one at a time, with chased items surfaced first under an amber **Asked again** badge. You see the suggested task on the left and a live Outlook email preview on the right, so you can decide in seconds: **Keep**, **Snooze till tomorrow**, **Not for me**, or **Already done**. Press the **Refresh** button (or **`F5`**) anytime for an immediate check with live `"Checking Outlook…"` and `"Checked just now — no new tasks"` feedback.
+- **Ask Copilot** sits right beside **Email** as a tab inside Triage, with an always-visible prompt and a calendar date picker for **Since** so you can bring in live Teams chats and meetings whenever you want.
 
 <p>
-  <img src="docs/screenshots/wide-triage-dark.png" alt="Morning triage: task card on the left, original email preview on the right" width="680">
+  <img src="docs/screenshots/wide-triage-dark.png" alt="Morning triage in dark theme: Email and Ask Copilot tabs, task card on the left, live email preview on the right" width="680">
 </p>
 
-### 2. Focus on one thing
-The **Now** screen keeps your attention on a single task, with **Start 10 min**, **Done**, **More** (snooze, effort, status, or reply helper), and **Open in Outlook** plus **Latest in thread** on email tasks. If someone follows up before you get to a task, an amber **Asked again** badge highlights it right on the card; you can also press the **Refresh** button (`F5`) in the header anytime to check for new mail and update your list. The left sidebar keeps your other views one click away, and an **Up next** list sits quietly below the current task — when you finish or snooze it, the next item steps up.
+### 2. Focus on one thing (`Now`)
+The **Now** screen keeps your attention on a single hero task with a live in-memory Outlook email preview right on the card. From there you have **Start 10 min**, **Done**, **Done for now** (an inline strip to jot a quick note, set **In progress** or **Waiting on someone**, and shift the task to **Later today**, **Tomorrow**, or **Next week**), and **More** (snooze, effort, status, or reply helper), along with **Open in Outlook**, **Latest in thread**, **Details**, and **Ask Copilot about this**. A tight 6-item sidebar (**Now**, **All tasks**, **Waiting on**, **Contacts** · **Today**, **This week**) keeps every view one click away, while an **Up next** list sits quietly below the current task.
 
-### 3. Everything in one place — including what you're waiting on
-Open **All tasks** whenever you want the full picture: search, filter by person, start any open task right away with **Start 10 min**, or add progress notes to a task's timeline. Task also watches your **Sent Items** for replies you send on open tasks, adding automatic progress updates — and offering a one-click **Done** confirmation when a reply sounds like you wrapped it up. From the sidebar, switch to **Waiting on** to track things you asked *other people* for (with **Open sent email**, **Latest in thread**, **Open reply** once they write back, and a nudge when it is time to follow up), or open **Asked again** to see every task where someone has chased you.
+### 3. Everything in one place (`All tasks`, `Waiting on`, `Contacts`)
+Open **All tasks** whenever you want the full picture: search, filter by person, or click the **`Asked again (N)`** chip (chased tasks automatically float to the top). Every email task shows a live Outlook email preview right in the detail pane — including sent emails on **Waiting on** — along with **Start 10 min**, **Done**, **Done for now**, **Not for me**, and a running update timeline. Task also watches your **Sent Items** for replies you send on open tasks, adding automatic progress updates and offering a one-click **Done** confirmation when a reply sounds like you wrapped it up.
+
+- **Waiting on** tracks things you asked *other people* for, with live previews of your sent email, **Open sent email**, **Latest in thread**, **Open reply** once they write back, and a nudge when it is time to follow up.
+- **Contacts** gives you a dedicated page to set plain-English priority (**Low**, **Normal**, **High**, **Top**) for the people you work with, so asks from key stakeholders rise to the top automatically.
 
 <p>
-  <img src="docs/screenshots/wide-alltasks-light.png" alt="All tasks: left sidebar with Waiting on and Asked again counts, searchable task list in the middle, and selected task with Start 10 min and update timeline on the right" width="680">
+  <img src="docs/screenshots/wide-alltasks-light.png" alt="All tasks: 6-item sidebar, search with Everyone and Asked again filter chips, chased tasks at the top, and selected task detail with live email preview, Done for now, Not for me, and timeline" width="680">
 </p>
 
 ### 4. Capture anything in two seconds
 - Press **`Ctrl+Alt+Space`** anywhere on Windows to type a quick task.
 - Press **`Ctrl+Alt+V`** to turn whatever you just copied into a task.
-- Record meeting follow-ups early right from **Today**, or wait for the short **post-meeting prompt** that appears after a calendar meeting ends (for tentative meetings, Task checks whether you attended first). You can type or speak follow-ups — voice transcription runs locally on your PC.
+- Record meeting follow-ups early right from **Today** using **Actions**, or let the **post-meeting popup** catch you after a calendar meeting ends. It auto-dismisses after 15 minutes if you're away, postpones while a focus timer is running, queues back-to-back meetings in sequence, and checks whether you attended tentative meetings first. You can type or speak follow-ups — voice transcription runs locally on your PC.
 
-### 5. Plan your day and wrap up your week
-- **Today** brings your day plan and end-of-day wrap-up into one screen: it fits open tasks around your calendar meetings, lets you record meeting actions early, shows what you finished today, and carries open items over to tomorrow in one click.
-- **This week** shows what got done (with clickable completed tasks to open their details), what slipped, and why — without making you reconstruct your week from memory.
+### 5. Plan your day and wrap up your week (`Today` & `This week`)
+- **Today** brings your day plan and end-of-day wrap-up into one screen: it visually separates fixed calendar meetings from actionable tasks, lets you click into any task to view or update it, lets you reorder tasks around meetings with **`↑`/`↓`**, lets you record meeting **Actions** early, shows what you finished today, and carries open items over to tomorrow in one click.
+- **This week** centers the displayed week between **`<`** and **`>`** buttons and shows what got done (with clickable completed tasks to open their details), what slipped, and why — without making you reconstruct your week from memory.
 
 <p>
-  <img src="docs/screenshots/wide-today-dark.png" alt="Today screen in dark theme: remaining schedule with meetings and tasks on the left, done today and carry-over wrap-up on the right" width="680">
+  <img src="docs/screenshots/wide-today-dark.png" alt="Today screen in dark theme: calendar meetings separated from reorderable tasks on the left, done today and carry-over wrap-up on the right" width="680">
 </p>
 
-### 6. Optional Microsoft 365 Copilot helper
-If you use Microsoft 365 Copilot at work, Task can prepare a prompt for you to copy into Copilot, then turn the answer you paste back into proposed tasks or updates. You approve each one before it is added.
+### 6. Ask Copilot
+If you use Microsoft 365 Copilot at work, **Ask Copilot** (now right inside Triage alongside **Email**) keeps the prompt always visible with a calendar date picker for **Since**. Copy the prompt into your company's Copilot, paste the answer back, and review each proposed task or update with clean **`x / N`** progress — nothing is added unless you approve it.
 
 <p>
-  <img src="docs/screenshots/wide-copilot-dark.png" alt="Proposed task from a pasted Copilot answer with Keep or Dismiss buttons" width="520">
+  <img src="docs/screenshots/wide-copilot-dark.png" alt="Ask Copilot tab inside Triage showing a proposed Teams task with 1 / 3 progress and Keep or Dismiss buttons" width="520">
 </p>
 
 ---
@@ -67,16 +73,17 @@ Morning triage in Task; during the day, press **Start 10 min** in Task to open t
 
 ---
 
-## Your data stays on your PC
+## How Task connects to Outlook (and why it respects company data policies)
 
-Task is designed so you can use it with real work email without sending anything to a third-party server:
+Task is built so you can use it with real work email — and explain clearly to your manager or IT/Security team how it handles company data:
 
-- **100% local AI.** The language model and voice-to-text model run directly inside the app on your PC. There is no cloud API, no sign-in, no analytics, and no crash uploads.
-- **Only two optional downloads.** Nothing is downloaded in the background. When you click download in **Settings**, Task fetches the local task-reading AI file; the local voice-to-text file is downloaded only when you first press the microphone button in the post-meeting prompt. Both come from fixed addresses and are verified with a SHA-256 checksum.
-- **No hidden Copilot or cloud access.** Task never connects to Microsoft 365 Copilot or Microsoft Graph, and never reads Copilot's local files. The Copilot helper only uses what you explicitly copy and paste. Task only reads your clipboard when you press **Paste** or use **`Ctrl+Alt+V`**. See [docs/COPILOT.md](docs/COPILOT.md).
-- **Stored locally.** All of your tasks and settings stay in a local folder on your Windows user profile (`%LOCALAPPDATA%\Task`).
-- **Live email previews aren't stored.** In triage, the email preview is read live from Outlook and not saved to disk.
-- **Optional local Focus bridge.** Off by default. If you turn on the Focus option in **Settings**, pressing **Start** sends the task's ID, title, and email ID to Focus on the same PC over a local user-only named pipe — nothing leaves your PC.
+1. **Local desktop only, strictly read-only.** Task connects directly to the Classic Outlook desktop app already open on your Windows PC using standard Windows COM Automation. It does not use Microsoft Graph, requires no Azure/Entra app registration, never asks for work passwords or OAuth tokens, and is strictly read-only — it never modifies, moves, deletes, or sends email.
+2. **100% on-device AI.** The task-reading model (Qwen3-4B) and optional voice-to-text model (Whisper) run directly inside the app on your laptop's CPU and RAM — and stay strictly paused on battery until you plug in or click **Read now**. Zero prompts, emails, or tasks ever leave your PC.
+3. **Minimal local storage.** Only your tasks, short summaries, notes, and settings are stored locally in `%LOCALAPPDATA%\Task`. **Email bodies are never saved to disk** — live email previews are read directly from Outlook and held strictly in memory.
+4. **Manual copy/paste Ask Copilot.** Task never connects to Microsoft 365 Copilot and never reads Copilot or Microsoft 365 local caches. It only prepares a prompt that you manually copy and paste into your employer's own Copilot, and only reads your clipboard when you press **Paste** or **`Ctrl+Alt+V`**. See [docs/COPILOT.md](docs/COPILOT.md).
+5. **Zero background network traffic.** There is no cloud API, no sign-in, no telemetry, and no crash uploads. The only network activity is two optional, user-triggered model downloads (when you click download in **Settings**, or the first time you click the mic button in the post-meeting popup) from fixed URLs verified with SHA-256 checksums. Task is MIT open source, so IT and Security teams can inspect every line of code.
+
+*(Optional local [Focus](https://github.com/raskinbobbies/focus-app) bridge: off by default. If turned on in **Settings**, pressing **Start** sends only the task's ID, title, and email ID to Focus on the same PC over a local current-user-only named pipe — nothing leaves your PC.)*
 
 ---
 

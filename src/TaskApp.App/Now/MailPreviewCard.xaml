@@ -1,0 +1,34 @@
+<UserControl x:Class="TaskApp.App.Now.MailPreviewCard"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             Focusable="False">
+    <!-- The live, read-only start of the task's mail (MailPreviewViewModel): held in memory while the task shows, never
+         stored. DataContext: the view model's Preview. A miss is one quiet line, never an error. -->
+    <UserControl.Resources>
+        <BooleanToVisibilityConverter x:Key="PreviewShow"/>
+    </UserControl.Resources>
+    <UserControl.Style>
+        <Style TargetType="UserControl">
+            <Setter Property="Visibility" Value="Collapsed"/>
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding IsShown}" Value="True">
+                    <Setter Property="Visibility" Value="Visible"/>
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+    </UserControl.Style>
+    <Border Background="{DynamicResource Brush.ControlFill}" CornerRadius="{StaticResource Radius.Small}" Padding="12,10">
+        <StackPanel>
+            <TextBlock x:Name="PreviewHeader" Style="{StaticResource Text.Hint}" Text="{Binding PreviewHeader}" TextTrimming="CharacterEllipsis"
+                       AutomationProperties.AutomationId="MailPreview.Header" Visibility="{Binding HasPreview, Converter={StaticResource PreviewShow}}"/>
+            <!-- A read-only text box drawn as text: Tab reaches it, arrows and Page keys scroll it, the text can be copied. -->
+            <TextBox x:Name="PreviewText" Text="{Binding PreviewText, Mode=OneWay}" IsReadOnly="True" TextWrapping="Wrap" AcceptsReturn="True"
+                     MaxHeight="150" Margin="-8,2,-8,0" Padding="7,1" Background="Transparent" BorderBrush="Transparent"
+                     Foreground="{DynamicResource Brush.Muted}" VerticalScrollBarVisibility="Auto"
+                     AutomationProperties.Name="Start of the mail" AutomationProperties.AutomationId="MailPreview.Text"
+                     Visibility="{Binding HasPreview, Converter={StaticResource PreviewShow}}"/>
+            <TextBlock x:Name="PreviewNote" Style="{StaticResource Text.Hint}" Text="{Binding PreviewNote}" TextWrapping="Wrap"
+                       AutomationProperties.AutomationId="MailPreview.Note" Visibility="{Binding HasPreviewNote, Converter={StaticResource PreviewShow}}"/>
+        </StackPanel>
+    </Border>
+</UserControl>

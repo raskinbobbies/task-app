@@ -245,6 +245,21 @@ public class NowViewModelTests : IDisposable
     }
 
     [Fact]
+    public async Task Starting_focus_clears_asked_again_before_the_command_returns()
+    {
+        var t = _h.Add("Chased thing");
+        _h.Clock.Advance(TimeSpan.FromHours(1));
+        _h.Store.Save(t with { ChasedAt = t.LastTouchedAt.AddMinutes(30) }); // after the last action, before now
+        Assert.True(_h.Service.Get(t.Id)!.AskedAgain);
+        var vm = Vm();
+        await vm.RefreshAsync();
+
+        await vm.StartFocusCommand.ExecuteAsync();
+
+        Assert.True(vm.IsRunning);
+        Assert.False(_h.Service.Get(t.Id)!.AskedAgain);
+    }
+    [Fact]
     public async Task Focus_counts_down_then_asks_keep_going()
     {
         _h.Add("Focus on me");
@@ -309,12 +324,14 @@ public class NowViewModelTests : IDisposable
         await vm.RefreshAsync();
         _h.Add("Urgent arrival", due: Harness.Wed10am.AddHours(2)); // will outrank it on the next refresh
 
-        Task refresh;
+        Task refresh, start;
         using (_h.HoldStore())
         {
             refresh = vm.RefreshAsync(); // e.g. the window's activation refresh
-            await vm.StartFocusCommand.ExecuteAsync();
+            start = vm.StartFocusCommand.ExecuteAsync(); // its Touch waits for Core, so it finishes after the hold
+            Assert.True(vm.IsRunning); // the timer itself starts at once
         }
+        await start;
         await refresh;
 
         Assert.True(vm.IsRunning);
@@ -633,6 +650,24 @@ public class NowViewModelTests : IDisposable
         vm.TriageRequested += () => asked++;
         await vm.OpenTriageCommand.ExecuteAsync();
         Assert.Equal(1, asked);
+    }
+
+    [Fact]
+    public async Task Triage_button_is_always_available_and_Ask_Copilot_raises_for_top_task()
+    {
+        var task = _h.Add("Send the staffing numbers");
+        var vm = Vm();
+        await vm.RefreshAsync();
+
+        Assert.True(vm.ShowTriageLink);
+        Assert.Equal("Triage", vm.TriageText);
+        Assert.Equal("Open triage", vm.TriageSpoken);
+        Assert.Equal(NowKey.Triage, vm.MapKey('t', true, false));
+
+        Guid? askId = null;
+        vm.AskCopilotRequested += id => askId = id;
+        await vm.OpenAskCopilotCommand.ExecuteAsync();
+        Assert.Equal(task.Id, askId);
     }
 
     [Fact]

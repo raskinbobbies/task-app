@@ -242,18 +242,23 @@ public class ViewLoadTests
         WpfHost.AppResources();
         var clock = new DayClock();
         var vm = new TaskApp.Ui.Copilot.CopilotImportViewModel(Gateway(out _), new SinceHost { LastImportOn = new(2026, 12, 14) }, clock);
-        var box = new TaskApp.App.Copilot.CopilotView { DataContext = vm }.SinceBox;
+        var view = new TaskApp.App.Copilot.CopilotView { DataContext = vm };
+        var button = view.SinceButton;
         // Lets the bindings run; not down to idle, which would end the shared Application.
-        void Bind() => box.Dispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.DataBind);
+        void Bind()
+        {
+            view.Measure(new Size(600, 600));
+            button.Dispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.Loaded);
+        }
         Bind();
-        Assert.Equal("Today", (box.SelectedItem as TaskApp.Ui.Copilot.SinceChoice)?.Text);
+        Assert.Equal("Today", button.Content);
 
         clock.Now = clock.Now.AddDays(1);
-        _ = vm.OpenAsync(); // the list and Since are set before its first await
+        _ = vm.OpenAsync(); // Since and SinceLabel are set before its first await
         Bind();
 
-        Assert.Equal("Yesterday", (box.SelectedItem as TaskApp.Ui.Copilot.SinceChoice)?.Text);
-        Assert.False(Validation.GetHasError(box));
+        Assert.Equal("Yesterday", button.Content);
+        Assert.False(Validation.GetHasError(button));
         return 0;
     });
 }

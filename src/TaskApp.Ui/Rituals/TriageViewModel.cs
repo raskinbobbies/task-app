@@ -35,17 +35,15 @@ public sealed class TriageViewModel : Observable
     private Guid? _subjectFor, _metaFor, _openFor; // the task each of these was worked out for
     private string? _openMessage;
     private int _showGeneration;
-    private IMailPreview? _previewer;
-    private Guid? _previewFor;             // the card the preview below was asked for (kept in memory only, never stored)
-    private MailPreview? _preview;
-    private bool _previewMissed;           // asked and got nothing: the quiet line shows
+    private readonly MailPreviewViewModel _mail; // the card's live preview (kept in memory only, never stored)
     private bool _previewSlot;             // the card on show has a mail to preview
-    private CancellationTokenSource? _previewLimit;
 
     public TriageViewModel(CoreGateway core, TimeProvider? clock = null)
     {
         _core = core;
         _clock = clock ?? TimeProvider.System;
+        _mail = new MailPreviewViewModel("triage", _clock);
+        _mail.PropertyChanged += (_, e) => Raise(e.PropertyName); // the same names, gated on the card below
         // One shared gate: K then S before Core answers must not apply two decisions to one task.
         KeepCommand = new AsyncCommand(() => Gated(() => Decide(TriageDecision.Keep)), () => !_busy && HasCurrent);
         SnoozeCommand = new AsyncCommand(() => Gated(() => Decide(TriageDecision.Snooze)), () => !_busy && HasCurrent);
@@ -77,13 +75,13 @@ public sealed class TriageViewModel : Observable
     /// </summary>
     public void UsePreview(IMailPreview? previewer)
     {
-        _previewer = previewer;
+        _mail.UsePreview(previewer);
         _ = ShowAsync();
     }
 
     /// <summary>A backstop for a previewer that ignores its own limit: the Outlook one gives up after 1.5 s of its own (which
     /// includes any wait behind other Outlook work), so this only matters for a seam that doesn't.</summary>
-    public static readonly TimeSpan PreviewLimit = TimeSpan.FromSeconds(3);
+    public static readonly TimeSpan PreviewLimit = MailPreviewViewModel.Limit;
 
     /// <summary>Triage ended (finished, paused, empty or Esc); the window goes back to Now.</summary>
     public event Action? Closed;
@@ -103,6 +101,9 @@ public sealed class TriageViewModel : Observable
     public AsyncCommand DoneCommand { get; }
 
     private bool Remaining => _pos < _items.Count;
+
+    /// <summary>Items still waiting in the triage queue.</summary>
+    public int RemainingCount => Math.Max(0, _items.Count - _pos);
 
     /// <summary>An item is on the card.</summary>
     public bool HasCurrent => Remaining && !IsPaused;
@@ -148,12 +149,10 @@ public sealed class TriageViewModel : Observable
     public bool HasMailSubject => MailSubject is not null;
 
     /// <summary>"Jordan Lee · Today 10:42": who sent the mail and when; empty until a preview is read for this card.</summary>
-    public string PreviewHeader => CurrentPreview is { } p
-        ? string.Join(" · ", new[] { p.From, p.Received is { } at ? TaskText.When(at, _clock) : "" }.Where(x => x.Length > 0))
-        : string.Empty;
+    public string PreviewHeader => PreviewOnShow ? _mail.PreviewHeader : string.Empty;
 
     /// <summary>The first lines of the new text of the mail, one per line; empty when there are none.</summary>
-    public string PreviewText => CurrentPreview is { } p ? string.Join('\n', p.Lines) : string.Empty;
+    public string PreviewText => PreviewOnShow ? _mail.PreviewText : string.Empty;
 
     /// <summary>The card on show has a mail to preview. Known as the card shows, before Outlook answers, so the view keeps the
     /// preview's room and the buttons under it don't move. Changes only with the card, never in between.</summary>
@@ -164,10 +163,10 @@ public sealed class TriageViewModel : Observable
 
     /// <summary>Quiet line when the mail couldn't be read from Outlook (not running, moved, busy, slow): the card is as it
     /// was, plus this. Empty otherwise; never an error dialog.</summary>
-    public string PreviewNote => _previewMissed && _previewFor is { } id && id == Current?.Id ? "Couldn't show this mail here" : string.Empty;
+    public string PreviewNote => PreviewOnShow ? _mail.PreviewNote : string.Empty;
     public bool HasPreviewNote => PreviewNote.Length > 0;
 
-    private MailPreview? CurrentPreview => _previewFor is { } id && id == Current?.Id ? _preview : null;
+    private bool PreviewOnShow => _mail.For is { } id && id == Current?.Id;
 
     /// <summary>The card is for an Outlook mail and Outlook can be asked to show it.</summary>
     public bool CanOpenInOutlook => _opener is not null && TaskMail.IdOf(Current) is not null;
@@ -243,7 +242,7 @@ public sealed class TriageViewModel : Observable
             });
             _undo.Push(before);
             _pos++;
-            ClearPreview(); // the body belongs to the card that was decided, not the next one
+            _mail.Clear(); // the body belongs to the card that was decided, not the next one
             Fail(null, null);
         }
         catch (Exception ex)
@@ -264,7 +263,7 @@ public sealed class TriageViewModel : Observable
             await _core.ActAsync(s => s.Restore(before));
             _undo.Pop();
             _pos--;
-            ClearPreview();
+            _mail.Clear();
             _sittingStart = Math.Min(_sittingStart, _pos);
             Fail(null, null);
         }
@@ -313,56 +312,14 @@ public sealed class TriageViewModel : Observable
         }
     }
 
-    /// <summary>Drops the preview held in memory and any read still on its way.</summary>
-    private void ClearPreview()
-    {
-        try { _previewLimit?.Cancel(); }
-        catch (ObjectDisposedException) { } // its read already ended and disposed it
-        _previewLimit = null;
-        _preview = null;
-        _previewMissed = false;
-        _previewFor = null;
-        RaisePreview();
-    }
-
-    private void RaisePreview()
-    {
-        foreach (var name in new[] { nameof(PreviewHeader), nameof(PreviewText), nameof(HasPreview), nameof(PreviewNote), nameof(HasPreviewNote) })
-            Raise(name);
-    }
-
     /// <summary>
-    /// Reads the card's mail from Outlook, once per card, without holding the card up: the answer lands when it comes, and
-    /// only if the card is still the one asked about. Only the current card's preview is kept; moving on, undoing or a
-    /// pause clears it. A miss of any kind is the quiet line, never an error. Nothing is logged but the error type.
+    /// Reads the card's mail from Outlook, once per card, without holding the card up (<see cref="MailPreviewViewModel"/>).
+    /// Only the current card's preview is kept; moving on, undoing or a pause clears it.
     /// </summary>
     private void StartPreview(TaskItem? item)
     {
-        if (item is null || _previewer is not { } previewer || TaskMail.IdOf(item) is not { } mailId)
-        {
-            ClearPreview();
-            return;
-        }
-        if (_previewFor == item.Id) return; // already asked for this card (a refresh must not read the mail again)
-        ClearPreview();
-        _previewFor = item.Id;
-        var limit = _previewLimit = new CancellationTokenSource(PreviewLimit);
-        var token = limit.Token; // taken now: the source is disposed when the read ends
-        _ = Fetch();
-
-        async Task Fetch()
-        {
-            MailPreview? got = null;
-            try { got = await Task.Run(() => previewer.GetAsync(mailId, token), token); }
-            catch (OperationCanceledException) { } // the card moved on, or the limit passed: not a failure to log
-            catch (Exception ex) { UiLog.Info($"triage preview: failed ({ex.GetType().Name})"); }
-            finally { limit.Dispose(); }
-            // The card moved on (decided, undone, closed) while Outlook answered: this body is not for the one on show.
-            if (!ReferenceEquals(_previewLimit, limit) || _previewFor != item.Id || Current?.Id != item.Id) return;
-            _preview = got;
-            _previewMissed = got is null;
-            RaisePreview();
-        }
+        if (item is null) _mail.Clear();
+        else _mail.Load(item.Id, TaskMail.IdOf(item));
     }
 
     /// <summary>Empties the error line while an action runs, so that the same failure again is a change a screen reader
@@ -438,11 +395,11 @@ public sealed class TriageViewModel : Observable
         _subject = subject;
         _subjectFor = item?.Id;
         if (_openFor != item?.Id) OpenMessage = null;
-        _previewSlot = _previewer is not null && TaskMail.IdOf(item) is not null;
+        _previewSlot = _mail.IsEnabled && TaskMail.IdOf(item) is not null;
         StartPreview(item);
         foreach (var name in new[] { nameof(MailSubject), nameof(HasMailSubject), nameof(CanOpenInOutlook), nameof(ReplyText), nameof(HasReply),
                      nameof(IsAskedAgain), nameof(AskedAgainSpoken), nameof(Current),
-                     nameof(HasCurrent), nameof(IsPaused), nameof(IsFinished),
+                     nameof(HasCurrent), nameof(RemainingCount), nameof(IsPaused), nameof(IsFinished),
                      nameof(IsEmpty), nameof(ShowsStopHint), nameof(KeyHint), nameof(Summary), nameof(Meta), nameof(ProgressText),
                      nameof(PausedText), nameof(CanUndo), nameof(CanGoBack), nameof(HasPreviewSlot), nameof(PreviewHeader), nameof(PreviewText), nameof(HasPreview),
                      nameof(PreviewNote), nameof(HasPreviewNote) })

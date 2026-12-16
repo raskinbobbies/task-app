@@ -250,9 +250,6 @@ public partial class AllTasksView : UserControl
 
     private void OnShowMoreClick(object sender, RoutedEventArgs e) => _moreFocused = true;
 
-    private void OnWeightClick(object sender, RoutedEventArgs e) =>
-        Vm?.SetWeightCommand.Execute(((FrameworkElement)sender).DataContext);
-
     private void OnFilterClick(object sender, RoutedEventArgs e) =>
         // Not Keyboard.IsKeyDown: Space clicks on key-up.
         OpenMenu(FilterButton, fromKeyboard: InputManager.Current.MostRecentInputDevice is KeyboardDevice);

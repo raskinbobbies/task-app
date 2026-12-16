@@ -86,21 +86,49 @@ public class MeetingEndSchedulerTests
         Assert.Null(MeetingEndScheduler.SkipReason(M("a", 9, 9) with { End = At(9, 10) }));
 
     [Fact]
-    public void Focus_session_skips_the_prompt_for_good()
+    public void Focus_session_postpones_due_meetings_until_focus_stops()
     {
         var s = new MeetingEndScheduler();
         var meetings = new[] { M("a", 9, 10) };
         Assert.Null(s.Tick(meetings, At(10, 2), inFocus: true));
-        Assert.Null(s.Tick(meetings, At(10, 5), inFocus: false));
+        Assert.Equal("a", s.Tick(meetings, At(10, 5), inFocus: false)?.MeetingId);
+        Assert.Null(s.Tick(meetings, At(10, 6), inFocus: false));
     }
 
     [Fact]
-    public void Back_to_back_due_together_latest_wins_and_earlier_is_dropped()
+    public void Focus_session_postpones_past_window_even_when_calendar_no_longer_returns_meeting()
     {
         var s = new MeetingEndScheduler();
-        var meetings = new[] { M("a", 9, 10), M("b", 10, 10, 30) with { Start = At(10) } };
-        Assert.Equal("b", s.Tick(meetings, At(10, 33), inFocus: false)?.MeetingId);
-        Assert.Null(s.Tick(meetings, At(10, 34), inFocus: false));
+        var meeting = M("a", 9, 10);
+        Assert.Null(s.Tick([meeting], At(10, 2), inFocus: true));
+
+        // 25 minutes later: past the 17-minute window, so EndedMeetingsAsync no longer returns it.
+        Assert.Equal("a", s.Tick([], At(10, 27), inFocus: false)?.MeetingId);
+        Assert.Null(s.Tick([], At(10, 28), inFocus: false));
+    }
+
+    [Fact]
+    public void Postponed_meeting_expires_after_max_postpone()
+    {
+        var s = new MeetingEndScheduler();
+        var meeting = M("a", 9, 10);
+        Assert.Null(s.Tick([meeting], At(10, 2), inFocus: true));
+        Assert.Null(s.Tick([], meeting.End + MeetingEndScheduler.MaxPostpone, inFocus: false));
+    }
+
+    [Fact]
+    public void Multiple_due_meetings_prompt_in_chronological_order()
+    {
+        var s = new MeetingEndScheduler();
+        var a = M("a", 9, 10);
+        var b = M("b", 9, 10) with { Start = At(9, 30) };
+        var c = M("c", 10, 10, 10) with { Start = At(10) };
+
+        // Unsorted input: must return earliest End, then earliest Start.
+        Assert.Equal("a", s.Tick([c, b, a], At(10, 13), inFocus: false)?.MeetingId);
+        Assert.Equal("b", s.Tick([], At(10, 13), inFocus: false)?.MeetingId);
+        Assert.Equal("c", s.Tick([], At(10, 13), inFocus: false)?.MeetingId);
+        Assert.Null(s.Tick([c, b, a], At(10, 14), inFocus: false));
     }
 
     [Fact]
@@ -436,5 +464,163 @@ public class MeetingEndWatcherTests
             Assert.Equal(["p"], shown);
         }
         finally { dir.Delete(recursive: true); }
+    }
+
+    [Fact]
+    public async Task Multiple_due_meetings_queue_show_in_order_on_close_and_mark_asked_only_when_shown()
+    {
+        var dir = Directory.CreateTempSubdirectory("task-meetings-");
+        try
+        {
+            var path = Path.Combine(dir.FullName, "meetings-asked.json");
+            var a = new CalendarMeeting("a", "First", End.AddHours(-1), End);
+            var b = new CalendarMeeting("b", "Second", End.AddMinutes(-30), End); // same End, later Start
+            var c = new CalendarMeeting("c", "Third", End, End.AddMinutes(10));
+            var clock = new Clock(End.AddMinutes(13));
+            var store = TaskStore.InMemory();
+            var core = new CoreGateway(new TaskService(store, new CoreOptions(), clock));
+            var vm = new MeetingPromptViewModel(new TaskCaptureSink(core), voice: null, clock);
+            var asked = new MeetingsAsked(path, clock);
+            var shown = new List<string>();
+            var w = new MeetingEndWatcher(_ => Task.FromResult<IReadOnlyList<CalendarMeeting>>([c, b, a]),
+                inFocus: () => false, enabled: () => true, clock, asked: asked, show: vm.ShowAsync);
+            w.MeetingEnded += e => shown.Add(e.MeetingId);
+
+            await w.CheckAsync(CancellationToken.None);
+            Assert.Equal("a", vm.Meeting?.MeetingId);
+            Assert.Equal(["a"], shown);
+            Assert.True(new MeetingsAsked(path, clock).Contains("a"));
+            Assert.False(new MeetingsAsked(path, clock).Contains("b"));
+            Assert.False(new MeetingsAsked(path, clock).Contains("c"));
+
+            // Saving A immediately opens B and records B in meetings-asked.json (not C yet).
+            vm.Text = "Follow up from First";
+            await vm.AddAsync();
+            Assert.Equal("b", vm.Meeting?.MeetingId);
+            Assert.Equal(["a", "b"], shown);
+            Assert.True(new MeetingsAsked(path, clock).Contains("b"));
+            Assert.False(new MeetingsAsked(path, clock).Contains("c"));
+
+            // Dismissing B immediately opens C and records C.
+            vm.Dismiss();
+            Assert.Equal("c", vm.Meeting?.MeetingId);
+            Assert.Equal(["a", "b", "c"], shown);
+            Assert.True(new MeetingsAsked(path, clock).Contains("c"));
+
+            // Dismissing C leaves the prompt closed.
+            vm.Dismiss();
+            Assert.False(vm.IsOpen);
+        }
+        finally { dir.Delete(recursive: true); }
+    }
+
+    [Fact]
+    public async Task New_meeting_while_prompt_is_open_never_overwrites_and_opens_on_close()
+    {
+        var dir = Directory.CreateTempSubdirectory("task-meetings-");
+        try
+        {
+            var path = Path.Combine(dir.FullName, "meetings-asked.json");
+            var a = new CalendarMeeting("a", "First", End.AddHours(-1), End);
+            var b = new CalendarMeeting("b", "Second", End, End.AddMinutes(10));
+            IReadOnlyList<CalendarMeeting> calendar = [a];
+            var clock = new Clock(End.AddMinutes(2));
+            var vm = new MeetingPromptViewModel(new TaskCaptureSink(new CoreGateway(
+                new TaskService(TaskStore.InMemory(), new CoreOptions(), clock))), voice: null, clock);
+            var w = new MeetingEndWatcher(_ => Task.FromResult(calendar),
+                inFocus: () => false, enabled: () => true, clock, asked: new MeetingsAsked(path, clock),
+                show: vm.ShowAsync);
+
+            await w.CheckAsync(CancellationToken.None);
+            Assert.Equal("a", vm.Meeting?.MeetingId);
+
+            // B becomes due while A is still open and untouched: A stays open, B is queued and not marked asked.
+            calendar = [b];
+            clock.Now = End.AddMinutes(12);
+            await w.CheckAsync(CancellationToken.None);
+            Assert.Equal("a", vm.Meeting?.MeetingId);
+            Assert.False(new MeetingsAsked(path, clock).Contains("b"));
+
+            // Even after B's normal window expires (calendar returns empty), dismissing A opens B immediately.
+            calendar = [];
+            clock.Now = End.AddMinutes(30);
+            vm.Dismiss();
+            Assert.Equal("b", vm.Meeting?.MeetingId);
+            Assert.True(new MeetingsAsked(path, clock).Contains("b"));
+        }
+        finally { dir.Delete(recursive: true); }
+    }
+
+    [Fact]
+    public async Task Queued_meeting_waits_for_focus_timer_to_stop()
+    {
+        var dir = Directory.CreateTempSubdirectory("task-meetings-");
+        try
+        {
+            var path = Path.Combine(dir.FullName, "meetings-asked.json");
+            var a = new CalendarMeeting("a", "First", End.AddHours(-1), End);
+            var b = new CalendarMeeting("b", "Second", End, End.AddMinutes(10));
+            IReadOnlyList<CalendarMeeting> calendar = [a, b];
+            var inFocus = false;
+            var clock = new Clock(End.AddMinutes(13));
+            var vm = new MeetingPromptViewModel(new TaskCaptureSink(new CoreGateway(
+                new TaskService(TaskStore.InMemory(), new CoreOptions(), clock))), voice: null, clock);
+            var w = new MeetingEndWatcher(_ => Task.FromResult(calendar),
+                inFocus: () => inFocus, enabled: () => true, clock, asked: new MeetingsAsked(path, clock),
+                show: vm.ShowAsync);
+
+            await w.CheckAsync(CancellationToken.None);
+            Assert.Equal("a", vm.Meeting?.MeetingId);
+
+            // Focus starts before A is dismissed: B must wait until focus stops.
+            inFocus = true;
+            vm.Dismiss();
+            Assert.False(vm.IsOpen);
+            Assert.False(new MeetingsAsked(path, clock).Contains("b"));
+
+            // Focus stops 20 minutes later (calendar no longer returns B): B now fires.
+            inFocus = false;
+            calendar = [];
+            clock.Now = End.AddMinutes(33);
+            await w.CheckAsync(CancellationToken.None);
+            Assert.Equal("b", vm.Meeting?.MeetingId);
+            Assert.True(new MeetingsAsked(path, clock).Contains("b"));
+        }
+        finally { dir.Delete(recursive: true); }
+    }
+
+    [Fact]
+    public async Task PromptNowAsync_interleaving_with_CheckAsync_does_not_undo_MarkHandled()
+    {
+        var clock = new Clock(End.AddMinutes(2));
+        var showStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var finishShow = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var showCalls = 0;
+        var w = new MeetingEndWatcher(
+            _ => Task.FromResult<IReadOnlyList<CalendarMeeting>>([Planning]),
+            inFocus: () => false, enabled: () => true, clock,
+            show: async _ =>
+            {
+                showCalls++;
+                showStarted.TrySetResult();
+                return await finishShow.Task;
+            });
+
+        // Start PromptNowAsync and pause inside show while it holds _gate.
+        var promptNow = w.PromptNowAsync(Planning);
+        await showStarted.Task;
+
+        // Interleave CheckAsync for the same due meeting: it must wait for PromptNowAsync to finish and MarkHandled.
+        var check = w.CheckAsync(CancellationToken.None);
+        finishShow.SetResult(true);
+
+        Assert.True(await promptNow);
+        await check;
+        Assert.Equal(1, showCalls);
+
+        // A later CheckAsync still sees Planning as handled (MarkHandled was not undone by Forget).
+        clock.Now = End.AddMinutes(3);
+        await w.CheckAsync(CancellationToken.None);
+        Assert.Equal(1, showCalls);
     }
 }

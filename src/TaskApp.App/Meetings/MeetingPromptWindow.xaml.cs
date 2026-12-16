@@ -18,9 +18,9 @@ namespace TaskApp.App.Meetings;
 /// it stops on release, or when the window or the control loses focus (Alt+Tab, a click elsewhere). Hides by itself
 /// after <see cref="AutoHideAfter"/> unless the owner is using it.
 /// </summary>
-public partial class MeetingPromptWindow : Window
+public partial class MeetingPromptWindow : Window, IMeetingPromptHost
 {
-    public static readonly TimeSpan AutoHideAfter = TimeSpan.FromMinutes(2);
+    public static readonly TimeSpan AutoHideAfter = TimeSpan.FromMinutes(15);
     private readonly MeetingPromptViewModel _vm;
     private readonly DispatcherTimer _autoHide = new() { Interval = AutoHideAfter };
     private readonly DispatcherTimer _elapsed = new() { Interval = TimeSpan.FromSeconds(1) };
@@ -36,15 +36,24 @@ public partial class MeetingPromptWindow : Window
         HintsHost.Child = ScreenCapture.ScreenCaptureStyles.Hints(("Enter", "add"), ("Shift+Enter", "new line"), ("Esc", "dismiss"));
         _autoHide.Tick += OnAutoHide;
         _elapsed.Tick += (_, _) => _vm.RefreshElapsed();
-        vm.Closed += () => { _autoHide.Stop(); _spaceTalk = false; Hide(); };
+        vm.Closed += () =>
+        {
+            _autoHide.Stop();
+            _spaceTalk = false;
+            Hide();
+            Dispatcher.BeginInvoke(() => PromptClosed?.Invoke());
+        };
         vm.PropertyChanged += OnVmChanged;
         SizeChanged += (_, _) => PlaceNearTray();
     }
 
+    /// <summary>Raised on the UI dispatcher right after the prompt hides so a queued meeting can open immediately.</summary>
+    public event Action? PromptClosed;
+
     /// <summary>Set by the app on quit so closing really closes instead of hiding.</summary>
     public bool AllowClose { get; set; }
 
-    /// <summary>False when the owner is using the current prompt: it is kept, and the watcher asks again later.</summary>
+    /// <summary>False when a prompt is already open: it is kept, and the watcher shows this one once it closes.</summary>
     public async Task<bool> ShowForAsync(MeetingEnded meeting)
     {
         if (!await _vm.ShowAsync(meeting)) return false;
@@ -78,7 +87,11 @@ public partial class MeetingPromptWindow : Window
     // The tray's monitor in its own scale, not SystemParameters.WorkArea (the primary monitor at the start-up scale).
     private void PlaceNearTray() => ScreenPlacement.PlaceNearTray(this);
 
-    private void OnAutoHide(object? sender, EventArgs e)
+    internal TimeSpan AutoHideInterval => _autoHide.Interval;
+
+    private void OnAutoHide(object? sender, EventArgs e) => TryAutoHide();
+
+    internal void TryAutoHide()
     {
         if (_vm.IsBusy || IsKeyboardFocusWithin) return; // try again after another interval
         _autoHide.Stop();

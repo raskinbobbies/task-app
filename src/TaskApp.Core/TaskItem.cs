@@ -166,21 +166,24 @@ public sealed record TaskItem
         IsOpen && RepliedAt is { } replied && (!OwnerHasActed || replied > LastTouchedAt) &&
         (ChasedAt is not { } chased || replied >= chased);
 
-    /// <summary>A chaser arrived after the owner last acted on this task.</summary>
-    public bool ChasedSinceTouched => ChasedAt is { } c && c > LastTouchedAt;
+    /// <summary>A chaser arrived after the owner last acted on this task, and no reply of theirs followed it.</summary>
+    public bool ChasedSinceTouched => ChasedAt is { } c && c > LastTouchedAt && !(RepliedAt >= c);
 
     /// <summary>
     /// Someone asked again and the owner hasn't acted since: either a chaser arrived on this task
     /// (<see cref="ChasedSinceTouched"/>), or this task is a new ask on a thread whose earlier task was marked Done
     /// (<see cref="FollowsTaskId"/>) and the owner hasn't acted on it yet.
     /// </summary>
-    public bool AskedAgain => ChasedSinceTouched || (FollowsTaskId is not null && !OwnerHasActed);
+    public bool AskedAgain => ChasedSinceTouched || FollowsUnacted;
+
+    /// <summary>A new ask after Done that the owner hasn't acted on or replied to.</summary>
+    private bool FollowsUnacted => FollowsTaskId is not null && !OwnerHasActed && !(RepliedAt >= AskedAt);
 
     /// <summary>
     /// When the latest "asked again" happened: the chaser's time when <see cref="ChasedSinceTouched"/>, else
     /// <see cref="AskedAt"/> for an untouched ask after Done; null when <see cref="AskedAgain"/> is false.
     /// </summary>
-    public DateTimeOffset? AskedAgainAt => ChasedSinceTouched ? ChasedAt : FollowsTaskId is not null && !OwnerHasActed ? AskedAt : null;
+    public DateTimeOffset? AskedAgainAt => ChasedSinceTouched ? ChasedAt : FollowsUnacted ? AskedAt : null;
 
     /// <summary>Reopened by a flag the owner hasn't acted on yet.</summary>
     public bool FlaggedSinceTouched => FlaggedAt is { } f && f > LastTouchedAt;

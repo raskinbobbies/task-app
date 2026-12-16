@@ -111,7 +111,6 @@ public partial class AllTasksView
         ItemsControl[] lists = Side ? [WideList] : Vm?.Tab switch
         {
             AllTasksTab.Waiting => [WaitingList, OwnWaitingList],
-            AllTasksTab.AskedAgain => [AskedAgainList],
             _ => [RowList, HistoryList],
         };
         foreach (var list in lists)

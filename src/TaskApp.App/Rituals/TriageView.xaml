@@ -2,6 +2,8 @@
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:ui="clr-namespace:TaskApp.App.Controls"
+             xmlns:status="clr-namespace:TaskApp.App.Status"
+             xmlns:sync="clr-namespace:TaskApp.Ui.Sync;assembly=TaskApp.Ui"
              xmlns:local="clr-namespace:TaskApp.App.Rituals"
              Focusable="False">
     <!-- Keys, shown as tooltips as on the Now card: K or Enter keep, S snooze till tomorrow, N not for me, D already done,
@@ -60,12 +62,28 @@
                 <ColumnDefinition x:Name="MailColumn" Width="0"/>
             </Grid.ColumnDefinitions>
         <DockPanel x:Name="CardSide">
-            <Grid DockPanel.Dock="Top" Margin="0,0,0,12" MinHeight="28">
-                <TextBlock x:Name="TriageHeading" Style="{StaticResource Text.Label}" Text="Triage" VerticalAlignment="Center"
-                           Focusable="True" KeyboardNavigation.IsTabStop="False" FocusVisualStyle="{x:Null}"/>
-                <TextBlock Style="{StaticResource Text.Hint}" Text="{Binding ProgressText}" HorizontalAlignment="Right"
-                           VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite"
-                           ui:LiveRegion.Said="{Binding ProgressText}"/>
+            <Grid x:Name="TriageHeader" DockPanel.Dock="Top" Margin="0,0,0,12" MinHeight="32">
+                <ui:TriageSwitcher x:Name="Switcher" IsCopilotActive="False" HorizontalAlignment="Left" VerticalAlignment="Center"/>
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,-6,0">
+                    <TextBlock Style="{StaticResource Text.Hint}" Text="{Binding ProgressText}" VerticalAlignment="Center"
+                               Margin="0,0,6,0" AutomationProperties.LiveSetting="Polite"
+                               ui:LiveRegion.Said="{Binding ProgressText}"/>
+                    <!-- Refresh: reads Outlook now instead of at the next 5-minute check. -->
+                    <Button x:Name="RefreshButton" AutomationProperties.AutomationId="Triage.Refresh" ui:ButtonIcon.Data="{StaticResource Icon.Refresh}"
+                            DataContext="{Binding DataContext, ElementName=StatusLines}" Command="{Binding CheckNowCommand}"
+                            ToolTip="{Binding CheckNowTip}" ToolTipService.ShowOnDisabled="True" AutomationProperties.Name="{x:Static sync:StatusViewModel.CheckNowText}"
+                            AutomationProperties.HelpText="{Binding CheckNowTip}">
+                        <Button.Style>
+                            <Style TargetType="Button" BasedOn="{StaticResource Button.Icon}">
+                                <Style.Triggers>
+                                    <Trigger Property="DataContext" Value="{x:Null}">
+                                        <Setter Property="Visibility" Value="Collapsed"/>
+                                    </Trigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Button.Style>
+                    </Button>
+                </StackPanel>
             </Grid>
 
             <Grid x:Name="Footer" DockPanel.Dock="Bottom" Margin="0,12,0,0">
@@ -75,6 +93,9 @@
                         Command="{Binding UndoCommand}" Visibility="{Binding CanUndo, Converter={StaticResource Show}}"
                         AutomationProperties.Name="Undo the last decision"/>
             </Grid>
+
+            <!-- Status lines (sync, manual Refresh feedback): above the card, sharing Now's StatusViewModel. -->
+            <status:StatusView x:Name="StatusLines" DockPanel.Dock="Top"/>
 
             <!-- The card sits at the top and is as tall as what it holds. In a window too short for that, only what is above its
                  buttons scrolls, so the buttons stay in view. -->
@@ -103,7 +124,7 @@
                     <!-- 12 px of side room and 4 below, so nothing drawn past its box (the preview, the link, focus rings) is cut.
                          A tab stop (arrows and Page keys scroll it) only while there is something to scroll. -->
                     <ScrollViewer x:Name="CardScroll" Margin="-12,0" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
-                                  FocusVisualStyle="{StaticResource FocusRing}" AutomationProperties.Name="About this item">
+                                  FocusVisualStyle="{x:Null}" AutomationProperties.Name="About this item">
                         <ScrollViewer.Style>
                             <Style TargetType="ScrollViewer" BasedOn="{StaticResource {x:Type ScrollViewer}}">
                                 <Setter Property="Focusable" Value="False"/>
@@ -248,7 +269,7 @@
                 <RowDefinition Height="*"/>
             </Grid.RowDefinitions>
             <!-- Never seen: as tall as the line over the card, so the mail's sheet starts level with the card. -->
-            <TextBlock Style="{StaticResource Text.Label}" Text="Triage" Visibility="Hidden" MinHeight="28" Margin="0,0,0,12"/>
+            <Border Height="{Binding ActualHeight, ElementName=TriageHeader}" Visibility="Hidden" Margin="0,0,0,12"/>
             <!-- A ScrollViewer that never scrolls: the one plain panel a screen reader can be given a name for. -->
             <ScrollViewer x:Name="MailSide" Grid.Row="1" Margin="-12,0" Focusable="False" VerticalScrollBarVisibility="Disabled"
                           HorizontalScrollBarVisibility="Disabled" AutomationProperties.Name="The mail"

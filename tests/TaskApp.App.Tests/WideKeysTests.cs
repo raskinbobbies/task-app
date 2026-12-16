@@ -202,7 +202,7 @@ public class WideKeysTests
         t.Find<TextBox>("Detail.Comment").Text = "Half a sentence"; // Add is on
         await t.Focus("AllTasks.Search");
         Assert.Equal(["AllTasks.Filter", "AllTasks.Row", "AllTasks.History", "Detail.Start", "Detail.Done"], Tabs(t, 5));
-        var rest = Tabs(t, 8);
+        var rest = Tabs(t, 10);
         Assert.Equal(["Detail.Comment", "Detail.Add", "Detail.Ask", "Detail.DeleteComment"], rest.Where(id => id is "Detail.Comment" or "Detail.Add" or "Detail.Ask" or "Detail.DeleteComment"));
     });
 

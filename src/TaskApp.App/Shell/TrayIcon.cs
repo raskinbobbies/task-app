@@ -54,6 +54,7 @@ public sealed class TrayIcon : IDisposable
     private DrawingIcon? _mark;
     private string _tip = "Task";
     private TrayState _state;
+    private string? _triageBadge;
     private List<MenuItem> _whileReading = [];
     private MenuItem? _resume;
     private bool _sawRightClick, _menuFromKeyboard, _itemChosen, _disposed;
@@ -263,6 +264,16 @@ public sealed class TrayIcon : IDisposable
         RefreshMark();
     }
 
+    /// <summary>Shows a compact triage count badge ("1"–"9", "9+") on the tray icon, or restores the clean mark at 0.</summary>
+    public void SetTriageCount(int count)
+    {
+        if (_disposed) return;
+        var badge = TriageBadge.FormatCount(count);
+        if (badge == _triageBadge) return;
+        _triageBadge = badge;
+        RefreshMark();
+    }
+
     /// <summary>Tooltip: the current Now task (and the time left while a focus runs), so a hover answers
     /// "what was I doing?". Built by <see cref="TaskApp.Ui.TrayText"/>.</summary>
     public void SetTooltip(string text)
@@ -377,7 +388,9 @@ public sealed class TrayIcon : IDisposable
         var resource = System.Windows.Application.GetResourceStream(new Uri($"pack://application:,,,/Assets/Icons/{name}"));
         using var stream = resource!.Stream;
         var size = SmallIconSize();
-        return new DrawingIcon(stream, size, size);
+        var baseIcon = new DrawingIcon(stream, size, size);
+        if (_triageBadge is not { } label) return baseIcon;
+        using (baseIcon) return TriageBadge.CreateTrayIcon(baseIcon, label);
     }
 
     private static int SmallIconSize()

@@ -45,7 +45,7 @@ public sealed partial class AllTasksViewModel
     private Guid? _selectedId; // outlives its row while the owner is still on that task
     private bool _filling;
     private bool _kept; // the selected task left the list but stays on the right
-    private (Guid?, string) _listed; // the contact and search the rows are for
+    private (Guid?, string, bool) _listed; // the contact, search and Asked-again filter the rows are for
     private CancellationTokenSource? _pause;
 
     /// <summary>Every row of the open tab in the order shown: on Tasks the open ones, then done and dropped; on Waiting on the asks you
@@ -121,7 +121,9 @@ public sealed partial class AllTasksViewModel
     }
 
     /// <summary>Puts the sections just loaded into <see cref="ListRows"/> and settles which row is selected.</summary>
-    internal void FillListRows((Guid?, string) listed)
+    internal void FillListRows((Guid?, string) listed) => FillListRows((listed.Item1, listed.Item2, _askedAgainOnly));
+
+    internal void FillListRows((Guid?, string, bool) listed)
     {
         var before = ListRows.ToList();
         var wasClosed = _selected is { IsClosed: true };
@@ -130,7 +132,6 @@ public sealed partial class AllTasksViewModel
         (string? Header, bool Closed, IReadOnlyList<TaskRow> Rows)[] sections = _tab switch
         {
             AllTasksTab.Waiting => [(null, false, [.. WaitingRows, .. OwnWaitingRows])],
-            AllTasksTab.AskedAgain => [(null, false, AskedAgainRows)],
             _ => [(null, false, Rows), ("Done and dropped", true, HistoryRows)],
         };
         // Once each: a load that straddles a Done can read the task as open and then as closed. The next refresh sorts it out.

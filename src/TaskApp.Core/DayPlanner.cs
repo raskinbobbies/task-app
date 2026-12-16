@@ -62,12 +62,14 @@ public static class DayPlanner
     /// <param name="dueBy">A task due at or before this goes first (normally the end of the local day).</param>
     /// <param name="busy">Meetings; those over, empty, or starting after <paramref name="dayEnd"/> are ignored.</param>
     /// <param name="ranked">Active tasks, best first, as the ranker returns them.</param>
+    /// <param name="preferredOrder">Optional user-chosen task ID order for today: listed tasks are placed in this order
+    /// first, followed by any remaining tasks in the default order.</param>
     public static DayPlan Plan(DateTimeOffset now, DateTimeOffset dayEnd, DateTimeOffset dueBy,
-        IEnumerable<BusyInterval> busy, IReadOnlyList<RankedTask> ranked)
+        IEnumerable<BusyInterval> busy, IReadOnlyList<RankedTask> ranked,
+        IReadOnlyList<Guid>? preferredOrder = null)
     {
         var from = RoundUp(now);
-        var order = ranked.Where(r => r.Item.DueAt is { } d && d <= dueBy)
-            .Concat(ranked.Where(r => !(r.Item.DueAt is { } d && d <= dueBy))).ToList();
+        var order = OrderTasks(ranked, dueBy, preferredOrder);
         if (now >= dayEnd) return new DayPlan(from, dayEnd, [], order) { DayIsOver = true };
 
         var meetings = busy.Where(b => b.End > b.Start && b.End > now && b.Start < dayEnd)
@@ -90,6 +92,22 @@ public static class DayPlanner
             gaps[i] = (start + length, gaps[i].End);
         }
         return new DayPlan(from, dayEnd, lines.OrderBy(l => l.Start).ThenBy(l => l.Meeting is null).ToList(), wontFit);
+    }
+
+    private static List<RankedTask> OrderTasks(IReadOnlyList<RankedTask> ranked, DateTimeOffset dueBy,
+        IReadOnlyList<Guid>? preferredOrder)
+    {
+        var defaultOrder = ranked.Where(r => r.Item.DueAt is { } d && d <= dueBy)
+            .Concat(ranked.Where(r => !(r.Item.DueAt is { } d && d <= dueBy))).ToList();
+        if (preferredOrder is not { Count: > 0 }) return defaultOrder;
+        var index = new Dictionary<Guid, int>(preferredOrder.Count);
+        for (var i = 0; i < preferredOrder.Count; i++) index.TryAdd(preferredOrder[i], i);
+        return defaultOrder
+            .Select((task, pos) => (task, pref: index.TryGetValue(task.Item.Id, out var p) ? p : int.MaxValue, pos))
+            .OrderBy(x => x.pref)
+            .ThenBy(x => x.pos)
+            .Select(x => x.task)
+            .ToList();
     }
 
     /// <summary>The free stretches in [from, dayEnd) between the (possibly overlapping) meetings.</summary>

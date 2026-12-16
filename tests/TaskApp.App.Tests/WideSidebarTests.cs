@@ -8,6 +8,7 @@ using TaskApp.Core;
 using TaskApp.Core.Copilot;
 using TaskApp.Ui;
 using TaskApp.Ui.Copilot;
+using TaskApp.Ui.Contacts;
 using TaskApp.Ui.Meetings;
 using TaskApp.Ui.Now;
 using TaskApp.Ui.Plan;
@@ -40,10 +41,22 @@ public class WideSidebarTests
 
         Assert.Equal("Active", t.Nav("Nav.Now").Tag);
 
-        await t.Click("Nav.Triage");
+        // Tighter 6-item sidebar: Triage and Ask Copilot are subviews under Now, not sidebar items.
+        Assert.DoesNotContain(Descendants(t.Window).OfType<Button>(), b => AutomationProperties.GetAutomationId(b) is "Nav.Triage" or "Nav.Copilot" or "Nav.AskedAgain");
+
+        // While on Triage or Ask Copilot, Now stays Active in the sidebar and switching via the segmented tabs works.
+        await t.Window.SwitchTo(Screen.Triage);
+        await t.Settle();
         Assert.Equal(Screen.Triage, t.Window.Screen);
-        Assert.Equal("Active", t.Nav("Nav.Triage").Tag);
-        Assert.Null(t.Nav("Nav.Now").Tag);
+        Assert.Equal("Active", t.Nav("Nav.Now").Tag);
+
+        await t.Click("Triage.Tab.Copilot");
+        Assert.Equal(Screen.Copilot, t.Window.Screen);
+        Assert.Equal("Active", t.Nav("Nav.Now").Tag);
+
+        await t.Click("Triage.Tab.Email");
+        Assert.Equal(Screen.Triage, t.Window.Screen);
+        Assert.Equal("Active", t.Nav("Nav.Now").Tag);
 
         await t.Click("Nav.Waiting");
         Assert.Equal(Screen.AllTasks, t.Window.Screen);
@@ -51,11 +64,11 @@ public class WideSidebarTests
         Assert.Equal("Active", t.Nav("Nav.Waiting").Tag);
         Assert.Null(t.Nav("Nav.AllTasks").Tag);
 
-        await t.Click("Nav.AskedAgain");
-        Assert.Equal(Screen.AllTasks, t.Window.Screen);
-        Assert.Equal(AllTasksTab.AskedAgain, t.AllTasks.Tab);
-        Assert.Equal("Active", t.Nav("Nav.AskedAgain").Tag);
+        await t.Click("Nav.Contacts");
+        Assert.Equal(Screen.Contacts, t.Window.Screen);
+        Assert.Equal("Active", t.Nav("Nav.Contacts").Tag);
         Assert.Null(t.Nav("Nav.Waiting").Tag);
+        Assert.Equal(Visibility.Visible, t.Window.ContactsView.Visibility);
 
         await t.Click("Nav.AllTasks");
         Assert.Equal(Screen.AllTasks, t.Window.Screen);
@@ -76,11 +89,6 @@ public class WideSidebarTests
         Assert.Equal(Screen.Plan, t.Window.Screen);
         Assert.Equal("Active", t.Nav("Nav.Plan").Tag);
 
-        await t.Click("Nav.Copilot");
-        Assert.Equal(Screen.Copilot, t.Window.Screen);
-        Assert.Equal("Active", t.Nav("Nav.Copilot").Tag);
-        Assert.Null(t.Nav("Nav.Plan").Tag);
-
         await t.Click("Nav.Now");
         Assert.Equal(Screen.Now, t.Window.Screen);
         Assert.Equal("Active", t.Nav("Nav.Now").Tag);
@@ -93,12 +101,10 @@ public class WideSidebarTests
         await t.Now.RefreshAsync();
         await t.Settle();
 
-        Assert.Equal(Visibility.Collapsed, t.Badge("Nav.Triage.Badge").Visibility);
+        Assert.Equal(Visibility.Collapsed, t.Badge("Nav.Now.Badge").Visibility);
         Assert.Equal(Visibility.Collapsed, t.Badge("Nav.Waiting.Badge").Visibility);
-        Assert.Equal(Visibility.Collapsed, t.Badge("Nav.AskedAgain.Badge").Visibility);
-        Assert.Equal(Visibility.Collapsed, t.Badge("Nav.Copilot.Badge").Visibility);
-        Assert.Equal("Triage", AutomationProperties.GetName(t.Nav("Nav.Triage")));
-        Assert.Equal("From Copilot", AutomationProperties.GetName(t.Nav("Nav.Copilot")));
+        Assert.Equal("Now", AutomationProperties.GetName(t.Nav("Nav.Now")));
+        Assert.Null(t.Nav("Nav.Now").ToolTip);
 
         var triage = t.AddTriage("Check invoice");
         t.AddTriage("Review memo");
@@ -108,28 +114,22 @@ public class WideSidebarTests
         await t.Now.RefreshAsync();
         await t.Settle();
 
-        Assert.Equal(Visibility.Visible, t.Badge("Nav.Triage.Badge").Visibility);
-        Assert.Equal("2", ((TextBlock)t.Window.FindName("NavTriageCount")).Text);
-        Assert.Equal("Triage, 2 items", AutomationProperties.GetName(t.Nav("Nav.Triage")));
+        Assert.Equal(Visibility.Visible, t.Badge("Nav.Now.Badge").Visibility);
+        Assert.Equal("2", ((TextBlock)t.Window.FindName("NavNowCount")).Text);
+        Assert.Equal("Now, 2 to triage", AutomationProperties.GetName(t.Nav("Nav.Now")));
+        Assert.Equal("Now, 2 to triage", t.Nav("Nav.Now").ToolTip);
 
         Assert.Equal(Visibility.Visible, t.Badge("Nav.Waiting.Badge").Visibility);
         Assert.Equal("1", ((TextBlock)t.Window.FindName("NavWaitingCount")).Text);
         Assert.Equal("Waiting on, 1 item", AutomationProperties.GetName(t.Nav("Nav.Waiting")));
 
-        Assert.Equal(Visibility.Visible, t.Badge("Nav.AskedAgain.Badge").Visibility);
-        Assert.Equal("1", ((TextBlock)t.Window.FindName("NavAskedAgainCount")).Text);
-        Assert.Equal("Asked again, 1 item", AutomationProperties.GetName(t.Nav("Nav.AskedAgain")));
-
-        Assert.Equal(Visibility.Visible, t.Badge("Nav.Copilot.Badge").Visibility);
-        Assert.Equal("1", ((TextBlock)t.Window.FindName("NavCopilotCount")).Text);
-        Assert.Equal("From Copilot, 1 item", AutomationProperties.GetName(t.Nav("Nav.Copilot")));
-
-        // Resolving a triage item lowers the badge live without stealing focus.
+        // Resolving a triage item lowers the Now badge live without stealing focus.
         t.Service.Keep(triage.Id);
         await t.Now.RefreshAsync();
         await t.Settle();
-        Assert.Equal("1", ((TextBlock)t.Window.FindName("NavTriageCount")).Text);
-        Assert.Equal("Triage, 1 item", AutomationProperties.GetName(t.Nav("Nav.Triage")));
+        Assert.Equal("1", ((TextBlock)t.Window.FindName("NavNowCount")).Text);
+        Assert.Equal("Now, 1 to triage", AutomationProperties.GetName(t.Nav("Nav.Now")));
+        Assert.Equal("Now, 1 to triage", t.Nav("Nav.Now").ToolTip);
 
         // Bottom actions raise the window's events and expose the shortcut tooltip.
         var (added, settings) = (0, 0);
@@ -165,16 +165,23 @@ public class WideSidebarTests
     });
 
     [Fact]
-    public void Top_level_sidebar_screens_hide_Back() => Run(async t =>
+    public void Top_level_sidebar_screens_hide_Back_and_Now_subviews_keep_it() => Run(async t =>
     {
         await t.Resize(1280);
-        foreach (var screen in new[] { Screen.AllTasks, Screen.Triage, Screen.Plan, Screen.Week, Screen.EndOfDay, Screen.Copilot })
+        foreach (var screen in new[] { Screen.AllTasks, Screen.Plan, Screen.Week, Screen.EndOfDay, Screen.Contacts })
         {
             await t.Window.SwitchTo(screen);
             await t.Settle();
             Assert.DoesNotContain(Descendants(t.Window).OfType<Button>(), b => b.IsVisible && b.Name == "BackButton");
             var focused = Keyboard.FocusedElement as UIElement;
             if (focused is not null) Assert.True(focused.IsVisible, $"Focus landed on hidden element on {screen}");
+        }
+        foreach (var screen in new[] { Screen.Triage, Screen.Copilot })
+        {
+            await t.Window.SwitchTo(screen);
+            await t.Settle();
+            Assert.Contains(Descendants(t.Window).OfType<Button>(), b => b.IsVisible && b.Name == "BackButton");
+            Assert.Equal("Active", t.Nav("Nav.Now").Tag);
         }
     });
 
@@ -211,6 +218,7 @@ public class WideSidebarTests
             Window.SetDetail(detail);
             Window.SetPlan(plan);
             Window.SetCopilot(new CopilotImportViewModel(_core, new NoCopilot(), TimeProvider.System));
+            Window.SetContacts(new ContactsPageViewModel(_core));
         }
 
         public void AddCopilotProposal(string what)
@@ -267,7 +275,7 @@ public class WideSidebarTests
             return item;
         }
 
-        public Button Nav(string id) => Descendants(Window).OfType<Button>().Single(b => AutomationProperties.GetAutomationId(b) == id);
+        public Button Nav(string id) => Descendants(Window).OfType<Button>().Single(b => b.IsVisible && AutomationProperties.GetAutomationId(b) == id);
         public Border Badge(string id) => Descendants(Window).OfType<Border>().Single(b => AutomationProperties.GetAutomationId(b) == id);
 
         public async Task Click(string id)

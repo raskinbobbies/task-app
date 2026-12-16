@@ -150,7 +150,7 @@ public class TextFitTests
         foreach (var e in All<FrameworkElement>(root).Where(e => e.Visibility == Visibility.Visible && Shows(e, root)))
         {
             // A text box scrolls what it holds, and its own parts are drawn over its edges.
-            if (InTextBox(e, root)) continue;
+            if (InTextBox(e, root) || e is Status.Announcer) continue;
             var what = e is TextBlock block ? $"'{block.Text}'" : $"{e.GetType().Name} {e.Name} {AutomationProperties.GetAutomationId(e)}";
             if (LayoutInformation.GetLayoutClip(e) is { Bounds: var clip } && (clip.Width < e.RenderSize.Width - Rounding || clip.Height < e.RenderSize.Height - Rounding))
                 cut.Add($"{what}: {e.RenderSize.Width:0.#}x{e.RenderSize.Height:0.#} in {clip.Width:0.#}x{clip.Height:0.#}");

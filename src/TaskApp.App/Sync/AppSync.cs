@@ -232,9 +232,9 @@ internal sealed class AppSync : IStatusActions, IMailOpener, IMailPreview, IAsyn
         OutlookConnection? outlook = null;
         try
         {
-            // The fake model costs nothing to run, so it never waits for power or idle.
+            // The fake model costs nothing to run, so it never waits for power.
             ISystemConditions conditions = _fakeModel ? new PluggedIn() : new WindowsSystemConditions();
-            var policy = _policy = new ConditionsRunPolicy(conditions, TimeSpan.FromMinutes(5), _clock);
+            var policy = _policy = new ConditionsRunPolicy(conditions, _clock);
             PipelineHost? host = null;
             var sentUpdateClassifier = new SentUpdateClassifier(() => host?.Generator, new BusyProcessGuard());
             // Never touches Outlook: no connection, no calendar source.

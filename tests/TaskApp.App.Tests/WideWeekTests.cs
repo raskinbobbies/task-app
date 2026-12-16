@@ -50,13 +50,16 @@ public class WideWeekTests
         Assert.Equal(t.At(owed).X + (column - cardGap) / 2.0 - 2 * cardInset - 2, t.At(count).X + count.ActualWidth, 1.0); // the count at the row's right, inside its card padding
         Assert.True(t.At(name).X < t.At(owed).X + 2);
 
-        // Earlier is up beside the title, the dates right after it.
+        // Previous week button sits on the left, title and dates centered in the middle.
         var title = t.Find<FrameworkElement>("Week.Title");
         var range = t.Find<FrameworkElement>("Week.Range");
-        Assert.InRange(t.At(range).X - t.At(title).X - (title.DesiredSize.Width - title.Margin.Left - title.Margin.Right), 8, 16);
+        Assert.True(t.At(range).X > t.At(title).X + title.ActualWidth);
+        var headerCenter = (t.At(title).X + t.At(range).X + range.ActualWidth) / 2.0;
+        Assert.Equal(columnLeft + column / 2.0, headerCenter, 2.0);
         var earlier = t.Find<Button>("Week.Earlier");
         Assert.InRange(t.At(earlier).Y - t.At(title).Y, -12, 12);
-        Assert.InRange(t.At(earlier).X + earlier.ActualWidth - (columnLeft + column), -12, 1);
+        Assert.Equal(columnLeft, t.At(earlier).X, 1.5);
+        Assert.True(t.At(earlier).X + earlier.ActualWidth < t.At(title).X);
 
         // Nothing reaches past the window's sides, no text is wider than what it was given, and the page scrolls to the rest.
         var scroll = t.Find<ScrollViewer>(null, "Scroll");
@@ -88,6 +91,32 @@ public class WideWeekTests
         Assert.All(days, d => Assert.Equal(days[0].ActualWidth, d.ActualWidth, 1.0));
         Assert.True(days[0].ActualWidth >= 68, $"column {days[0].ActualWidth}");
         Assert.True(days.All(d => t.At(d).X + d.ActualWidth <= 900 - 23));
+    });
+
+    [Fact]
+    public void Header_centers_week_label_between_previous_and_next_buttons() => Run(1, async t =>
+    {
+        t.Done(21, 1); // two+ weeks of history so both Previous and Next show on Last week
+        await t.Show(1280, 672);
+        await t.Vm.StepAsync(1);
+        await t.Settle();
+
+        var workspace = 1280 - WideLayout.Sidebar;
+        var column = Math.Min(1240, workspace - 48);
+        var columnLeft = WideLayout.Sidebar + (workspace - column) / 2.0;
+
+        var earlier = t.Find<Button>("Week.Earlier");
+        var title = t.Find<FrameworkElement>("Week.Title");
+        var range = t.Find<FrameworkElement>("Week.Range");
+        var later = t.Find<Button>("Week.Later");
+
+        Assert.InRange(t.At(earlier).Y - t.At(title).Y, -12, 12);
+        Assert.InRange(t.At(later).Y - t.At(title).Y, -12, 12);
+        Assert.True(t.At(earlier).X + earlier.ActualWidth < t.At(title).X);
+        Assert.True(t.At(range).X + range.ActualWidth < t.At(later).X);
+        Assert.Equal(columnLeft, t.At(earlier).X, 1.5);
+        Assert.Equal(columnLeft + column, t.At(later).X + later.ActualWidth, 1.5);
+        Assert.Equal(columnLeft + column / 2.0, (t.At(title).X + t.At(range).X + range.ActualWidth) / 2.0, 2.0);
     });
 
     [Fact]

@@ -40,10 +40,10 @@ public class WideTriageTests
         Assert.Equal(WideLayout.Sidebar + (workspace - column) / 2.0, t.At(side).X, 1.5); // centred in the workspace, within a pixel of its edge
         Assert.Equal(column, t.At(mail).X + mail.ActualWidth - 12 - t.At(side).X, 1.5);
         Assert.Equal(40 - 12, t.At(mail).X - t.At(side).X - side.ActualWidth, 1.5);
-        Assert.DoesNotContain(t.Visible<Button>(), b => AutomationProperties.GetAutomationId(b) == "Triage.Back");
+        Assert.Contains(t.Visible<Button>(), b => AutomationProperties.GetAutomationId(b) == "Triage.Back");
         var eight = Math.Round(t.Window.ActualHeight * 0.08);
         var columnTop = t.At((FrameworkElement)t.Window.FindName("Column")).Y;
-        Assert.Equal(columnTop + eight, t.At(side).Y, 1.5);
+        Assert.Equal(columnTop + eight, t.At(t.Find<Button>("Triage.Back")).Y, 1.5);
         var done = t.Find<Button>("Triage.Done");
         Assert.InRange(t.At(t.Find<Button>("Triage.Undo")).Y - (t.At(done).Y + done.ActualHeight), 12, 50); // under the card
         var link = t.Find<Button>("Triage.OpenInOutlook");
@@ -216,10 +216,35 @@ public class WideTriageTests
 
         await t.Resize(1000);
         Assert.Equal(["Triage.Snooze", "Triage.NotForMe", "Triage.Done", "Triage.Undo", "Triage.PreviewText", "Triage.OpenInOutlook", "Triage.OpenLatest",
-            "Nav.Now", "Triage.Keep"], t.Tabs());
+            "Triage.Tab.Email", "Triage.Tab.Copilot", "Triage.Refresh", "Triage.Back", "Nav.Now", "Triage.Keep"], t.Tabs());
 
         await t.Resize(440);
         Assert.Equal(narrow, t.Tabs());
+    });
+
+    [Fact]
+    public void Refresh_button_and_F5_check_mail_and_show_live_status_lines_in_Triage() => Run(1, async t =>
+    {
+        await t.Triage(1280, 700, Short);
+        var refresh = t.Find<Button>("Triage.Refresh");
+        Assert.Equal(TaskApp.Ui.Sync.StatusViewModel.CheckNowText, AutomationProperties.GetName(refresh));
+        Assert.Equal("Check for new mail now (F5)", refresh.ToolTip);
+        Assert.Same(t.Status, t.Window.TriageView.StatusLines.DataContext);
+        Assert.True(refresh.IsEnabled);
+
+        t.Window.TriageView.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(t.Window)!, 0, Key.F5)
+        {
+            RoutedEvent = UIElement.PreviewKeyDownEvent,
+        });
+        await t.Settle();
+        Assert.Equal(1, t.Actions.Checks);
+        Assert.False(refresh.IsEnabled);
+        Assert.Contains(t.Visible<TextBlock>(), x => x.Text == TaskApp.Ui.Sync.StatusViewModel.CheckingText);
+
+        t.Actions.Running.SetResult();
+        await t.Settle();
+        Assert.True(refresh.IsEnabled);
+        Assert.Contains(t.Visible<TextBlock>(), x => x.Text == TaskApp.Ui.Sync.StatusViewModel.CheckedNoNewText);
     });
 
     [Fact]
@@ -351,11 +376,27 @@ public class WideTriageTests
             _service = new TaskService(Store, new CoreOptions(), TimeProvider.System);
             Core = new CoreGateway(_service);
             Vm = new TriageViewModel(Core);
+            Status = new TaskApp.Ui.Sync.StatusViewModel(Actions, new Model());
+            Reading = new TaskApp.Ui.Sync.ReadingViewModel(TimeProvider.System, _ => { }, _ => { }, (_, _) => new NoHandle());
+            Status.UseReading(Reading);
+        }
+
+        private sealed class NoHandle : IDisposable { public void Dispose() { } }
+        private sealed class Model : TaskApp.Ui.Sync.IModelSetup
+        {
+            public long SizeBytes => 1;
+            public void Dispose() { }
+            public Task<string?> FindInstalledAsync(CancellationToken ct) => Task.FromResult<string?>(null);
+            public Task<string> DownloadAsync(IProgress<TaskApp.Extraction.ModelDownloadProgress> progress, CancellationToken ct) => Task.FromResult("");
+            public Task<string> ImportAsync(string file, IProgress<TaskApp.Extraction.ModelDownloadProgress> progress, CancellationToken ct) => Task.FromResult("");
         }
 
         public TaskStore Store { get; } = TaskStore.InMemory();
         public CoreGateway Core { get; }
         public TriageViewModel Vm { get; }
+        public WideNowTests.CountingActions Actions { get; } = new();
+        public TaskApp.Ui.Sync.StatusViewModel Status { get; }
+        public TaskApp.Ui.Sync.ReadingViewModel Reading { get; }
         public TriageLayoutTests.Gated Preview { get; } = new();
         public MainWindow Window { get; private set; } = null!;
 
@@ -373,7 +414,7 @@ public class WideTriageTests
             Vm.UseMail(_ => "Budget review for the fictional quarter", new TriageLayoutTests.NoMail());
             Vm.UsePreview(Preview);
             Window = new MainWindow(new NowViewModel(Core, TimeProvider.System), Vm, new EndOfDayViewModel(Core),
-                new AllTasksViewModel(Core), new WeekViewModel(Core, TimeProvider.System, TimeSpan.Zero), "Ctrl+Alt+Space", ViewLoadTests.Status())
+                new AllTasksViewModel(Core), new WeekViewModel(Core, TimeProvider.System, TimeSpan.Zero), "Ctrl+Alt+Space", Status)
             {
                 WindowStartupLocation = WindowStartupLocation.Manual, Left = -32000, Top = -32000,
                 ShowActivated = false, ShowInTaskbar = false, AllowClose = true,
@@ -419,7 +460,7 @@ public class WideTriageTests
         {
             Keyboard.Focus(Find<Button>("Triage.Keep"));
             var seen = new List<string>();
-            while (seen.Count < 12 && seen.LastOrDefault() != "Triage.Keep")
+            while (seen.Count < 16 && seen.LastOrDefault() != "Triage.Keep")
             {
                 ((UIElement)Keyboard.FocusedElement).MoveFocus(new TraversalRequest(FocusNavigationDirection.Next));
                 seen.Add(AutomationProperties.GetAutomationId((UIElement)Keyboard.FocusedElement));

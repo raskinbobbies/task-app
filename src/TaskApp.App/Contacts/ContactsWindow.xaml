@@ -18,6 +18,7 @@
         <!-- A group with no chrome: it exists so a named block (a pair, a side of a merge) has an automation peer. -->
         <Style x:Key="Contacts.Group" TargetType="GroupBox">
             <Setter Property="Focusable" Value="False"/>
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
             <Setter Property="BorderThickness" Value="0"/>
             <Setter Property="Padding" Value="0"/>
             <Setter Property="Template">

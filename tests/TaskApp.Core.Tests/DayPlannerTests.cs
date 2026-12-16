@@ -305,4 +305,36 @@ public class DayPlannerTests
         Assert.Equal(new DateTimeOffset(2025, 12, 11, 17, 30, 0, TimeSpan.FromHours(10)),
             DayPlanner.LocalTime(now, zone, new TimeOnly(17, 30)));
     }
+
+    [Fact]
+    public void Preferred_order_places_listed_tasks_first_and_appends_rest_in_default_order()
+    {
+        var a = Rank("A", Effort.Medium, due: At(15));
+        var b = Rank("B", Effort.Medium);
+        var c = Rank("C", Effort.Medium);
+        var d = Rank("D", Effort.Medium, due: At(16));
+        var ghost = Guid.NewGuid();
+
+        // Preferred puts C then B first (ignoring unknown/duplicate IDs); D (due today) then A (due today) follow in default order.
+        var plan = DayPlanner.Plan(At(9), DayEnd, EndOfLocalDay, [Meet("Sync", 9, 30, 10, 0)],
+            [a, b, c, d], preferredOrder: [ghost, c.Item.Id, b.Item.Id, c.Item.Id]);
+
+        Assert.Equal("09:00-09:30 C; 09:30-10:00 Sync; 10:00-10:30 B; 10:30-11:00 A; 11:00-11:30 D", Shape(plan));
+    }
+
+    [Fact]
+    public void Preferred_order_changes_which_tasks_fit_before_end_of_day()
+    {
+        var first = Rank("First", Effort.Medium);
+        var second = Rank("Second", Effort.Medium);
+
+        var defaultPlan = DayPlanner.Plan(At(17, 0), DayEnd, EndOfLocalDay, [], [first, second]);
+        Assert.Equal("17:00-17:30 First", Shape(defaultPlan));
+        Assert.Equal(["Second"], defaultPlan.WontFit.Select(r => r.Item.Summary));
+
+        var reordered = DayPlanner.Plan(At(17, 0), DayEnd, EndOfLocalDay, [], [first, second],
+            preferredOrder: [second.Item.Id, first.Item.Id]);
+        Assert.Equal("17:00-17:30 Second", Shape(reordered));
+        Assert.Equal(["First"], reordered.WontFit.Select(r => r.Item.Summary));
+    }
 }

@@ -17,7 +17,7 @@ namespace TaskApp.App.Tests;
 /// The fixture has three tasks you owe and two asks you sent.</summary>
 public class WideTabsTests
 {
-    private const string TasksTab = "AllTasks.Tab.Tasks", WaitingTab = "AllTasks.Tab.Waiting", AskedAgainTab = "AllTasks.Tab.AskedAgain";
+    private const string TasksTab = "AllTasks.Tab.Tasks", WaitingTab = "AllTasks.Tab.Waiting";
 
     /// <summary>A tab picked via the sidebar in wide mode, or via UIA SelectionItem.Select on the tab strip in narrow mode.</summary>
     internal static async Task Pick(Stage t, string id)
@@ -27,7 +27,6 @@ public class WideTabsTests
             var navId = id switch
             {
                 WaitingTab => "Nav.Waiting",
-                AskedAgainTab => "Nav.AskedAgain",
                 _ => "Nav.AllTasks",
             };
             t.Find<Button>(navId).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -84,9 +83,6 @@ public class WideTabsTests
 
         await Pick(t, WaitingTab);
         Assert.Equal((AllTasksTab.Waiting, "Waiting on"), (t.AllTasks.Tab, t.Find<TextBlock>("AllTasks.Heading").Text));
-
-        await Pick(t, AskedAgainTab);
-        Assert.Equal((AllTasksTab.AskedAgain, "Asked again"), (t.AllTasks.Tab, t.Find<TextBlock>("AllTasks.Heading").Text));
 
         await Pick(t, TasksTab);
         Assert.Equal((AllTasksTab.Tasks, "All tasks"), (t.AllTasks.Tab, t.Find<TextBlock>("AllTasks.Heading").Text));
@@ -277,17 +273,13 @@ public class WideTabsTests
         await t.Settle();
         Assert.Equal((AllTasksTab.Waiting, true, WaitingTab), (t.AllTasks.Tab, IsOn(t, WaitingTab), t.FocusedId));
 
-        Assert.True(Press(Key.Right));
-        await t.Settle();
-        Assert.Equal((AllTasksTab.AskedAgain, true, AskedAgainTab), (t.AllTasks.Tab, IsOn(t, AskedAgainTab), t.FocusedId));
-
         Assert.True(Press(Key.Right)); // wraps
         await t.Settle();
         Assert.Equal((AllTasksTab.Tasks, true, TasksTab), (t.AllTasks.Tab, IsOn(t, TasksTab), t.FocusedId));
 
         Assert.True(Press(Key.Left)); // wraps back
         await t.Settle();
-        Assert.Equal((AllTasksTab.AskedAgain, true, AskedAgainTab), (t.AllTasks.Tab, IsOn(t, AskedAgainTab), t.FocusedId));
+        Assert.Equal((AllTasksTab.Waiting, true, WaitingTab), (t.AllTasks.Tab, IsOn(t, WaitingTab), t.FocusedId));
 
         Assert.True(Press(Key.Home));
         await t.Settle();
@@ -295,7 +287,7 @@ public class WideTabsTests
 
         Assert.True(Press(Key.End));
         await t.Settle();
-        Assert.Equal((AllTasksTab.AskedAgain, true, AskedAgainTab), (t.AllTasks.Tab, IsOn(t, AskedAgainTab), t.FocusedId));
+        Assert.Equal((AllTasksTab.Waiting, true, WaitingTab), (t.AllTasks.Tab, IsOn(t, WaitingTab), t.FocusedId));
     }, 800);
 
     [SkippableFact]
@@ -306,11 +298,6 @@ public class WideTabsTests
         Assert.True(Press(Key.Tab, ModifierKeys.Control));
         await t.Settle();
         Assert.Equal(AllTasksTab.Waiting, t.AllTasks.Tab);
-        Assert.True(t.Window.AllTasksView.IsKeyboardFocusWithin);
-
-        Assert.True(Press(Key.Tab, ModifierKeys.Control));
-        await t.Settle();
-        Assert.Equal(AllTasksTab.AskedAgain, t.AllTasks.Tab);
         Assert.True(t.Window.AllTasksView.IsKeyboardFocusWithin);
 
         Assert.True(Press(Key.Tab, ModifierKeys.Control));

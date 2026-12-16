@@ -435,7 +435,7 @@ public sealed class SettingsViewModel : Observable, IDisposable
     public bool HasCopilotHosts => CopilotHosts.Count > 0;
 
     public const string CopilotHostsHelp = "Task opens links from a Copilot answer only to these SharePoint sites and to Teams and Outlook. " +
-        "Task asks on the From Copilot page before it adds one.";
+        "Task asks on the Ask Copilot page before it adds one.";
 
     public const string NoCopilotHostsText = "No SharePoint site confirmed yet.";
 

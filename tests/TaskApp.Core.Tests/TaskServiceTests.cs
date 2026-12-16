@@ -560,9 +560,10 @@ public class TaskServiceTests : IDisposable
         var plain = activeUntouched with { FollowsTaskId = null };
         Assert.Equal(Ranker.NudgeBonus, scored.Score - ranker.Score(plain).Score, 5);
 
-        // Any owner action (e.g. Keep) clears AskedAgain and the nudge boost.
+        // Triage Keep leaves the mark standing; acting on it (here Touch, as Start does) clears AskedAgain and the nudge boost.
         _clock.Advance(TimeSpan.FromMinutes(5));
-        var kept = _svc.Keep(third.Id);
+        Assert.True(_svc.Keep(third.Id).AskedAgain);
+        var kept = _svc.Touch(third.Id);
         Assert.Equal(second.Id, kept.FollowsTaskId);
         Assert.False(kept.AskedAgain);
         Assert.Null(kept.AskedAgainAt);

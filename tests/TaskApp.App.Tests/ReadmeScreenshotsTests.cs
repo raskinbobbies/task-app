@@ -54,6 +54,7 @@ public class ReadmeScreenshotsTests
     {
         s.SeedNowTasks();
         await s.Show(1120, 680, Screen.Now);
+        await s.Until(() => s.Now.Preview.HasPreview);
         s.SavePng(path);
     });
 
@@ -77,7 +78,7 @@ public class ReadmeScreenshotsTests
     {
         var topId = s.SeedAllTasksWithTimeline();
         await s.Show(1400, 720, Screen.AllTasks);
-        await s.Until(() => s.Detail.TaskId == topId);
+        await s.Until(() => s.Detail.TaskId == topId && s.Detail.Preview.HasPreview);
         s.SavePng(path);
     });
 
@@ -221,6 +222,17 @@ public class ReadmeScreenshotsTests
             AddWaiting("Send me the vendor quote for the March offsite", "Sam Patel", "sam.patel@example.com", askedDaysAgo: 7, "sent-1");
             AddWaiting("Confirm the catering numbers", "Priya Nair", "priya.nair@example.com", askedDaysAgo: 2, "sent-2");
             AddWaiting("Share the revised lab schedule", "Alex Chen", "alex.chen@example.com", askedDaysAgo: 3, "sent-3");
+
+            var staffingPreview = new MailPreview("Sam Patel", _now.AddHours(-1),
+            [
+                "Hi Alex, quick follow-up on the revised Q1 staffing numbers — could you send the regional split before tomorrow's review?",
+                "Finance is locking the headcount sheet at 5 p.m. and Priya has last quarter's baseline if you need it.",
+            ]);
+            Now.UsePreview(new StaticPreview(new Dictionary<string, MailPreview>
+            {
+                ["mail-staffing-1"] = staffingPreview,
+                ["mail-staffing-2"] = staffingPreview,
+            }));
         }
 
         public PlanViewModel SeedTodayPlan()
@@ -346,6 +358,7 @@ public class ReadmeScreenshotsTests
                 CreatedAt = created,
                 AskedAt = created,
                 LastTouchedAt = created,
+                ChasedAt = _now.AddMinutes(-30),
                 DueAt = dueTomorrow,
                 Effort = Effort.Medium,
                 State = TaskState.Active,
@@ -377,6 +390,16 @@ public class ReadmeScreenshotsTests
             AddWaiting("Send me the vendor quote for the March offsite", "Sam Patel", "sam.patel@example.com", askedDaysAgo: 7, "sent-1");
             AddWaiting("Confirm the catering numbers", "Priya Nair", "priya.nair@example.com", askedDaysAgo: 2, "sent-2");
             AddWaiting("Share the revised lab schedule", "Alex Chen", "alex.chen@example.com", askedDaysAgo: 3, "sent-3");
+
+            Detail.UsePreview(new StaticPreview(new Dictionary<string, MailPreview>
+            {
+                ["mail-staffing-1"] = new("Sam Patel", created,
+                [
+                    "Hi Alex,",
+                    "Could you send over the revised Q1 staffing numbers with the regional split before Wednesday's review?",
+                    "Priya has last quarter's breakdown if that helps as a starting point.",
+                ]),
+            }));
 
             return topId;
         }

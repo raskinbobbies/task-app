@@ -6,7 +6,7 @@ using TaskApp.Ui.Now;
 
 namespace TaskApp.Ui.Copilot;
 
-/// <summary>The app's side of the From Copilot page: the clipboard, the browser and the two settings it keeps. The page
+/// <summary>The app's side of the Ask Copilot page: the clipboard, the browser and the two settings it keeps. The page
 /// itself never calls Copilot (<c>docs/COPILOT.md</c>, "The rule").</summary>
 public interface ICopilotHost
 {
@@ -30,9 +30,6 @@ public interface ICopilotHost
 
     void RecordImport(DateOnly day);
 }
-
-/// <summary>A day in the "Since" list: "Today", "Yesterday", "Tue 8 Dec".</summary>
-public sealed record SinceChoice(DateOnly Day, string Text);
 
 /// <summary>A line Task couldn't read, with the text shown (cut to 300 characters by the parser).</summary>
 public sealed record UnreadableRow(string Key, string Text)
@@ -69,7 +66,7 @@ public sealed record CopilotCard(
 }
 
 /// <summary>
-/// "From Copilot": copy the import prompt, paste Copilot's answer, then decide each proposal one at a time
+/// "Ask Copilot": copy the import prompt, paste Copilot's answer, then decide each proposal one at a time
 /// (<c>docs/COPILOT.md</c>, F11). The clipboard is read only on <see cref="PasteCommand"/>; nothing the answer holds is
 /// acted on before the owner presses Keep, Same as or Add as task. Links open only through <see cref="LinkCheck"/>'s uri.
 /// </summary>
@@ -94,12 +91,13 @@ public sealed class CopilotImportViewModel : Observable
     private readonly TimeProvider _clock;
     private readonly HashSet<string> _notMine = new(StringComparer.OrdinalIgnoreCase);
     private readonly List<CopilotProposal> _pending = [];
+    private int _batchTotal;
     private IReadOnlyDictionary<Guid, TaskItem?> _matches = new Dictionary<Guid, TaskItem?>();
     private CopilotCard? _current;
     private DateOnly _since;
     private string? _summary, _status, _notice;
     private IReadOnlyList<string> _notes = [];
-    private bool _importing, _loaded, _loadFailed, _busy, _showPrompt;
+    private bool _importing, _loaded, _loadFailed, _busy;
 
     public CopilotImportViewModel(CoreGateway core, ICopilotHost host, TimeProvider? clock = null)
     {
@@ -107,10 +105,9 @@ public sealed class CopilotImportViewModel : Observable
         // One shared gate: Keep then Dismiss before Core answers must not decide one card twice.
         CopyCommand = new AsyncCommand(CopyAsync, () => !_busy);
         PasteCommand = new AsyncCommand(() => Gated(PasteAsync), () => !_busy);
-        KeepCommand = new AsyncCommand(() => Gated(() => Decide(c => s => s.KeepProposal(c.Key), _ => "Kept.")), () => !_busy && HasCurrent);
-        SameAsCommand = new AsyncCommand(() => Gated(() => Decide(c => s => s.MergeProposal(c.Key, c.SameAsTaskId!.Value),
-            c => $"Added to {c.SameAsText}.")), () => !_busy && Current?.HasSameAs == true);
-        DismissCommand = new AsyncCommand(() => Gated(() => Decide(c => s => s.DismissProposal(c.Key), _ => "Dismissed.")), () => !_busy && HasCurrent);
+        KeepCommand = new AsyncCommand(() => Gated(() => Decide(c => s => s.KeepProposal(c.Key))), () => !_busy && HasCurrent);
+        SameAsCommand = new AsyncCommand(() => Gated(() => Decide(c => s => s.MergeProposal(c.Key, c.SameAsTaskId!.Value))), () => !_busy && Current?.HasSameAs == true);
+        DismissCommand = new AsyncCommand(() => Gated(() => Decide(c => s => s.DismissProposal(c.Key))), () => !_busy && HasCurrent);
         DismissRestCommand = new AsyncCommand(() => Gated(DismissRestAsync), () => !_busy && _pending.Count > 0);
         DoneForNowCommand = new AsyncCommand(() => { Closed?.Invoke(); return Task.CompletedTask; });
         CloseCommand = new AsyncCommand(() => { Closed?.Invoke(); return Task.CompletedTask; });
@@ -123,7 +120,6 @@ public sealed class CopilotImportViewModel : Observable
         IgnoreCommand = new AsyncCommand(p => Gated(() => IgnoreAsync(p)), () => !_busy);
         RetryCommand = new AsyncCommand(() => Gated(LoadAsync), () => !_busy && _loadFailed);
         _since = DefaultSince();
-        SinceChoices = Choices();
     }
 
     /// <summary>"Back": the view returns to Now.</summary>
@@ -156,9 +152,6 @@ public sealed class CopilotImportViewModel : Observable
 
     public ObservableCollection<UnreadableRow> Unreadable { get; } = [];
 
-    /// <summary>Today and the 14 days before it, newest first.</summary>
-    public IReadOnlyList<SinceChoice> SinceChoices { get; private set; }
-
     /// <summary>The first day the prompt asks about (that day included).</summary>
     public DateOnly Since
     {
@@ -167,19 +160,24 @@ public sealed class CopilotImportViewModel : Observable
         {
             var day = Clamp(value);
             if (!Set(ref _since, day)) return;
+            Raise(nameof(SinceLabel));
             Raise(nameof(Prompt));
         }
     }
 
-    /// <summary>The exact text Copy puts on the clipboard, shown read-only when expanded.</summary>
-    public string Prompt => CopilotPrompts.Import(_since);
+    /// <summary>The label on the "Since" calendar button: "Today", "Yesterday", "Tue 8 Dec".</summary>
+    public string SinceLabel => _since == Today ? "Today"
+        : _since == Today.AddDays(-1) ? "Yesterday"
+        : _since.ToString(_since.Year == Today.Year ? "ddd d MMM" : "ddd d MMM yyyy", CultureInfo.InvariantCulture);
 
-    /// <summary>Whether the raw prompt preview is expanded (collapsed by default).</summary>
-    public bool ShowPrompt
-    {
-        get => _showPrompt;
-        set => Set(ref _showPrompt, value);
-    }
+    /// <summary>Earliest day the "Since" calendar allows (14 days back).</summary>
+    public DateOnly EarliestSince => Today.AddDays(-MaxDays);
+
+    /// <summary>Latest day the "Since" calendar allows (today; never future dates).</summary>
+    public DateOnly LatestSince => Today;
+
+    /// <summary>The exact text Copy puts on the clipboard, always shown read-only on the page.</summary>
+    public string Prompt => CopilotPrompts.Import(_since);
 
     public string ClipboardNoteText => ClipboardNote;
 
@@ -193,13 +191,6 @@ public sealed class CopilotImportViewModel : Observable
         var today = Today;
         return day > today ? today : day < today.AddDays(-MaxDays) ? today.AddDays(-MaxDays) : day;
     }
-
-    private IReadOnlyList<SinceChoice> Choices() =>
-    [
-        .. Enumerable.Range(0, MaxDays + 1).Select(n => Today.AddDays(-n))
-            .Select(d => new SinceChoice(d, d == Today ? "Today" : d == Today.AddDays(-1) ? "Yesterday"
-                : d.ToString(d.Year == Today.Year ? "ddd d MMM" : "ddd d MMM yyyy", CultureInfo.InvariantCulture))),
-    ];
 
     /// <summary>"Copilot found 10: 5 new, …" after a paste; empty before.</summary>
     public string? SummaryLine
@@ -271,8 +262,8 @@ public sealed class CopilotImportViewModel : Observable
     public bool HasCurrent => _current is not null;
     public bool HasProposals => _pending.Count > 0;
 
-    /// <summary>"1 of 3": where the card is among those waiting.</summary>
-    public string ProgressText => _pending.Count == 0 ? "" : _pending.Count == 1 ? "The last one" : $"1 of {_pending.Count}";
+    /// <summary>"1 / 3", "3 / 3": where the card is in the current batch.</summary>
+    public string ProgressText => _pending.Count == 0 ? "" : $"{Math.Max(1, _batchTotal - _pending.Count + 1)} / {Math.Max(_batchTotal, _pending.Count)}";
 
     /// <summary>The prompt, Copy and Paste: shown when nothing waits, or after "Paste another answer".</summary>
     public bool ShowImport => _importing || !HasProposals;
@@ -305,17 +296,17 @@ public sealed class CopilotImportViewModel : Observable
     {
         _matches = new Dictionary<Guid, TaskItem?>();
         _notMine.Clear();
+        _batchTotal = 0;
         SummaryLine = null;
         Notes = [];
         Status = Notice = null;
         Importing = false;
-        ShowPrompt = false;
-        // The list first, then the day, raised even when it is the same: replacing the list clears the box's selection, and
-        // the day after an import the same day has a new name ("Today" is now "Yesterday").
-        SinceChoices = Choices();
-        Raise(nameof(SinceChoices));
+        // Raised even when the day is the same: the day after an import the same day has a new label ("Today" is now "Yesterday").
         _since = DefaultSince();
+        Raise(nameof(EarliestSince));
+        Raise(nameof(LatestSince));
         Raise(nameof(Since));
+        Raise(nameof(SinceLabel));
         Raise(nameof(Prompt));
         await LoadAsync();
     }
@@ -336,6 +327,8 @@ public sealed class CopilotImportViewModel : Observable
             _pending.Clear();
             _matches = matches;
             _pending.AddRange(pending);
+            if (_pending.Count == 0) _batchTotal = 0;
+            else if (_batchTotal < _pending.Count) _batchTotal = _pending.Count;
             Unreadable.Clear();
             foreach (var u in unreadable) Unreadable.Add(new UnreadableRow(u.Key, u.Raw ?? ""));
             var card = _pending.Count > 0 ? Card(_pending[0]) : null;
@@ -428,11 +421,7 @@ public sealed class CopilotImportViewModel : Observable
         try { ok = _host.CopyToClipboard(Prompt); }
         catch (Exception ex) { UiLog.Error("copilot copy", ex); ok = false; }
         if (ok) Notice = CopiedText;
-        else
-        {
-            (Notice, Status) = (null, CopyFailedText);
-            ShowPrompt = true;
-        }
+        else (Notice, Status) = (null, CopyFailedText);
         return Task.CompletedTask;
     }
 
@@ -471,6 +460,7 @@ public sealed class CopilotImportViewModel : Observable
                 RecordImport();
                 return;
         }
+        _batchTotal = 0;
         SummaryLine = summary!.Line();
         Notes = answer.Notes();
         Importing = false;
@@ -490,7 +480,7 @@ public sealed class CopilotImportViewModel : Observable
         day == Today ? "today" : day == Today.AddDays(-1) ? "yesterday" : day.ToString("ddd d MMM", CultureInfo.InvariantCulture);
 
     /// <summary>Runs one Core decision on the card shown, then shows the next. A failed save leaves the card where it was.</summary>
-    private async Task Decide(Func<CopilotCard, Action<TaskService>> act, Func<CopilotCard, string> notice)
+    private async Task Decide(Func<CopilotCard, Action<TaskService>> act)
     {
         if (Current is not { } card) return;
         (Status, Notice) = (null, null);
@@ -498,7 +488,6 @@ public sealed class CopilotImportViewModel : Observable
         {
             var run = act(card);
             await _core.ActAsync(s => { run(s); return 0; });
-            Notice = notice(card);
         }
         catch (Exception ex)
         {

@@ -91,7 +91,7 @@ public partial class NowView : UserControl
             if (_wide == value) return;
             _wide = value;
             var focused = Keyboard.FocusedElement as IInputElement;
-            var keepFocus = focused is DependencyObject d && (HeaderBar.IsAncestorOf(d) || ReferenceEquals(QuickWinsToggle, d));
+            var keepFocus = focused is DependencyObject d && HeaderBar.IsAncestorOf(d);
 
             // Header bar: docked top in narrow mode; inside the centered 680 px column in wide mode.
             Move(HeaderBar, value ? WideHeaderHost : NarrowHeaderHost);
@@ -99,20 +99,6 @@ public partial class NowView : UserControl
             WideHeaderHost.Visibility = value ? Visibility.Visible : Visibility.Collapsed;
             HeaderBar.Margin = value ? new Thickness(0, 0, 0, 24) : new Thickness(0, 0, 0, 12);
             NowHeading.Style = (Style)FindResource(value ? "Text.Title" : "Text.Label");
-            TriageLinkHost.Visibility = value ? Visibility.Collapsed : Visibility.Visible;
-
-            // Quick wins switch: docked footer in narrow mode; top-right of the header bar in wide mode.
-            Move(QuickWinsToggle, value ? HeaderRight : FooterBar, index: 0);
-            if (value)
-            {
-                QuickWinsToggle.Margin = new Thickness(0, 0, 12, 0);
-                QuickWinsToggle.VerticalAlignment = VerticalAlignment.Center;
-            }
-            else
-            {
-                QuickWinsToggle.ClearValue(MarginProperty);
-                QuickWinsToggle.ClearValue(VerticalAlignmentProperty);
-            }
             FooterBar.Visibility = value ? Visibility.Collapsed : Visibility.Visible;
 
             StoreBanner.MaxWidth = value ? WideLayout.NowCanvas : double.PositiveInfinity;
@@ -214,7 +200,7 @@ public partial class NowView : UserControl
     public IInputElement? MainAction => Vm is not { } vm ? null
         : vm.ShowCard && !Settled() ? Summary
         : vm.ShowLoadError ? RetryButton : vm.IsRunning ? RunningDone : vm.IsEnded ? KeepGoing
-            : vm.ShowCard ? (vm.ReplyPanel is { IsOpen: true } ? ReplyCopy : vm.IsWaiting ? (vm.CanChase ? ChaseButton : StillWaitingButton) : StartButton) : vm.CanSortTriage ? SortButton : vm.IsEmpty ? AddTaskButton : QuickWinsToggle;
+            : vm.ShowCard ? (vm.ReplyPanel is { IsOpen: true } ? ReplyCopy : vm.IsWaiting ? (vm.CanChase ? ChaseButton : StillWaitingButton) : StartButton) : vm.CanSortTriage ? SortButton : vm.IsEmpty ? AddTaskButton : TriageButton;
 
     /// <summary>A refresh is about to put a task the owner hasn't seen on the card (or on the empty card): focus leaves the
     /// card's buttons for its heading, so Enter or Space can't start or finish it and Narrator reads the new task. More and
@@ -363,6 +349,12 @@ public partial class NowView : UserControl
         });
     }
 
+    private void OnDoneForNowVisibleChanged(object sender, DependencyPropertyChangedEventArgs e)
+    {
+        if (e.NewValue is not true) RepairFocus();
+        else Shell.DeferredFocus.InActiveWindow(this, DoneForNowStrip.FocusNote);
+    }
+
     private void OnNoteToggle(object sender, RoutedEventArgs e)
     {
         if (DataContext is NowViewModel vm) vm.NoteShown = !vm.NoteShown;
@@ -391,6 +383,7 @@ public partial class NowView : UserControl
         {
             if (_menu?.IsOpen == true) _menu.IsOpen = false;
             else if (_picker?.IsOpen == true) _picker.IsOpen = false;
+            else if (vm.DoneForNow.IsOpen) vm.DoneForNow.Close();
             else if (vm.ReplyPanel is { IsOpen: true } panel && ReplyPanelRoot.IsKeyboardFocusWithin) panel.Close();
             else Window.GetWindow(this)?.Close(); // hides; the app stays in the tray
             e.Handled = true;
@@ -461,7 +454,7 @@ public partial class NowView : UserControl
         {
             Add("AddTask", "Add a task", AddTaskRequested, _captureHotkey);
             Add("Plan", "Today", PlanRequested);
-            Add("Copilot", (DataContext as NowViewModel)?.CopilotMenuText ?? "From Copilot…", CopilotRequested);
+            Add("Copilot", (DataContext as NowViewModel)?.CopilotMenuText ?? "Ask Copilot…", CopilotRequested);
             Add("Week", "This week", WeekRequested);
             // All tasks is more than "Waiting on" (every open task, history search, the contact filter) and "Then" reaches it only
             // with an owed task behind the card, so with waiting tasks alone (none due, or one on the card) the menu is the way in.

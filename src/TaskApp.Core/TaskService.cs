@@ -103,7 +103,7 @@ public sealed partial class TaskService(TaskStore store, CoreOptions options, Ti
         if (message.SourceId != ask.SourceId)
             throw new ArgumentException("Ask and message have different source ids.", nameof(ask));
         if (TracksSent(message)) return IngestSent(message, [ask]).Single();
-        return store.Atomic(() => WithReplies(IngestCore(message, ask, message.SourceId, mergeByConversation: true)));
+        return store.Atomic(() => ChaseIfNoAsk(message, WithReplies(IngestCore(message, ask, message.SourceId, mergeByConversation: true))));
     }
 
     /// <summary>
@@ -137,7 +137,7 @@ public sealed partial class TaskService(TaskStore store, CoreOptions options, Ti
         if (forward) result = result with { Asks = result.Asks.Select(a => a.IsAsk ? a with { Requester = message.From } : a).ToList() };
         // A digest's one chat ask (its own SourceId#chat id) is no follow-up of an earlier digest: no merge.
         var single = result.Asks.Count == 1 && result.Asks[0].SourceId == message.SourceId;
-        return store.Atomic(() => WaitingFromMail(message.SourceId) is { } waiting && (waiting.IsOpen || !ownerFlagged)
+        var results = store.Atomic(() => WaitingFromMail(message.SourceId) is { } waiting && (waiting.IsOpen || !ownerFlagged)
             // Sent mail that made a waiting task while waiting was on, read as ordinary mail now it's off: the owner is
             // waiting on it, not owing it, so it makes no owed task (the mirror of IngestSent's OwedFromMail). A closed
             // waiting task flagged again is not that: waiting tasks show nowhere with waiting off, so a flag (which
@@ -147,6 +147,54 @@ public sealed partial class TaskService(TaskStore store, CoreOptions options, Ti
             .Select((ask, i) => WithReplies(IngestCore(message, ask, Key(message, ask, i), mergeByConversation: single,
                 ownerFlagged, bodyOfSubjectTask, hold: forward)))
             .ToList());
+        // No ask found (or none worth a task): a short bump ("Any update?") on an open owed thread is still a chase.
+        return results.All(r => r.Outcome is IngestOutcome.NotAnAsk or IngestOutcome.LowConfidence)
+            ? NoteChase(message) is { } chased ? [new IngestResult(IngestOutcome.Updated, chased)] : results
+            : results;
+    }
+
+    private IngestResult ChaseIfNoAsk(SourceMessage message, IngestResult r) =>
+        r.Outcome is IngestOutcome.NotAnAsk or IngestOutcome.LowConfidence && NoteChase(message) is { } chased
+            ? new IngestResult(IngestOutcome.Updated, chased) : r;
+
+    /// <summary>
+    /// A message from someone else (not the owner's, not automated or bulk) on the thread of an open owed task, newer than
+    /// the task's ask and its last chase, is a chase on it even when it holds no ask ("Any update?", "?"): the task
+    /// gets <see cref="TaskItem.ChasedAt"/> and a history line, no new task. A snoozed task wakes, as with any chaser.
+    /// Returns the task, or null when nothing applied. Safe to repeat.
+    /// </summary>
+    [System.Text.RegularExpressions.GeneratedRegex(
+        @"^(automatic reply|auto[- ]?reply|autoreply|out of office|accepted|declined|tentative|tentatively accepted|undeliverable|delivery (status notification|has failed)|mail delivery (failed|subsystem)|returned mail|failure notice)\b",
+        System.Text.RegularExpressions.RegexOptions.IgnoreCase)]
+    private static partial System.Text.RegularExpressions.Regex NotAChase { get; }
+
+    public TaskItem? NoteChase(SourceMessage message)
+    {
+        if (message.Kind != SourceKind.Email || string.IsNullOrWhiteSpace(message.ConversationId)) return null;
+        if (message.FromAddress is { Length: > 0 } from && Options.OwnerAddresses.Contains(from.Trim(), StringComparer.OrdinalIgnoreCase)) return null;
+        if (AutomatedSender.IsAutomated(message.FromAddress ?? message.From) || MailNoise.BulkKinds(message.Body) >= 2) return null;
+        // Auto-replies, calendar responses and bounces are no one asking again.
+        if (NotAChase.IsMatch(message.Subject.Trim()) || MailNoise.IsLeaveNotice(message.Body)) return null;
+        return store.Atomic(() =>
+        {
+            var task = store.FindByConversation(message.ConversationId, TaskDirection.Owed)
+                .Where(t => t.IsOpen && t.Direction == TaskDirection.Owed && !t.NotMine && message.ReceivedAt > t.AskedAt
+                    && message.ReceivedAt > (t.NewestSourceAt ?? t.AskedAt) && message.ReceivedAt > t.LastTouchedAt
+                    && !(t.ChasedAt >= message.ReceivedAt))
+                .OrderByDescending(t => t.AskedAt).ThenBy(t => t.Id).FirstOrDefault();
+            if (task is null) return null;
+            var snoozed = task.State == TaskState.Snoozed;
+            var chased = task with
+            {
+                ChasedAt = message.ReceivedAt,
+                Progress = task.Progress == TaskProgress.Waiting ? TaskProgress.None : task.Progress,
+                State = snoozed ? TaskState.Active : task.State,
+                SnoozedUntil = snoozed ? null : task.SnoozedUntil,
+                CarriedOverTo = snoozed ? null : task.CarriedOverTo,
+            };
+            Save(chased, TaskEventCause.Mail, message.SourceId, message.ReceivedAt);
+            return chased;
+        });
     }
 
     /// <summary>Whether a task, open or closed, has this message as a source (any of its asks).</summary>
@@ -245,7 +293,9 @@ public sealed partial class TaskService(TaskStore store, CoreOptions options, Ti
             DueAt = ask.DueAt,
             Effort = ask.Effort,
             State = TaskState.New,
-            LastTouchedAt = now,
+            // Starts at the ask's own time (never in the future), so a chaser that came before Task ran still reads as one.
+            // OwnerHasActed stays false: it needs LastTouchedAt past CreatedAt.
+            LastTouchedAt = message.ReceivedAt < now ? message.ReceivedAt : now,
             Notes = CapturedNotes(message, summary),
             FollowsTaskId = follows,
         };
@@ -672,9 +722,12 @@ public sealed partial class TaskService(TaskStore store, CoreOptions options, Ti
     /// <summary>Every task in every state, for export.</summary>
     public IReadOnlyList<TaskItem> AllTasks() => store.Atomic(() => store.All(direction: null));
 
-    /// <summary>Tasks waiting for morning triage, oldest ask first.</summary>
+    /// <summary>Tasks waiting for morning triage: asked again first, then oldest ask first.</summary>
     public IReadOnlyList<TaskItem> TriageQueue() =>
-        store.ListByState(TaskDirection.Owed, TaskState.New).OrderBy(t => t.AskedAt).ThenBy(t => t.CreatedAt).ThenBy(t => t.Id).ToList();
+        store.ListByState(TaskDirection.Owed, TaskState.New)
+            // Chased and Mail-after-Done asks first (newest chase first), then the rest oldest first.
+            .OrderBy(t => t.AskedAgain ? 0 : 1).ThenByDescending(t => t.AskedAgainAt ?? DateTimeOffset.MinValue)
+            .ThenBy(t => t.AskedAt).ThenBy(t => t.CreatedAt).ThenBy(t => t.Id).ToList();
 
     /// <summary>What carries over: active tasks still open at the end of the day, ranked.</summary>
     public IReadOnlyList<RankedTask> EndOfDay() => RankActive();
@@ -749,7 +802,18 @@ public sealed partial class TaskService(TaskStore store, CoreOptions options, Ti
     // ---- Actions ----
 
     /// <summary>Triage "Keep": the task becomes active.</summary>
-    public TaskItem Keep(Guid id) => Act(id, t => t with { State = TaskState.Active, SnoozedUntil = null, CarriedOverTo = null });
+    public TaskItem Keep(Guid id) => store.Atomic(() =>
+    {
+        // Keeping a chased (or Mail-after-Done) task in triage is not acting on the chase: the mark stays until Start, a reply or another action.
+        var t = Require(id);
+        var kept = t with { State = TaskState.Active, SnoozedUntil = null, CarriedOverTo = null };
+        if (!(t.State == TaskState.New && t.AskedAgain)) kept = kept with { LastTouchedAt = UtcNow };
+        Save(kept, TaskEventCause.Owner);
+        return kept;
+    });
+
+    /// <summary>The owner started work on an open task (a focus session): an owner action, so "Asked again" clears.</summary>
+    public TaskItem Touch(Guid id) => store.Atomic(() => Require(id) is { IsOpen: true } ? Act(id, t => t) : Require(id));
 
     /// <summary>
     /// Direct-creates a task from Focus ("Make this a task") straight into <see cref="TaskState.Active"/>.

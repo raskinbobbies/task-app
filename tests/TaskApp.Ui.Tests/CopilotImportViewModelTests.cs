@@ -64,19 +64,23 @@ public class CopilotImportViewModelTests : IDisposable
     }
 
     [Fact]
-    public async Task Since_is_never_more_than_14_days_back_and_the_list_ends_there()
+    public async Task Since_is_never_more_than_14_days_back_and_never_in_the_future()
     {
         _host.Last = new DateOnly(2025, 10, 1);
         var vm = Vm();
         await vm.OpenAsync();
         Assert.Equal(new DateOnly(2025, 11, 26), vm.Since);
-        Assert.Equal(15, vm.SinceChoices.Count);
-        Assert.Equal(["Today", "Yesterday", "Mon 8 Dec"], vm.SinceChoices.Take(3).Select(c => c.Text));
+        Assert.Equal(new DateOnly(2025, 11, 26), vm.EarliestSince);
+        Assert.Equal(new DateOnly(2025, 12, 10), vm.LatestSince);
+        Assert.Equal("Wed 26 Nov", vm.SinceLabel);
 
         vm.Since = new DateOnly(2025, 1, 1);
         Assert.Equal(new DateOnly(2025, 11, 26), vm.Since);
         vm.Since = new DateOnly(2026, 1, 1);
         Assert.Equal(new DateOnly(2025, 12, 10), vm.Since);
+        Assert.Equal("Today", vm.SinceLabel);
+        vm.Since = new DateOnly(2025, 12, 9);
+        Assert.Equal("Yesterday", vm.SinceLabel);
     }
 
     [Fact]
@@ -113,33 +117,19 @@ public class CopilotImportViewModelTests : IDisposable
     }
 
     [Fact]
-    public async Task Prompt_preview_defaults_to_collapsed_and_toggles_cleanly()
+    public async Task Changing_since_updates_the_label_and_prompt_immediately()
     {
         var vm = Vm();
-        Assert.False(vm.ShowPrompt);
-
         await vm.OpenAsync();
-        Assert.False(vm.ShowPrompt);
-
         var raised = new List<string?>();
         vm.PropertyChanged += (_, e) => raised.Add(e.PropertyName);
 
-        vm.ShowPrompt = true;
-        Assert.True(vm.ShowPrompt);
-        Assert.Contains(nameof(vm.ShowPrompt), raised);
+        vm.Since = new DateOnly(2025, 12, 8);
 
-        vm.ShowPrompt = false;
-        Assert.False(vm.ShowPrompt);
-
-        // Fresh visit collapses it again.
-        vm.ShowPrompt = true;
-        await vm.OpenAsync();
-        Assert.False(vm.ShowPrompt);
-
-        // Copy failure expands it so the user can select and Ctrl+C manually.
-        _host.CopyWorks = false;
-        await vm.CopyCommand.ExecuteAsync();
-        Assert.True(vm.ShowPrompt);
+        Assert.Equal("Mon 8 Dec", vm.SinceLabel);
+        Assert.Contains("Monday 8 December 2025 (2025-12-08)", vm.Prompt);
+        Assert.Contains(nameof(vm.SinceLabel), raised);
+        Assert.Contains(nameof(vm.Prompt), raised);
     }
 
     [Fact]
@@ -160,7 +150,7 @@ public class CopilotImportViewModelTests : IDisposable
         Assert.True(vm.ShowCard);
         Assert.Equal("Send the deck to the finance team", vm.Current!.Summary);
         Assert.Equal("from Avery Quinn · Teams · asked Mon 8 Dec · due Thu 18 Dec", vm.Current.Meta);
-        Assert.Equal("1 of 2", vm.ProgressText);
+        Assert.Equal("1 / 2", vm.ProgressText);
         Assert.False(vm.HasNotes);
         Assert.False(vm.Current.HasSameAs);
     }
@@ -228,8 +218,8 @@ public class CopilotImportViewModelTests : IDisposable
         Assert.Equal("Send the deck to the finance team", task.Summary);
         Assert.Equal(TaskState.Active, task.State);
         Assert.Equal("Book the budget review room", vm.Current!.Summary);
-        Assert.Equal("The last one", vm.ProgressText);
-        Assert.Equal("Kept.", vm.Notice);
+        Assert.Equal("2 / 2", vm.ProgressText);
+        Assert.Null(vm.Notice);
     }
 
     [Fact]
@@ -314,7 +304,7 @@ public class CopilotImportViewModelTests : IDisposable
 
         Assert.Equal("Copilot found 1: 1 joins a card waiting here", vm.SummaryLine);
         Assert.Equal("Copilot also said: Send the finance team the deck now", vm.Current!.AlsoSaid);
-        Assert.Equal("The last one", vm.ProgressText);
+        Assert.Equal("1 / 1", vm.ProgressText);
     }
 
     [Fact]
@@ -659,13 +649,13 @@ public class CopilotImportViewModelTests : IDisposable
     {
         var now = new NowViewModel(_h.Core, _h.Clock);
         await now.RefreshAsync();
-        Assert.Equal("From Copilot…", now.CopilotMenuText);
+        Assert.Equal("Ask Copilot…", now.CopilotMenuText);
 
         await Pasted(Deck, Budget);
         await now.RefreshAsync();
 
         Assert.Equal(2, now.CopilotWaiting);
-        Assert.Equal("From Copilot (2 to look at)", now.CopilotMenuText);
+        Assert.Equal("Ask Copilot (2 to look at)", now.CopilotMenuText);
     }
 
     [Fact]
@@ -683,10 +673,11 @@ public class CopilotImportViewModelTests : IDisposable
     public void Dispose() => _h.Dispose();
 
     [Fact]
-    public async Task Since_is_raised_after_the_list_is_replaced_even_when_the_day_did_not_change()
+    public async Task Since_label_updates_on_open_even_when_the_day_did_not_change()
     {
         var vm = await Pasted(Deck); // today is now the last import
         await vm.OpenAsync();
+        Assert.Equal("Today", vm.SinceLabel);
         _h.Clock.Advance(TimeSpan.FromDays(1));
         var raised = new List<string?>();
         vm.PropertyChanged += (_, e) => raised.Add(e.PropertyName);
@@ -694,10 +685,9 @@ public class CopilotImportViewModelTests : IDisposable
         await vm.OpenAsync();
 
         Assert.Equal(new DateOnly(2025, 12, 10), vm.Since);
-        Assert.Equal("Yesterday", vm.SinceChoices.Single(c => c.Day == vm.Since).Text);
-        var list = raised.LastIndexOf(nameof(vm.SinceChoices));
-        Assert.True(list >= 0 && raised.LastIndexOf(nameof(vm.Since)) > list);
-        Assert.DoesNotContain(nameof(vm.Since), raised.Take(list)); // never a day the old list lacks
+        Assert.Equal("Yesterday", vm.SinceLabel);
+        Assert.Contains(nameof(vm.SinceLabel), raised);
+        Assert.Contains(nameof(vm.LatestSince), raised);
     }
 
     [Fact]

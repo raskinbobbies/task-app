@@ -178,11 +178,11 @@ public class FocusAfterActionsTests
         await t.Key(Key.Enter);
         await t.Until(() => t.FocusedId == "Copilot.Card.Keep");
         await t.Key(Key.Enter, repeat: true); // still held from Paste
-        Assert.Equal("1 of 2", t.Copilot.ProgressText);
+        Assert.Equal("1 / 2", t.Copilot.ProgressText);
 
         await t.Focus("Copilot.Card.Dismiss");
         await t.Key(Key.Enter);
-        await t.Until(() => t.Copilot.ProgressText == "The last one");
+        await t.Until(() => t.Copilot.ProgressText == "2 / 2");
         await t.Until(() => t.FocusedId == "Copilot.Card.Dismiss"); // the next card's Dismiss
         for (var i = 0; i < 3; i++) await t.Key(Key.Enter, repeat: true);
         Assert.True(t.Copilot.HasCurrent);
@@ -498,7 +498,7 @@ public class FocusAfterActionsTests
         await t.Open(Screen.Now);
         var view = t.Window.NowView;
         Assert.True(view.StartButton.IsDefault);
-        Keyboard.Focus(view.QuickWinsToggle); // outside the card: Enter there goes to the default button
+        Keyboard.Focus(view.TriageButton); // outside the card: Enter there goes to the default button
         await t.Settle();
 
         t.SlowSettle();
@@ -508,7 +508,7 @@ public class FocusAfterActionsTests
         await t.Settle();
 
         Assert.NotEqual(shown, t.Now.TopId);
-        Assert.Same(view.QuickWinsToggle, Keyboard.FocusedElement); // nothing swapped under it: focus stays (F1)
+        Assert.Same(view.TriageButton, Keyboard.FocusedElement); // nothing swapped under it: focus stays (F1)
         Assert.False(view.StartButton.IsDefault); // so Enter, Shift+Enter or Ctrl+Enter presses nothing
         await t.Until(() => view.StartButton.IsDefault); // seen: Enter starts it again
     });

@@ -191,15 +191,21 @@ public partial class TaskDetailView : UserControl
         }
         else if (e.Key == Key.Escape && Keyboard.Modifiers == ModifierKeys.None)
         {
-            // The first Esc empties a draft (wherever focus is), then closes the Copilot panel, the next goes back:
-            // one key press never loses a draft. A proposal is put away with Discard, not by Esc.
-            if (vm.HasComment) vm.CommentText = string.Empty;
+            // The first Esc closes the Done for now strip, then empties a draft, then closes the Copilot panel, then goes back.
+            if (vm.DoneForNow.IsOpen) vm.DoneForNow.Close();
+            else if (vm.HasComment) vm.CommentText = string.Empty;
             else if (vm.Ask is { IsOpen: true } ask) ask.IsOpen = false;
             else if (vm.CanGoBack) vm.CloseCommand.Execute(null);
             else if (Side) ListRequested?.Invoke(); // not Close, which ends "Comment deleted · Undo"
             else vm.CloseCommand.Execute(null);
             e.Handled = true;
         }
+    }
+
+    private void OnDoneForNowVisibleChanged(object sender, DependencyPropertyChangedEventArgs e)
+    {
+        if (e.NewValue is not true) Shell.DeferredFocus.RepairIfLost(this, () => MainAction);
+        else Shell.DeferredFocus.InActiveWindow(this, DoneForNowStrip.FocusNote);
     }
 
     /// <summary>Pressing the chip sets it; "No status" clears it (the view model decides).</summary>

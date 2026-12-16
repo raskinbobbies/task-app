@@ -19,6 +19,10 @@ public static class TaskMail
     public static string? SentIdOf(TaskItem? task) =>
         task is { Direction: TaskDirection.Waiting, SourceKind: SourceKind.Sent, SourceIds: { Count: > 0 } ids } && ids[^1].Split('#')[0] is { Length: > 0 } id ? id : null;
 
+    /// <summary>The mail a task's live preview reads: the newest mail an owed Email task came from, or the sent ask a waiting
+    /// task came from. Null when the task has neither.</summary>
+    public static string? PreviewIdOf(TaskItem? task) => IdOf(task) ?? SentIdOf(task);
+
     /// <summary>Asks the opener (it has its own, shorter limit) and returns what happened. Never throws.</summary>
     public static async Task<MailOpenResult> OpenAsync(IMailOpener opener, string mailId, string what)
     {

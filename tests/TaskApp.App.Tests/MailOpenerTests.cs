@@ -151,6 +151,7 @@ public class StaleMailIdTests
 public class OpenLatestInThreadTests
 {
     private const string PrDeliveryTime = "http://schemas.microsoft.com/mapi/proptag/0x0E060040";
+    private const string PrMessageFlags = "http://schemas.microsoft.com/mapi/proptag/0x0E070003";
     private static readonly DateTime T1 = new(2026, 12, 10, 9, 0, 0, DateTimeKind.Utc);
     private static readonly DateTime T2 = new(2026, 12, 11, 14, 0, 0, DateTimeKind.Utc);
     private static readonly DateTime T3 = new(2026, 12, 12, 16, 0, 0, DateTimeKind.Utc);
@@ -166,18 +167,32 @@ public class OpenLatestInThreadTests
         public object? this[string name] => values.GetValueOrDefault(name);
     }
 
-    public sealed class FakeColumns
+    /// <summary>Models Classic Outlook COM <c>Outlook.Row</c>: exposes <c>Item(string)</c> only, no C# indexer.</summary>
+    public sealed class ComStyleRow(Dictionary<string, object?> values)
     {
-        public List<string> Added { get; } = [];
-        public object? Add(string name) { Added.Add(name); return new object(); }
+        public object? Item(string name) => values.TryGetValue(name, out var v)
+            ? v
+            : throw new System.Runtime.InteropServices.COMException($"Unknown column {name}", unchecked((int)0x80070057));
     }
 
-    public sealed class FakeTable(IReadOnlyList<FakeRow> rows)
+    public sealed class FakeColumns(HashSet<string>? reject = null)
+    {
+        public List<string> Added { get; } = [];
+        public object? Add(string name)
+        {
+            if (reject is not null && reject.Contains(name))
+                throw new System.Runtime.InteropServices.COMException($"Unsupported column {name}", unchecked((int)0x8004010F));
+            Added.Add(name);
+            return new object();
+        }
+    }
+
+    public sealed class FakeTable(IReadOnlyList<object> rows, HashSet<string>? rejectColumns = null)
     {
         private int _index;
-        public FakeColumns Columns { get; } = new();
+        public FakeColumns Columns { get; } = new(rejectColumns);
         public bool EndOfTable => _index >= rows.Count;
-        public FakeRow GetNextRow() => rows[_index++];
+        public object GetNextRow() => rows[_index++];
     }
 
     public sealed class FakeConversation(FakeTable? table)
@@ -196,9 +211,18 @@ public class OpenLatestInThreadTests
 
     public sealed class FakeNamespace(Dictionary<string, FakeItem> items, Dictionary<string, Exception>? errors = null)
     {
-        public object GetItemFromID(string id)
+        public List<(string Id, string? StoreId)> Lookups { get; } = [];
+
+        public object GetItemFromID(string id) => Lookup(id, null);
+
+        public object GetItemFromID(string id, string storeId) => Lookup(id, storeId);
+
+        private object Lookup(string id, string? storeId)
         {
-            if (errors is not null && errors.TryGetValue(id, out var ex)) throw ex;
+            Lookups.Add((id, storeId));
+            var storeKey = storeId is not null ? $"{storeId}:{id}" : null;
+            if (errors is not null && ((storeKey is not null && errors.TryGetValue(storeKey, out var ex)) || errors.TryGetValue(id, out ex))) throw ex;
+            if (storeKey is not null && items.TryGetValue(storeKey, out var storeItem)) return storeItem;
             if (items.TryGetValue(id, out var item)) return item;
             throw System.Runtime.InteropServices.Marshal.GetExceptionForHR(unchecked((int)0x8004010F), new IntPtr(-1))!;
         }
@@ -209,8 +233,8 @@ public class OpenLatestInThreadTests
         public FakeNamespace GetNamespace(string _) => ns;
     }
 
-    private static OutlookMailOpener OpenerFor(FakeApp app) =>
-        new((work, _, _) => Task.FromResult(work(app)), () => { });
+    private static OutlookMailOpener OpenerFor(FakeApp app, Action<string>? log = null) =>
+        new((work, _, _) => Task.FromResult(work(app)), () => { }, null, log);
 
     [Fact]
     public async Task Picks_newest_mail_in_conversation_and_skips_non_mail_classes()
@@ -298,5 +322,80 @@ public class OpenLatestInThreadTests
 
         var unavailable = new OutlookMailOpener((_, _, _) => throw new InvalidOperationException("boom"), () => { });
         Assert.Equal(MailOpenResult.Unavailable, await unavailable.OpenLatestInThreadAsync("AAA1", CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task Reads_com_style_item_method_rows_and_survives_unsupported_columns()
+    {
+        var table = new FakeTable([
+            new ComStyleRow(new() { ["EntryID"] = "OLD", ["ReceivedTime"] = T1, ["MessageClass"] = "IPM.Note" }),
+            new ComStyleRow(new() { ["EntryID"] = "NEWEST", ["ReceivedTime"] = T3, ["MessageClass"] = "IPM.Note" }),
+        ], rejectColumns: [PrDeliveryTime]);
+        FakeItem oldItem = new("OLD", () => new FakeConversation(table)), newestItem = new("NEWEST");
+        var log = new List<string>();
+        var opener = OpenerFor(new FakeApp(new FakeNamespace(new() { ["OLD"] = oldItem, ["NEWEST"] = newestItem })), log.Add);
+
+        Assert.Equal(MailOpenResult.Opened, await opener.OpenLatestInThreadAsync("OLD", CancellationToken.None));
+        Assert.False(oldItem.Displayed);
+        Assert.True(newestItem.Displayed);
+        Assert.Subset(table.Columns.Added.ToHashSet(), new HashSet<string> { "ReceivedTime", "SentOn", "StoreID", PrMessageFlags });
+        Assert.Contains("rows=2 switched=True fallback=False", Assert.Single(log));
+    }
+
+    [Fact]
+    public async Task Sent_item_with_newer_SentOn_and_null_delivery_time_beats_older_received_mail()
+    {
+        var table = new FakeTable([
+            new ComStyleRow(new() { ["EntryID"] = "RECV", ["ReceivedTime"] = T1, [PrDeliveryTime] = T1, ["MessageClass"] = "IPM.Note" }),
+            new ComStyleRow(new() { ["EntryID"] = "SENT", ["ReceivedTime"] = new DateTime(4501, 1, 1), ["SentOn"] = T2, ["MessageClass"] = "IPM.Note" }),
+        ]);
+        FakeItem recv = new("RECV", () => new FakeConversation(table)), sent = new("SENT");
+        var opener = OpenerFor(new FakeApp(new FakeNamespace(new() { ["RECV"] = recv, ["SENT"] = sent })));
+
+        Assert.Equal(MailOpenResult.Opened, await opener.OpenLatestInThreadAsync("RECV", CancellationToken.None));
+        Assert.False(recv.Displayed);
+        Assert.True(sent.Displayed);
+    }
+
+    [Fact]
+    public async Task Skips_unsaved_drafts_flagged_with_msgflag_unsent()
+    {
+        var table = new FakeTable([
+            new ComStyleRow(new() { ["EntryID"] = "OLD", ["ReceivedTime"] = T1, [PrMessageFlags] = 0x01, ["MessageClass"] = "IPM.Note" }),
+            new ComStyleRow(new() { ["EntryID"] = "SENT", ["SentOn"] = T2, [PrMessageFlags] = 0x01, ["MessageClass"] = "IPM.Note" }),
+            new ComStyleRow(new() { ["EntryID"] = "DRAFT", ["LastModificationTime"] = T3, [PrMessageFlags] = 0x09, ["MessageClass"] = "IPM.Note" }),
+        ]);
+        FakeItem oldItem = new("OLD", () => new FakeConversation(table)), sentItem = new("SENT"), draftItem = new("DRAFT");
+        var opener = OpenerFor(new FakeApp(new FakeNamespace(new() { ["OLD"] = oldItem, ["SENT"] = sentItem, ["DRAFT"] = draftItem })));
+
+        Assert.Equal(MailOpenResult.Opened, await opener.OpenLatestInThreadAsync("OLD", CancellationToken.None));
+        Assert.True(sentItem.Displayed);
+        Assert.False(draftItem.Displayed);
+    }
+
+    [Fact]
+    public async Task Passes_StoreID_to_GetItemFromID_when_present_and_falls_back_if_two_arg_lookup_fails()
+    {
+        var table = new FakeTable([
+            new ComStyleRow(new() { ["EntryID"] = "OLD", ["ReceivedTime"] = T1, ["MessageClass"] = "IPM.Note" }),
+            new ComStyleRow(new() { ["EntryID"] = "ARCHIVE", ["StoreID"] = "STORE-2", ["ReceivedTime"] = T2, ["MessageClass"] = "IPM.Note" }),
+        ]);
+        FakeItem oldItem = new("OLD", () => new FakeConversation(table)), archiveItem = new("ARCHIVE");
+        var ns = new FakeNamespace(new() { ["OLD"] = oldItem, ["STORE-2:ARCHIVE"] = archiveItem });
+        Assert.Equal(MailOpenResult.Opened, await OpenerFor(new FakeApp(ns)).OpenLatestInThreadAsync("OLD", CancellationToken.None));
+        Assert.True(archiveItem.Displayed);
+        Assert.Contains(("ARCHIVE", "STORE-2"), ns.Lookups);
+
+        var table2 = new FakeTable([
+            new ComStyleRow(new() { ["EntryID"] = "OLD2", ["ReceivedTime"] = T1, ["MessageClass"] = "IPM.Note" }),
+            new ComStyleRow(new() { ["EntryID"] = "NEW2", ["StoreID"] = "BAD-STORE", ["ReceivedTime"] = T2, ["MessageClass"] = "IPM.Note" }),
+        ]);
+        FakeItem old2 = new("OLD2", () => new FakeConversation(table2)), new2 = new("NEW2");
+        var notFound = System.Runtime.InteropServices.Marshal.GetExceptionForHR(unchecked((int)0x8004010F), new IntPtr(-1))!;
+        var ns2 = new FakeNamespace(new() { ["OLD2"] = old2, ["NEW2"] = new2 }, new() { ["BAD-STORE:NEW2"] = notFound });
+        Assert.Equal(MailOpenResult.Opened, await OpenerFor(new FakeApp(ns2)).OpenLatestInThreadAsync("OLD2", CancellationToken.None));
+        Assert.True(new2.Displayed);
+        Assert.Contains(("NEW2", "BAD-STORE"), ns2.Lookups);
+        Assert.Contains(("NEW2", null), ns2.Lookups);
     }
 }

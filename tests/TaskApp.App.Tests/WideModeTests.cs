@@ -259,7 +259,7 @@ public class WideModeTests
         public FrameworkElement Label(string text) => Descendants(Column).OfType<TextBlock>().First(t => t.IsVisible && t.Text == text);
 
         public FrameworkElement Find(string id) => id == "Now.Footer"
-            ? (FrameworkElement)((FrameworkElement)Window.FindName("NowView")).FindName("QuickWinsToggle")
+            ? (FrameworkElement)((FrameworkElement)Window.FindName("NowView")).FindName("TriageButton")
             : Shown().First(e => AutomationProperties.GetAutomationId(e) == id);
 
         public Point Origin(FrameworkElement element) => element.TransformToAncestor(Window).Transform(default);
