@@ -327,6 +327,20 @@ public sealed class SettingsViewModel : Observable, IDisposable
         }
     }
 
+    public bool MorningCopilotCheckIn
+    {
+        get => _current.MorningCopilotCheckIn;
+        set
+        {
+            if (value == _current.MorningCopilotCheckIn) return;
+            Change(_current with { MorningCopilotCheckIn = value });
+            Raise();
+        }
+    }
+
+    public const string MorningCopilotCheckInLabel = "Morning Copilot check-in";
+    public const string MorningCopilotCheckInHelp = "Show a quiet once-a-day banner on Now to copy the daily Copilot prompt while Outlook scans.";
+
     /// <summary>"Offer Done when I reply to a task": reads only the subjects, times and threads of the owner's sent mail.</summary>
     public bool OfferDoneOnReply
     {
@@ -905,6 +919,7 @@ public sealed class SettingsViewModel : Observable, IDisposable
         var synced = Hotkeys.Where(h => h.Sync(WithHotkeyText(merged, h.Slot))).ToList();
         if (was.Theme != merged.Theme) RaiseTheme();
         if (was.OfferTriageOnFirstOpen != merged.OfferTriageOnFirstOpen) Raise(nameof(OfferTriageOnFirstOpen));
+        if (was.MorningCopilotCheckIn != merged.MorningCopilotCheckIn) Raise(nameof(MorningCopilotCheckIn));
         if (was.MeetingPrompt != merged.MeetingPrompt) Raise(nameof(AskAfterMeetings));
         if (was.OpenFocusOnStart != merged.OpenFocusOnStart) Raise(nameof(OpenFocusOnStart));
         if (was.CheckForUpdates != merged.CheckForUpdates) Raise(nameof(CheckForUpdates));
@@ -961,6 +976,8 @@ public sealed class SettingsViewModel : Observable, IDisposable
         ClipboardCaptureHotkey = Pick(baseline.ClipboardCaptureHotkey, mine.ClipboardCaptureHotkey, disk.ClipboardCaptureHotkey),
         ScreenCaptureHotkey = Pick(baseline.ScreenCaptureHotkey, mine.ScreenCaptureHotkey, disk.ScreenCaptureHotkey),
         OfferTriageOnFirstOpen = Pick(baseline.OfferTriageOnFirstOpen, mine.OfferTriageOnFirstOpen, disk.OfferTriageOnFirstOpen),
+        MorningCopilotCheckIn = Pick(baseline.MorningCopilotCheckIn, mine.MorningCopilotCheckIn, disk.MorningCopilotCheckIn),
+        MorningCopilotDismissedOn = Pick(baseline.MorningCopilotDismissedOn, mine.MorningCopilotDismissedOn, disk.MorningCopilotDismissedOn),
         EndOfDayAt = Pick(baseline.EndOfDayAt, mine.EndOfDayAt, disk.EndOfDayAt),
         EndOfDayEnabled = Pick(baseline.EndOfDayEnabled, mine.EndOfDayEnabled, disk.EndOfDayEnabled),
         Workdays = Workweek.Same(mine.Workdays, baseline.Workdays) ? disk.Workdays : mine.Workdays,

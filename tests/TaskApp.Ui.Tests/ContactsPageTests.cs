@@ -240,6 +240,8 @@ public class ContactsPageTests : IDisposable
 
         Assert.Equal([dev.Id, ben.Id, ana.Id, eve.Id], vm.Rows.Select(r => r.Id));
         Assert.Equal([0, 0, 1, 0], vm.Rows.Select(r => r.IndentLevel));
+        Assert.Equal([14.0, 14.0, 34.0, 14.0], vm.Rows.Select(r => r.IndentWidth));
+        Assert.Equal([false, false, true, false], vm.Rows.Select(r => r.HasGuideLine));
         Assert.Equal(["Acme", "Finance", null, "Other"], vm.Rows.Select(r => r.Header?.Name));
         Assert.Equal("2 people · No open tasks", vm.Rows[1].Header?.Detail);
         Assert.Equal("Director", vm.Rows[1].JobTitle);
@@ -251,7 +253,7 @@ public class ContactsPageTests : IDisposable
         Assert.Equal(ana.Id, Assert.Single(vm.Rows).Id);
 
         vm.GroupMode = ContactGroupMode.None;
-        Assert.True(vm.Rows[0] is { HasHeader: false, IndentLevel: 0, HasJobTitle: false });
+        Assert.True(vm.Rows[0] is { HasHeader: false, IndentLevel: 0, IndentWidth: 0, HasGuideLine: false, HasJobTitle: false });
     }
 
     [Fact]
@@ -387,5 +389,58 @@ public class ContactsPageTests : IDisposable
         var alexRow = vm.Rows.Single(r => r.Id == alex.Id);
         await vm.SetPriorityCommand.ExecuteAsync(alexRow.Priorities.Single(p => p.Label == "Low"));
         Assert.Equal([cara.Id], vm.Rows.Select(r => r.Id));
+    }
+
+    [Fact]
+    public async Task Memo_can_be_added_edited_cleared_and_matched_by_search()
+    {
+        var sam = AddContact("Sam Rivers", "sam@example.test");
+        var jo = AddContact("Jo Park", "jo@example.test");
+
+        var vm = new ContactsPageViewModel(_h.Core);
+        await vm.OpenAsync();
+
+        var samRow = vm.Rows.Single(r => r.Id == sam.Id);
+        Assert.Equal((false, false, true, false), (samRow.HasMemo, samRow.ShowMemoPill, samRow.ShowAddMemo, samRow.IsEditingMemo));
+
+        // Begin edit and cancel leaves memo untouched.
+        await vm.BeginEditMemoCommand.ExecuteAsync(samRow);
+        Assert.Equal((true, true), (samRow.IsEditingMemo, vm.IsEditingAnyMemo));
+        samRow.DraftMemo = "Temporary draft";
+        await vm.CancelEditMemoCommand.ExecuteAsync(samRow);
+        Assert.Equal((false, false, ""), (samRow.IsEditingMemo, samRow.HasMemo, samRow.Memo));
+
+        // Add memo, verify persistence and search matching.
+        await vm.BeginEditMemoCommand.ExecuteAsync(samRow);
+        samRow.DraftMemo = "  VP sponsor for Q3\nprefers Teams  ";
+        await vm.SaveMemoCommand.ExecuteAsync(samRow);
+        Assert.Equal((false, true, true, false, "VP sponsor for Q3 prefers Teams"),
+            (samRow.IsEditingMemo, samRow.HasMemo, samRow.ShowMemoPill, samRow.ShowAddMemo, samRow.Memo));
+        Assert.Equal("VP sponsor for Q3 prefers Teams",
+            _h.Service.ContactsWithKeys().Single(c => c.Contact.Id == sam.Id).Contact.Memo);
+
+        vm.SearchText = "sponsor";
+        Assert.Equal([sam.Id], vm.Rows.Select(r => r.Id));
+        vm.SearchText = string.Empty;
+        Assert.Equal(2, vm.Rows.Count);
+
+        // Edit existing memo and verify reopening shows persisted memo.
+        await vm.BeginEditMemoCommand.ExecuteAsync(samRow);
+        Assert.Equal("VP sponsor for Q3 prefers Teams", samRow.DraftMemo);
+        samRow.DraftMemo = "Executive sponsor";
+        await vm.SaveMemoCommand.ExecuteAsync(samRow);
+        Assert.Equal("Executive sponsor", samRow.Memo);
+
+        // Clearing text deletes the memo.
+        await vm.BeginEditMemoCommand.ExecuteAsync(samRow);
+        samRow.DraftMemo = "   ";
+        await vm.SaveMemoCommand.ExecuteAsync(samRow);
+        Assert.Equal((false, "", (string?)null),
+            (samRow.HasMemo, samRow.Memo, _h.Service.ContactsWithKeys().Single(c => c.Contact.Id == sam.Id).Contact.Memo));
+
+        // Search no longer matches deleted memo.
+        vm.SearchText = "executive";
+        Assert.Empty(vm.Rows);
+        Assert.NotEqual(Guid.Empty, jo.Id);
     }
 }

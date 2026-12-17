@@ -21,74 +21,174 @@ public sealed class OnboardingViewModelTests : IDisposable
     }
 
     [Fact]
-    public void Step_navigation_moves_forward_and_back_with_step_indicator()
+    public void Tour_and_setup_navigation_raises_TourScreenRequested_and_updates_indicators()
     {
         var opener = new FakeOpener(available: false);
         var vm = new OnboardingViewModel(new AppSettings(), opener, null, (_, _) => { });
+        var requested = new List<OnboardingTourScreen>();
+        vm.TourScreenRequested += requested.Add;
 
-        // Step 1: Quick tour
+        // Tour 1: Triage new asks
         Assert.Equal(1, vm.Step);
-        Assert.Equal("Step 1 of 4", vm.StepIndicator);
-        Assert.True(vm.IsStep1);
-        Assert.False(vm.IsStep2OrLater);
+        Assert.True(vm.IsTourActive);
+        Assert.False(vm.IsSetupActive);
+        Assert.Equal(1, vm.TourStop);
+        Assert.Equal("Tour 1 of 5", vm.StepIndicator);
+        Assert.Equal(OnboardingTourScreen.Now, vm.CurrentTourScreen);
+        Assert.Equal(OnboardingSpotlightTarget.TriageAndRefresh, vm.CurrentSpotlightTarget);
+        Assert.Equal("Triage new asks", vm.TourTitle);
+        Assert.Contains("Review →", vm.TourBody);
+        Assert.False(vm.IsTourStop2OrLater);
         Assert.False(vm.CanGoBack);
         Assert.True(vm.CanGoNext);
+        Assert.True(vm.SkipTourCommand.CanExecute(null));
         Assert.False(vm.FinishCommand.CanExecute(null));
 
-        // Step 2: Mail scan window
+        // Tour 2: Key actions & Not for me (still on Now, no redundant screen switch)
         vm.NextCommand.Execute(null);
-        Assert.Equal(2, vm.Step);
-        Assert.Equal("Step 2 of 4", vm.StepIndicator);
-        Assert.True(vm.IsStep2);
-        Assert.True(vm.IsStep2OrLater);
-        Assert.False(vm.IsStep3OrLater);
+        Assert.Equal(2, vm.TourStop);
+        Assert.Equal("Tour 2 of 5", vm.StepIndicator);
+        Assert.Equal(OnboardingTourScreen.Now, vm.CurrentTourScreen);
+        Assert.Equal(OnboardingSpotlightTarget.HeroDecisions, vm.CurrentSpotlightTarget);
+        Assert.Equal("Key actions & Not for me", vm.TourTitle);
+        Assert.Contains("Not for me (⊘)", vm.TourBody);
+        Assert.Contains("future emails on the thread still arrive", vm.TourBody);
+        Assert.Contains("Dismiss (···)", vm.TourBody);
+        Assert.True(vm.IsTourStop2OrLater);
+        Assert.False(vm.IsTourStop3OrLater);
         Assert.True(vm.CanGoBack);
-        Assert.True(vm.CanGoNext);
-        Assert.False(vm.FinishCommand.CanExecute(null));
+        Assert.Empty(requested);
 
-        // Step 3: Pair with Focus (entering Step 3 refreshes live Focus detection)
+        // Tour 3: Manual Refresh (still on Now)
+        vm.NextCommand.Execute(null);
+        Assert.Equal(3, vm.TourStop);
+        Assert.Equal("Tour 3 of 5", vm.StepIndicator);
+        Assert.Equal(OnboardingTourScreen.Now, vm.CurrentTourScreen);
+        Assert.Equal(OnboardingSpotlightTarget.RefreshButton, vm.CurrentSpotlightTarget);
+        Assert.Equal("Manual Refresh (↻)", vm.TourTitle);
+        Assert.Contains("Click ↻", vm.TourBody);
+        Assert.True(vm.IsTourStop3OrLater);
+        Assert.False(vm.IsTourStop4OrLater);
+        Assert.Empty(requested);
+
+        // Tour 4: Today's plan & Meetings (still on Now)
+        vm.NextCommand.Execute(null);
+        Assert.Equal(4, vm.TourStop);
+        Assert.Equal("Tour 4 of 5", vm.StepIndicator);
+        Assert.Equal(OnboardingTourScreen.Now, vm.CurrentTourScreen);
+        Assert.Equal(OnboardingSpotlightTarget.TodayPlan, vm.CurrentSpotlightTarget);
+        Assert.Equal("Today’s plan & Meetings", vm.TourTitle);
+        Assert.Contains("indigo blocks", vm.TourBody);
+        Assert.True(vm.IsTourStop4OrLater);
+        Assert.False(vm.IsTourStop5OrLater);
+        Assert.Empty(requested);
+
+        // Tour 5: Waiting on & All tasks (switches to AllTasks)
+        vm.NextCommand.Execute(null);
+        Assert.Equal(5, vm.TourStop);
+        Assert.Equal("Tour 5 of 5", vm.StepIndicator);
+        Assert.Equal(OnboardingTourScreen.AllTasks, vm.CurrentTourScreen);
+        Assert.Equal(OnboardingSpotlightTarget.AllTasks, vm.CurrentSpotlightTarget);
+        Assert.Equal("Waiting on & All tasks", vm.TourTitle);
+        Assert.Contains("Waiting on", vm.TourBody);
+        Assert.True(vm.IsTourStop5OrLater);
+        Assert.Equal([OnboardingTourScreen.AllTasks], requested);
+
+        // Setup 1 of 3: Mail scan window (returns underlying screen to Now, clears spotlight target)
+        vm.NextCommand.Execute(null);
+        Assert.False(vm.IsTourActive);
+        Assert.True(vm.IsSetupActive);
+        Assert.Equal(1, vm.SetupStep);
+        Assert.Equal("Setup 1 of 3", vm.StepIndicator);
+        Assert.Equal(OnboardingSpotlightTarget.None, vm.CurrentSpotlightTarget);
+        Assert.True(vm.IsSetupStep1);
+        Assert.False(vm.IsSetupStep2OrLater);
+        Assert.False(vm.SkipTourCommand.CanExecute(null));
+        Assert.Equal([OnboardingTourScreen.AllTasks, OnboardingTourScreen.Now], requested);
+
+        // Setup 2 of 3: Pair with Focus (refreshes live Focus detection)
         opener.Available = true;
         var changed = new List<string?>();
         vm.PropertyChanged += (_, e) => changed.Add(e.PropertyName);
         vm.NextCommand.Execute(null);
-        Assert.Equal(3, vm.Step);
-        Assert.Equal("Step 3 of 4", vm.StepIndicator);
-        Assert.True(vm.IsStep3);
-        Assert.True(vm.IsStep3OrLater);
-        Assert.False(vm.IsStep4OrLater);
-        Assert.True(vm.CanGoBack);
-        Assert.True(vm.CanGoNext);
-        Assert.False(vm.FinishCommand.CanExecute(null));
+        Assert.Equal(2, vm.SetupStep);
+        Assert.Equal("Setup 2 of 3", vm.StepIndicator);
+        Assert.True(vm.IsSetupStep2);
+        Assert.True(vm.IsSetupStep2OrLater);
+        Assert.False(vm.IsSetupStep3OrLater);
         Assert.Contains(nameof(OnboardingViewModel.IsFocusDetected), changed);
         Assert.Contains(nameof(OnboardingViewModel.FocusStatusText), changed);
 
-        // Step 4: Summary & Start
+        // Setup 3 of 3: You're all set
         vm.NextCommand.Execute(null);
-        Assert.Equal(4, vm.Step);
-        Assert.Equal("Step 4 of 4", vm.StepIndicator);
-        Assert.True(vm.IsStep4);
-        Assert.True(vm.IsStep4OrLater);
-        Assert.True(vm.CanGoBack);
+        Assert.Equal(3, vm.SetupStep);
+        Assert.Equal("Setup 3 of 3", vm.StepIndicator);
+        Assert.True(vm.IsSetupStep3);
+        Assert.True(vm.IsSetupStep3OrLater);
         Assert.False(vm.CanGoNext);
         Assert.True(vm.FinishCommand.CanExecute(null));
 
-        // Back through all steps to Step 1
+        // Back through Setup and Tour updates underlying screens and spotlight targets cleanly
         vm.BackCommand.Execute(null);
-        Assert.Equal(3, vm.Step);
-        Assert.True(vm.IsStep3);
-
+        Assert.True(vm.IsSetupStep2);
         vm.BackCommand.Execute(null);
-        Assert.Equal(2, vm.Step);
-        Assert.True(vm.IsStep2);
-
+        Assert.True(vm.IsSetupStep1);
         vm.BackCommand.Execute(null);
-        Assert.Equal(1, vm.Step);
-        Assert.True(vm.IsStep1);
+        Assert.Equal(5, vm.TourStop);
+        Assert.Equal(OnboardingSpotlightTarget.AllTasks, vm.CurrentSpotlightTarget);
+        Assert.Equal(OnboardingTourScreen.AllTasks, requested[^1]);
+        vm.BackCommand.Execute(null);
+        Assert.Equal(4, vm.TourStop);
+        Assert.Equal(OnboardingSpotlightTarget.TodayPlan, vm.CurrentSpotlightTarget);
+        Assert.Equal(OnboardingTourScreen.Now, requested[^1]);
+        vm.BackCommand.Execute(null);
+        Assert.Equal(3, vm.TourStop);
+        Assert.Equal(OnboardingSpotlightTarget.RefreshButton, vm.CurrentSpotlightTarget);
+        vm.BackCommand.Execute(null);
+        Assert.Equal(2, vm.TourStop);
+        Assert.Equal(OnboardingSpotlightTarget.HeroDecisions, vm.CurrentSpotlightTarget);
+        vm.BackCommand.Execute(null);
+        Assert.Equal(1, vm.TourStop);
+        Assert.Equal(OnboardingSpotlightTarget.TriageAndRefresh, vm.CurrentSpotlightTarget);
+        Assert.False(vm.CanGoBack);
     }
 
     [Fact]
-    public void Lookback_selection_updates_summary_and_persists_on_finish()
+    public void Skip_tour_jumps_straight_to_setup_step_1_and_restores_Now_screen()
     {
+        var vm = new OnboardingViewModel(new AppSettings(), null, null, (_, _) => { });
+        var requested = new List<OnboardingTourScreen>();
+        vm.TourScreenRequested += requested.Add;
+
+        vm.GoNext(); // Tour 2 (Now)
+        vm.GoNext(); // Tour 3 (Now)
+        vm.GoNext(); // Tour 4 (Now)
+        vm.GoNext(); // Tour 5 (AllTasks)
+        Assert.Equal(OnboardingTourScreen.AllTasks, vm.CurrentTourScreen);
+
+        vm.SkipTourCommand.Execute(null);
+
+        Assert.False(vm.IsTourActive);
+        Assert.True(vm.IsSetupActive);
+        Assert.True(vm.IsSetupStep1);
+        Assert.Equal("Setup 1 of 3", vm.StepIndicator);
+        Assert.Equal(OnboardingSpotlightTarget.None, vm.CurrentSpotlightTarget);
+        Assert.Equal([OnboardingTourScreen.AllTasks, OnboardingTourScreen.Now], requested);
+    }
+
+    [Fact]
+    public void Lookback_options_expose_work_laptop_time_estimates_and_persist_on_finish()
+    {
+        Assert.Equal("~3–6 min", OnboardingViewModel.LookbackTimeEstimateFor(3));
+        Assert.Equal("~8–15 min", OnboardingViewModel.LookbackTimeEstimateFor(7));
+        Assert.Equal("~15–30 min", OnboardingViewModel.LookbackTimeEstimateFor(14));
+        Assert.Equal("~30–60+ min", OnboardingViewModel.LookbackTimeEstimateFor(30));
+
+        Assert.Equal("Fastest start", OnboardingViewModel.LookbackHintFor(3));
+        Assert.Equal("Good balance", OnboardingViewModel.LookbackHintFor(7));
+        Assert.Equal("Runs quietly in background", OnboardingViewModel.LookbackHintFor(14));
+        Assert.Equal("Best while plugged in", OnboardingViewModel.LookbackHintFor(30));
+
         AppSettings? saved = null;
         bool? wasSkipped = null;
         var vm = new OnboardingViewModel(new AppSettings(), null, null, (s, skipped) =>
@@ -99,17 +199,18 @@ public sealed class OnboardingViewModelTests : IDisposable
 
         Assert.Equal(7, vm.LookbackDays);
         Assert.True(vm.IsLookback7);
-        Assert.Equal("Scanning last 7 days of Outlook mail", vm.LookbackSummary);
+        Assert.Equal("~8–15 min", vm.LookbackTimeEstimate);
+        Assert.Equal("Scanning last 7 days of Outlook mail (~8–15 min)", vm.LookbackSummary);
 
         vm.IsLookback14 = true;
         Assert.Equal(14, vm.LookbackDays);
         Assert.False(vm.IsLookback7);
         Assert.True(vm.IsLookback14);
-        Assert.Equal("Scanning last 14 days of Outlook mail", vm.LookbackSummary);
+        Assert.Equal("~15–30 min", vm.LookbackTimeEstimate);
+        Assert.Equal("Scanning last 14 days of Outlook mail (~15–30 min)", vm.LookbackSummary);
 
-        vm.GoNext();
-        vm.GoNext();
-        vm.GoNext();
+        // Full Tour -> Setup -> Finish flow
+        for (var i = 0; i < OnboardingViewModel.TotalSteps - 1; i++) vm.GoNext();
         vm.FinishCommand.Execute(null);
 
         Assert.NotNull(saved);
@@ -119,7 +220,7 @@ public sealed class OnboardingViewModelTests : IDisposable
     }
 
     [Fact]
-    public void Skip_marks_onboarding_completed_without_overwriting_existing_choices()
+    public void Skip_setup_completes_immediately_without_overwriting_existing_choices()
     {
         AppSettings? saved = null;
         bool? wasSkipped = null;
@@ -156,7 +257,7 @@ public sealed class OnboardingViewModelTests : IDisposable
         vm.EnableFocusBridge = false;
         Assert.Equal("Focus bridge: Off", vm.FocusSummary);
 
-        vm.GoNext();
+        vm.SkipTour();
         vm.GoNext();
         vm.GoNext();
         vm.Finish();
@@ -177,7 +278,7 @@ public sealed class OnboardingViewModelTests : IDisposable
         Assert.False(vm.EnableFocusBridge);
 
         vm.EnableFocusBridge = true;
-        vm.GoNext();
+        vm.SkipTour();
         vm.GoNext();
         vm.GoNext();
         vm.Finish();

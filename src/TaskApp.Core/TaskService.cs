@@ -725,6 +725,9 @@ public sealed partial class TaskService(TaskStore store, CoreOptions options, Ti
     public bool SetContactOrgInfo(Guid contactId, ContactOrgInfo? info) => _contactStore.SetOrgInfo(
         contactId, info?.Department, info?.JobTitle, info?.Company, info?.ManagerAddress, clock.GetUtcNow());
 
+    /// <summary>Sets or clears the owner's short personal memo on a contact. False if it is gone.</summary>
+    public bool SetContactMemo(Guid contactId, string? memo) => _contactStore.SetMemo(contactId, memo);
+
     /// <summary>The weights the owner can give a contact.</summary>
     public static IReadOnlyList<double> ContactWeights { get; } = [0.5, 1, 1.5, 2, 3];
 

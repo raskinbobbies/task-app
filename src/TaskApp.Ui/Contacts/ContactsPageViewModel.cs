@@ -28,6 +28,13 @@ public enum ContactGroupMode
     Topic,
 }
 
+/// <summary>Whether the Contacts page shows its rows or the mindmap.</summary>
+public enum ContactViewMode
+{
+    List,
+    Map,
+}
+
 /// <summary>The header above the first row of a group.</summary>
 public sealed record ContactGroupHeader(string Name, string Detail);
 
@@ -72,14 +79,19 @@ public sealed class NewContactPriorityChip(PriorityTier tier, bool isSelected) :
 /// <summary>One contact on the Contacts sidebar page: name, email, quiet task counts, plain-English priority, and a View tasks link.</summary>
 public sealed class ContactPageRow : Observable
 {
-    private readonly string _searchIndex;
+    private readonly string _baseSearchIndex;
+    private string _searchIndex;
     private double _priorityWeight;
     private ContactGroupHeader? _header;
     private int _indentLevel;
+    private bool _isGrouped;
     private string _jobTitle = string.Empty;
     private bool _showJobTitle;
+    private string _memo;
+    private string _draftMemo = string.Empty;
+    private bool _isEditingMemo;
 
-    public ContactPageRow(Guid id, string name, string fullName, string email, int activeCount, int waitingCount, double? weight, IEnumerable<string> keys)
+    public ContactPageRow(Guid id, string name, string fullName, string email, int activeCount, int waitingCount, double? weight, IEnumerable<string> keys, string? memo = null)
     {
         Id = id;
         Name = name;
@@ -90,7 +102,9 @@ public sealed class ContactPageRow : Observable
         var mapped = ContactsPageViewModel.MapWeightToTier(weight);
         _priorityWeight = mapped;
         Priorities = [.. ContactsPageViewModel.PriorityTiers.Select(t => new ContactPriorityChip(this, t.Label, t.Weight, t.Weight == mapped))];
-        _searchIndex = string.Join('\n', new[] { name, email }.Concat(keys).Where(s => !string.IsNullOrWhiteSpace(s)));
+        _memo = memo ?? string.Empty;
+        _baseSearchIndex = string.Join('\n', new[] { name, email }.Concat(keys).Where(s => !string.IsNullOrWhiteSpace(s)));
+        _searchIndex = _memo.Length > 0 ? $"{_baseSearchIndex}\n{_memo}" : _baseSearchIndex;
     }
 
     public Guid Id { get; }
@@ -129,9 +143,58 @@ public sealed class ContactPageRow : Observable
     public ContactGroupHeader? Header => _header;
     public bool HasHeader => _header is not null;
     public int IndentLevel => _indentLevel;
-    public double IndentWidth => _indentLevel * 20;
+    public bool IsGrouped => _isGrouped;
+    public bool HasGuideLine => _indentLevel > 0;
+    public double IndentWidth => (_isGrouped ? 14 : 0) + _indentLevel * 20;
     public string JobTitle => _jobTitle;
     public bool HasJobTitle => _showJobTitle && _jobTitle.Length > 0;
+    public string Memo => _memo;
+    public bool HasMemo => _memo.Length > 0;
+    public bool IsEditingMemo => _isEditingMemo;
+    public bool ShowMemoPill => HasMemo && !_isEditingMemo;
+    public bool ShowAddMemo => !HasMemo && !_isEditingMemo;
+    public string DraftMemo { get => _draftMemo; set => Set(ref _draftMemo, value ?? string.Empty); }
+    public string MemoPillAutomationId => $"Contacts.Memo.{Id:N}";
+    public string AddMemoAutomationId => $"Contacts.AddMemo.{Id:N}";
+    public string MemoInputAutomationId => $"Contacts.MemoInput.{Id:N}";
+    public string MemoSaveAutomationId => $"Contacts.MemoSave.{Id:N}";
+    public string MemoCancelAutomationId => $"Contacts.MemoCancel.{Id:N}";
+    public string MemoSpokenName => HasMemo ? $"Edit memo for {Name}: {Memo}" : $"Add memo for {Name}";
+
+    internal void BeginEditMemo()
+    {
+        _draftMemo = _memo;
+        _isEditingMemo = true;
+        RaiseMemoState();
+    }
+
+    internal void CancelEditMemo()
+    {
+        if (!_isEditingMemo) return;
+        _isEditingMemo = false;
+        _draftMemo = string.Empty;
+        RaiseMemoState();
+    }
+
+    internal void SetMemo(string? memo)
+    {
+        _memo = memo ?? string.Empty;
+        _isEditingMemo = false;
+        _draftMemo = string.Empty;
+        _searchIndex = _memo.Length > 0 ? $"{_baseSearchIndex}\n{_memo}" : _baseSearchIndex;
+        RaiseMemoState();
+    }
+
+    private void RaiseMemoState()
+    {
+        Raise(nameof(Memo));
+        Raise(nameof(HasMemo));
+        Raise(nameof(IsEditingMemo));
+        Raise(nameof(ShowMemoPill));
+        Raise(nameof(ShowAddMemo));
+        Raise(nameof(DraftMemo));
+        Raise(nameof(MemoSpokenName));
+    }
 
     internal void SetOrg(ContactOrgInfo? org, bool needsLookup)
     {
@@ -139,10 +202,10 @@ public sealed class ContactPageRow : Observable
         Raise(string.Empty);
     }
 
-    internal void Place(ContactGroupHeader? header, int indentLevel, bool showJobTitle)
+    internal void Place(ContactGroupHeader? header, int indentLevel, bool showJobTitle, bool isGrouped = false)
     {
-        if ((_header, _indentLevel, _showJobTitle) == (header, indentLevel, showJobTitle)) return;
-        (_header, _indentLevel, _showJobTitle) = (header, indentLevel, showJobTitle);
+        if ((_header, _indentLevel, _showJobTitle, _isGrouped) == (header, indentLevel, showJobTitle, isGrouped)) return;
+        (_header, _indentLevel, _showJobTitle, _isGrouped) = (header, indentLevel, showJobTitle, isGrouped);
         Raise(string.Empty);
     }
 
@@ -189,6 +252,10 @@ public sealed class ContactsPageViewModel : Observable
     private ContactSortMode _sortMode = ContactSortMode.Priority;
     private ContactFilterMode _filterMode = ContactFilterMode.All;
     private ContactGroupMode _groupMode = ContactGroupMode.None;
+    private ContactViewMode _viewMode = ContactViewMode.List;
+    private IReadOnlySet<string> _trackedAddresses = new HashSet<string>();
+    private MapNode? _selected;
+    private string _inspectorMemo = string.Empty;
     private IContactOrgEnricher? _enricher;
     private bool _loaded;
     private int _refresh;
@@ -239,6 +306,40 @@ public sealed class ContactsPageViewModel : Observable
             else if (p is string s && Enum.TryParse<ContactFilterMode>(s, out var parsed)) FilterMode = parsed;
             return Task.CompletedTask;
         });
+        SetViewModeCommand = new AsyncCommand(p =>
+        {
+            if (p is ContactViewMode mode) ViewMode = mode;
+            return Task.CompletedTask;
+        });
+        SelectNodeCommand = new AsyncCommand(p =>
+        {
+            if (p is MapNode { IsSelectable: true } node) Select(node);
+            return Task.CompletedTask;
+        });
+        TrackManagerCommand = new AsyncCommand(p => TrackManagerAsync(p as MapNode));
+        SaveInspectorMemoCommand = new AsyncCommand(async () =>
+        {
+            if (SelectedRow is not { } row) return;
+            row.DraftMemo = _inspectorMemo;
+            await SaveMemoAsync(row);
+            if (_saveError is null && ReferenceEquals(SelectedRow, row))
+            {
+                _inspectorMemo = row.Memo;
+                Raise(nameof(InspectorMemo));
+            }
+        });
+        BeginEditMemoCommand = new AsyncCommand(p =>
+        {
+            if (p is ContactPageRow row) BeginEditMemo(row);
+            return Task.CompletedTask;
+        });
+        SaveMemoCommand = new AsyncCommand(p => SaveMemoAsync(p as ContactPageRow));
+        CancelEditMemoCommand = new AsyncCommand(p =>
+        {
+            if (p is ContactPageRow row) row.CancelEditMemo();
+            else foreach (var r in _all) r.CancelEditMemo();
+            return Task.CompletedTask;
+        });
     }
 
     public event Action? Closed;
@@ -257,6 +358,14 @@ public sealed class ContactsPageViewModel : Observable
     public AsyncCommand SetSortModeCommand { get; }
     public AsyncCommand SetFilterModeCommand { get; }
     public AsyncCommand SetGroupModeCommand { get; }
+    public AsyncCommand BeginEditMemoCommand { get; }
+    public AsyncCommand SetViewModeCommand { get; }
+    public AsyncCommand SelectNodeCommand { get; }
+    public AsyncCommand TrackManagerCommand { get; }
+    public AsyncCommand SaveInspectorMemoCommand { get; }
+    public AsyncCommand SaveMemoCommand { get; }
+    public AsyncCommand CancelEditMemoCommand { get; }
+    public bool IsEditingAnyMemo => _all.Any(r => r.IsEditingMemo);
 
     /// <summary>At most this many address book lookups per page open.</summary>
     public const int OrgLookupsPerOpen = 5;
@@ -266,6 +375,49 @@ public sealed class ContactsPageViewModel : Observable
 
     /// <summary>Wires the address book. Without one, grouping uses only what is already cached.</summary>
     public void UseOrgEnricher(IContactOrgEnricher enricher) => _enricher = enricher;
+
+    public ContactViewMode ViewMode
+    {
+        get => _viewMode;
+        set
+        {
+            if (!Set(ref _viewMode, value)) return;
+            if (IsMap) foreach (var row in _all) row.CancelEditMemo();
+            ApplyFilter();
+            Raise(string.Empty);
+        }
+    }
+
+    public bool IsMap => _viewMode == ContactViewMode.Map;
+    public bool IsList => !IsMap;
+    public ContactsMap Map { get; private set; } = ContactsMap.Empty;
+    public MapNode? SelectedNode => _selected;
+    public ContactPageRow? SelectedRow => _selected?.Row;
+    public bool HasSelection => _selected is not null;
+    public bool HasSelectedRow => _selected?.Row is not null;
+    public bool HasSelectedGhost => _selected?.IsGhost == true;
+    public string InspectorDetail => _selected switch
+    {
+        { Row: { } row } => string.Join(" · ", new[] { row.Org?.JobTitle, row.Org?.Department, row.DetailText }.Where(s => !string.IsNullOrWhiteSpace(s))),
+        { } ghost => $"{ContactsMapLayout.GhostSubtitle} · {ghost.Address}",
+        _ => string.Empty,
+    };
+    public string InspectorMemo { get => _inspectorMemo; set => Set(ref _inspectorMemo, value ?? string.Empty); }
+
+    public void ClearSelection() => Select(null);
+
+    private void Select(MapNode? node)
+    {
+        // A rebuild hands over a new node for the same person: the unsaved memo stays.
+        if (node?.Key != _selected?.Key) _inspectorMemo = node?.Row?.Memo ?? string.Empty;
+        if (_selected is not null) _selected.IsSelected = false;
+        _selected = node;
+        if (node is not null) node.IsSelected = true;
+        Raise(string.Empty);
+    }
+
+    private ContactGroupMode EffectiveGroupMode =>
+        IsMap && _groupMode == ContactGroupMode.None ? ContactGroupMode.TeamOrOrg : _groupMode;
 
     public ContactGroupMode GroupMode
     {
@@ -278,7 +430,7 @@ public sealed class ContactsPageViewModel : Observable
         }
     }
 
-    public string GroupLabel => _groupMode switch
+    public string GroupLabel => EffectiveGroupMode switch
     {
         ContactGroupMode.TeamOrOrg => "Group: Team / Org",
         ContactGroupMode.Topic => "Group: Topic",
@@ -376,6 +528,7 @@ public sealed class ContactsPageViewModel : Observable
         _saveError = _notice = null;
         _search = string.Empty;
         _filterMode = ContactFilterMode.All;
+        Select(null);
         ResetAddForm(open: false);
         ClearSearchCommand.RaiseCanExecuteChanged();
         Raise(string.Empty);
@@ -402,7 +555,7 @@ public sealed class ContactsPageViewModel : Observable
             }
             // In place: a full refresh would replace the rows under the owner's focus.
             _all.FirstOrDefault(r => r.Id == row.Id)?.SetOrg(info, needsLookup: false);
-            if (_groupMode == ContactGroupMode.TeamOrOrg) ApplyFilter();
+            if (EffectiveGroupMode == ContactGroupMode.TeamOrOrg) ApplyFilter();
         }
     }
 
@@ -419,6 +572,8 @@ public sealed class ContactsPageViewModel : Observable
             var names = ContactNames.For(everyone);
             var countsById = counts.ToDictionary(c => c.Contact.Id);
 
+            _trackedAddresses = everyone.SelectMany(c => c.Keys).Where(k => k.Kind == ContactKeyKind.Address)
+                .Select(k => k.Value).ToHashSet(StringComparer.OrdinalIgnoreCase);
             _all.Clear();
             var rows = everyone
                 .Where(c => !c.Contact.IsOwner)
@@ -432,7 +587,7 @@ public sealed class ContactsPageViewModel : Observable
                     var full = email.Length > 0 && !name.Contains(email, StringComparison.OrdinalIgnoreCase)
                         ? $"{name} · {email}" : name;
                     var row = new ContactPageRow(c.Contact.Id, name, full, email, active, waiting, c.Contact.Weight,
-                        c.Keys.Select(k => k.Value))
+                        c.Keys.Select(k => k.Value), c.Contact.Memo)
                     {
                         Addresses = c.Keys.Where(k => k.Kind == ContactKeyKind.Address).Select(k => k.Value)
                             .ToHashSet(StringComparer.OrdinalIgnoreCase),
@@ -482,6 +637,10 @@ public sealed class ContactsPageViewModel : Observable
         }).ToList();
 
         SyncRows(Grouped(ordered));
+        Map = IsMap ? ContactsMapLayout.Build(ordered, EffectiveGroupMode, _trackedAddresses) : ContactsMap.Empty;
+        var key = _selected?.Key;
+        if (IsMap || key is not null) Select(key is null ? null : Map.Nodes.FirstOrDefault(n => n.IsSelectable && n.Key == key));
+        Raise(nameof(Map));
         Raise(nameof(IsEmpty));
         Raise(nameof(EmptyText));
     }
@@ -491,7 +650,7 @@ public sealed class ContactsPageViewModel : Observable
     {
         if (_groupMode == ContactGroupMode.None)
         {
-            foreach (var row in sorted) row.Place(null, 0, showJobTitle: false);
+            foreach (var row in sorted) row.Place(null, 0, showJobTitle: false, isGrouped: false);
             return sorted;
         }
         var team = _groupMode == ContactGroupMode.TeamOrOrg;
@@ -510,7 +669,7 @@ public sealed class ContactsPageViewModel : Observable
             var ordered = team ? ReportsUnderManagers(members) : [.. members.Select(r => (r, 0))];
             for (var i = 0; i < ordered.Count; i++)
             {
-                ordered[i].Row.Place(i == 0 ? header : null, Math.Min(ordered[i].Depth, 3), showJobTitle: team);
+                ordered[i].Row.Place(i == 0 ? header : null, Math.Min(ordered[i].Depth, 3), showJobTitle: team, isGrouped: true);
                 result.Add(ordered[i].Row);
             }
         }
@@ -583,6 +742,80 @@ public sealed class ContactsPageViewModel : Observable
         Raise(nameof(HasNotice));
     }
 
+    private void BeginEditMemo(ContactPageRow row)
+    {
+        foreach (var other in _all)
+        {
+            if (!ReferenceEquals(other, row) && other.IsEditingMemo) other.CancelEditMemo();
+        }
+        row.BeginEditMemo();
+    }
+
+    private async Task SaveMemoAsync(ContactPageRow? row)
+    {
+        if (row is null) return;
+        _saveError = null;
+        _notice = null;
+        var cleaned = ContactStore.CleanMemo(row.DraftMemo);
+        try
+        {
+            var saved = await _core.ActAsync(s => s.SetContactMemo(row.Id, cleaned));
+            if (!saved)
+            {
+                _saveError = AllTasksViewModel.ContactGoneText;
+                await RefreshAsync();
+                return;
+            }
+            row.SetMemo(cleaned);
+            ApplyFilter();
+        }
+        catch (Exception ex)
+        {
+            UiLog.Error("contact memo", ex);
+            _saveError = NowViewModel.SaveErrorText;
+            await RefreshAsync();
+            return;
+        }
+        Raise(nameof(Status));
+        Raise(nameof(HasStatus));
+        Raise(nameof(Notice));
+        Raise(nameof(HasNotice));
+    }
+
+    private async Task TrackManagerAsync(MapNode? ghost)
+    {
+        if (ghost is not { IsGhost: true }) return;
+        _saveError = _notice = null;
+        try
+        {
+            var result = await AddContactAsync(ghost.Title, ghost.Address, DefaultPriority.Weight);
+            if (result.Contact is { } added)
+            {
+                var node = Map.Nodes.FirstOrDefault(n => n.Row?.Id == added.Id);
+                if (node is not null) Select(node);
+            }
+            else _saveError = NowViewModel.SaveErrorText;
+        }
+        catch (Exception ex)
+        {
+            UiLog.Error("track manager", ex);
+            _saveError = NowViewModel.SaveErrorText;
+        }
+        Raise(string.Empty);
+    }
+
+    private async Task<AddContactResult> AddContactAsync(string name, string email, double weight)
+    {
+        var result = await _core.RunAsync(s => s.AddContact(name, email, weight));
+        if (result.Contact is { } added)
+        {
+            _notice = $"Added {added.DisplayName}.";
+            _core.NotifyChanged();
+            await RefreshAsync();
+        }
+        return result;
+    }
+
     private void ToggleAdd()
     {
         if (_isAdding) { ResetAddForm(open: false); return; }
@@ -611,23 +844,15 @@ public sealed class ContactsPageViewModel : Observable
         var (name, email, weight) = (_newName, _newEmail, _newPriority.Weight);
         try
         {
-            var (result, holderName) = await _core.RunAsync(s =>
+            var result = await AddContactAsync(name, email, weight);
+            if (result.Contact is not null)
             {
-                var r = s.AddContact(name, email, weight);
-                var existing = r.ExistingHolder is { } h
-                    ? ContactNames.For(s.ContactsWithKeys()).GetValueOrDefault(h.Id, h.DisplayName)
-                    : null;
-                return (r, existing);
-            });
-
-            if (result.Contact is { } added)
-            {
-                _notice = $"Added {added.DisplayName}.";
                 ResetAddForm(open: false);
-                _core.NotifyChanged();
-                await RefreshAsync();
                 return;
             }
+            var holderName = result.ExistingHolder is { } h
+                ? await _core.RunAsync(s => ContactNames.For(s.ContactsWithKeys()).GetValueOrDefault(h.Id, h.DisplayName))
+                : null;
 
             _addError = result.Error switch
             {

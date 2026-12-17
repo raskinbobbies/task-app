@@ -49,8 +49,8 @@ public partial class NowView : UserControl
         PreviewKeyDown += OnKey;
         DataContextChanged += (_, e) =>
         {
-            if (e.OldValue is NowViewModel old) { old.PropertyChanged -= OnVmChanged; old.CardSwapped -= OnCardSwapped; }
-            if (e.NewValue is NowViewModel vm) { vm.PropertyChanged += OnVmChanged; vm.CardSwapped += OnCardSwapped; }
+            if (e.OldValue is NowViewModel old) { old.PropertyChanged -= OnVmChanged; old.CardSwapped -= OnCardSwapped; old.CopilotRequested -= OnCopilotRequested; }
+            if (e.NewValue is NowViewModel vm) { vm.PropertyChanged += OnVmChanged; vm.CardSwapped += OnCardSwapped; vm.CopilotRequested += OnCopilotRequested; }
         };
         DataContextChanged += (_, _) => { UpdateDefault(); UpdateContextPreview(); };
         // The timer can fire a few ms before the tick count says the time is up: it then keeps running.
@@ -168,6 +168,16 @@ public partial class NowView : UserControl
 
     /// <summary>The end-of-day reminder: focus goes to Carry over (or the wrap-up's heading).</summary>
     public void FocusWrapUp() => DoneToday.FocusMainAction();
+
+    /// <summary>Live spotlight targets for the onboarding tour (null when collapsed or unmeasured).</summary>
+    internal FrameworkElement? TriageSpotlightTarget => VisibleTarget(TriageBanner);
+    internal FrameworkElement? HeroActionsSpotlightTarget =>
+        VisibleTarget(HeroOwedActions) ?? VisibleTarget(HeroWaitingActions) ?? VisibleTarget(Card) ?? VisibleTarget(EmptyCard);
+    internal FrameworkElement? RefreshSpotlightTarget => VisibleTarget(RefreshButton);
+    internal FrameworkElement? PlanSpotlightTarget => VisibleTarget(TodayPlan);
+
+    private static FrameworkElement? VisibleTarget(FrameworkElement? element) =>
+        element is { IsVisible: true, ActualWidth: > 0, ActualHeight: > 0 } ? element : null;
 
     /// <summary>"Add a task" (the empty card, the header menu, the A key): the app opens quick capture.</summary>
     public event Action? AddTaskRequested;
@@ -435,6 +445,8 @@ public partial class NowView : UserControl
     private void OnAddTaskClick(object sender, RoutedEventArgs e) => AddTaskRequested?.Invoke();
 
     private void OnAllTasksClick(object sender, RoutedEventArgs e) => AllTasksRequested?.Invoke();
+
+    private void OnCopilotRequested() => CopilotRequested?.Invoke();
 
     /// <summary>The header menu: Add a task, Today, From Copilot, This week, All tasks, Pause reading mail, Settings.</summary>
     private void OnMenuClick(object sender, RoutedEventArgs e)

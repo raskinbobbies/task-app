@@ -115,6 +115,12 @@ public sealed record AppSettings
     /// <summary>The day of the last paste from Copilot (local date): the From Copilot page's default "Since" (at most 14 days back).</summary>
     public DateOnly? CopilotLastImportOn { get; init; }
 
+    /// <summary>Show a quiet once-a-day banner on Now to copy the daily Copilot prompt while Outlook scans.</summary>
+    public bool MorningCopilotCheckIn { get; init; } = true;
+
+    /// <summary>Local date ("yyyy-MM-dd") the Morning Copilot check-in banner was last dismissed; null if never dismissed.</summary>
+    public string? MorningCopilotDismissedOn { get; init; }
+
     /// <summary>The main window's size and place, saved when the owner moves, resizes, maximises or restores it; null
     /// until then, and when the saved value is damaged (it opens as on a first start).</summary>
     public WindowPlace? MainWindow { get; init; }

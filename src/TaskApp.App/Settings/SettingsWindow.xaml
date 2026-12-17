@@ -373,6 +373,10 @@
                     <ToggleButton Style="{StaticResource Settings.Switch}" IsChecked="{Binding OfferTriageOnFirstOpen}" AutomationProperties.AutomationId="Settings.OfferTriage"
                                   Content="Start on Triage the first time I open Task each day"/>
                     <TextBlock Style="{StaticResource Settings.Help}" Text="Only after 6:00, on your workdays, and when something is waiting."/>
+                    <ToggleButton Style="{StaticResource Settings.Switch}" Margin="0,12,0,0" IsChecked="{Binding MorningCopilotCheckIn}"
+                                  AutomationProperties.AutomationId="Settings.MorningCopilotCheckIn"
+                                  Content="{x:Static vm:SettingsViewModel.MorningCopilotCheckInLabel}"/>
+                    <TextBlock Style="{StaticResource Settings.Help}" Text="{x:Static vm:SettingsViewModel.MorningCopilotCheckInHelp}" TextWrapping="Wrap"/>
                     <!-- End of day: a switch with its time. Off, the time still tells Task what "by EOD" in a mail means. -->
                     <Grid Style="{StaticResource Settings.Row}" Margin="0,16,0,0">
                         <Grid.ColumnDefinitions>

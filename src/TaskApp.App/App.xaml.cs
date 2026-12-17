@@ -270,6 +270,12 @@ public partial class App : Application
         Func<string, string?> subjectOf = id => _sync?.Session.Host?.SubjectOf(id);
         triage.UseMail(subjectOf, mailOpener);
         _now.UseReplyPanel(copilotHost, id => _sync?.Session.Host?.MailOf(id)); // Draft a reply: a prompt to copy into Copilot; Task writes no draft
+        _now.UseMorningCopilot(
+            copilotHost,
+            isEnabled: () => _appSettings.MorningCopilotCheckIn,
+            dismissedOn: () => _appSettings.MorningCopilotDismissedOn,
+            saveDismissedOn: SaveMorningCopilotDismissed,
+            isScanningMail: () => _reading?.Phase is ReadingPhase.Checking or ReadingPhase.Reading || _sync?.OlderMail.IsRunning == true);
         triage.UsePreview(_sync.CanOpenMail ? _sync : null); // a live read of the card's mail; a fake-mail run has none
         _now.UsePreview(_sync.CanOpenMail ? _sync : null);
         _now.UseSummarizer(_sync.CanOpenMail ? _sync.MailSummarizer : null, subjectOf);
@@ -603,6 +609,7 @@ public partial class App : Application
                 _ => TrayState.Normal,
             });
             ApplyTrayTooltip();
+            _now?.RefreshMorningCopilot();
         };
         _tray?.UseReadingMenu(
             checkNow: () => Dispatcher.BeginInvoke(CheckMailNow),
@@ -689,7 +696,17 @@ public partial class App : Application
     {
         _appSettings = next;
         try { SaveSettings(next); }
-        finally { _settingsVm?.Reload(next); }
+        finally
+        {
+            _settingsVm?.Reload(next);
+            _now?.RefreshMorningCopilot();
+        }
+    }
+
+    private void SaveMorningCopilotDismissed(string day)
+    {
+        ApplyHandEdits();
+        SaveCopilotSetting(_appSettings with { MorningCopilotDismissedOn = day });
     }
 
     /// <summary>The owner moved, resized, maximised or restored the main window. A save that fails is logged; the window
@@ -960,6 +977,7 @@ public partial class App : Application
         _detailVm?.UseWorkspaceOpener(focusOpener);
         SyncFocusPipeServer(settings.OpenFocusOnStart);
         _ = _core?.RunAsync(s => s.Options = CoreSettings.OptionsFor(settings, s.Options));
+        _now?.RefreshMorningCopilot();
         UpdateCaptureHint(); // off or refused: no hint
     }
 

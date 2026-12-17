@@ -153,6 +153,10 @@ public partial class AllTasksView : UserControl
 
     public IInputElement? MainAction => Vm is null ? null : SelectedRow() ?? Filter;
 
+    /// <summary>Live search &amp; filter bar target for the onboarding spotlight tour.</summary>
+    internal FrameworkElement? FilterSpotlightTarget =>
+        SearchFilterBar is { IsVisible: true, ActualWidth: > 0, ActualHeight: > 0 } ? SearchFilterBar : null;
+
     private IInputElement Filter => Vm?.IsFiltered == true ? ContactChip : FilterButton;
 
     private void OnVmChanged(object? sender, PropertyChangedEventArgs e)

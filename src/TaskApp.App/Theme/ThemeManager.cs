@@ -14,7 +14,7 @@ namespace TaskApp.App.Theme;
 public static class ThemeManager
 {
     public static readonly string[] BrushKeys =
-        ["Bg", "Card", "Ink", "Muted", "Faint", "Line", "Stroke", "ButtonBg", "ButtonBorder", "SubtleFill", "SubtleFillHover", "SegmentBg", "SegmentActiveBg", "MeetingBg", "MeetingBorder", "MeetingInk", "MeetingAccent", "ControlFill", "Accent", "AccentInk", "AccentSoft", "AccentBorder", "Nudge", "NudgeSoft", "Done", "DoneSoft", "Dropped", "DroppedSoft", "Focus", "Error", "UrgencyHigh", "UrgencyMedium", "CaptionClose", "CaptionCloseInk"];
+        ["Bg", "Card", "Ink", "Muted", "Faint", "Line", "Stroke", "ButtonBg", "ButtonBorder", "SubtleFill", "SubtleFillHover", "SegmentBg", "SegmentActiveBg", "MeetingBg", "MeetingBorder", "MeetingInk", "MeetingAccent", "ControlFill", "Accent", "AccentInk", "AccentSoft", "AccentBorder", "Nudge", "NudgeSoft", "Done", "DoneSoft", "Dropped", "DroppedSoft", "Focus", "Error", "UrgencyHigh", "UrgencyMedium", "CaptionClose", "CaptionCloseInk", "Scrim"];
 
     /// <summary>Type scale at 100 % Windows text size, in WPF units: (size, line height). Roles in
     /// docs/ui/DESIGN.md: Display = Title and Heading, Title = Subtitle, Label = Small, Numeral = Timer.</summary>
@@ -113,7 +113,7 @@ public static class ThemeManager
     private static SolidColorBrush HighContrastBrush(string key) => new(key switch
     {
         "ControlFill" => Colors.Transparent,
-        "Bg" or "Card" or "ButtonBg" or "SubtleFill" or "SubtleFillHover" or "SegmentBg" or "MeetingBg" or "NudgeSoft" or "AccentSoft" or "DoneSoft" or "DroppedSoft" => SystemColors.WindowColor,
+        "Bg" or "Card" or "ButtonBg" or "SubtleFill" or "SubtleFillHover" or "SegmentBg" or "MeetingBg" or "NudgeSoft" or "AccentSoft" or "DoneSoft" or "DroppedSoft" or "Scrim" => SystemColors.WindowColor,
         "Accent" or "AccentBorder" or "Focus" or "CaptionClose" or "SegmentActiveBg" or "MeetingAccent" => SystemColors.HighlightColor,
         "AccentInk" or "CaptionCloseInk" => SystemColors.HighlightTextColor,
         _ => SystemColors.WindowTextColor,

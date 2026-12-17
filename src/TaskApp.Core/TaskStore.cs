@@ -317,6 +317,8 @@ public sealed partial class TaskStore : IDisposable
         ALTER TABLE contacts ADD COLUMN manager_address TEXT;
         ALTER TABLE contacts ADD COLUMN org_checked_at TEXT;
         """,
+        // v20: owner's short personal memo on a contact (Contact.Memo), nullable.
+        "ALTER TABLE contacts ADD COLUMN memo TEXT;",
     ];
 
     public static int LatestVersion => Migrations.Length;

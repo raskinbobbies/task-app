@@ -46,6 +46,7 @@
     <Color x:Key="Light.UrgencyMedium">#C27803</Color>
     <Color x:Key="Light.CaptionClose">#C42B1C</Color>
     <Color x:Key="Light.CaptionCloseInk">#FFFFFF</Color>
+    <Color x:Key="Light.Scrim">#4D000000</Color>
 
     <Color x:Key="Dark.Bg">#202020</Color>
     <Color x:Key="Dark.Card">#272727</Color>
@@ -81,6 +82,7 @@
     <Color x:Key="Dark.UrgencyMedium">#F2C166</Color>
     <Color x:Key="Dark.CaptionClose">#C42B1C</Color>
     <Color x:Key="Dark.CaptionCloseInk">#FFFFFF</Color>
+    <Color x:Key="Dark.Scrim">#7A000000</Color>
 
     <!-- Type: Segoe UI Variable Text (with Segoe UI fallback, aligned to Focus). One family; roles differ by size and weight only.
          Sizes and line heights are Font.* / Line.* (set in code, scaled). The scale is in docs/ui/DESIGN.md. -->

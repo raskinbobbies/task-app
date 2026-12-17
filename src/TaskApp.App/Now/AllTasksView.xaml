@@ -336,6 +336,8 @@
                          AutomationProperties.Name="{Binding WaitingTabName}"/>
             </TabControl>
 
+            <!-- Search & filter bar grouped for the onboarding spotlight target. -->
+            <StackPanel x:Name="SearchFilterBar">
             <!-- Search: full-width on row 1 so "Search tasks..." never clips. Esc or the clear button empties it. -->
             <Grid Margin="0,0,0,8">
                 <TextBox x:Name="SearchBox" Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}" MaxLength="100"
@@ -415,6 +417,7 @@
                     </ToggleButton.Style>
                 </ToggleButton>
             </WrapPanel>
+            </StackPanel>
             <StackPanel Margin="0,2,0,4" Visibility="{Binding IsAddingCategory, Converter={StaticResource Show}}">
                 <Grid>
                     <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>

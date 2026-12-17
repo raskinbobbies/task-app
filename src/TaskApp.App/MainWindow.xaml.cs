@@ -119,7 +119,7 @@ public partial class MainWindow : Window
         {
             Screen.Now => WideLayout.NowCanvas,
             Screen.Copilot => WideLayout.Column,
-            Screen.Contacts => WideLayout.TaskPage,
+            Screen.Contacts => _contactsPage?.IsMap == true ? double.PositiveInfinity : WideLayout.TaskPage,
             Screen.Detail when _detailFrom is Screen.Now or Screen.Week or Screen.Plan or Screen.EndOfDay => WideLayout.TaskPage,
             Screen.Triage => WideLayout.Triage,
             Screen.Week => WideLayout.Week,
@@ -170,6 +170,8 @@ public partial class MainWindow : Window
             WeekView.BackButton, CopilotView.BackButton, ContactsView.BackButton,
         })
             back.RenderTransform = new System.Windows.Media.TranslateTransform(-left, 0);
+
+        if (IsOnboardingOpen) OnboardingView.RequestSpotlightRefresh();
     }
 
     /// <summary>The window came forward: reloads the screen and keeps the focus it had (Windows restores it). Moving it to the
@@ -263,6 +265,11 @@ public partial class MainWindow : Window
         ContactsView.DataContext = contacts;
         contacts.Closed += () => _ = SwitchTo(Screen.Now);
         contacts.ContactTasksRequested += choice => _ = OpenContactTasksAsync(choice);
+        contacts.PropertyChanged += (_, e) =>
+        {
+            if (Screen == Screen.Contacts && e.PropertyName is nameof(ContactsPageViewModel.ViewMode) or nameof(ContactsPageViewModel.IsMap) or "")
+                Arrange();
+        };
     }
 
     private async Task OpenContactTasksAsync(ContactChoice choice)
@@ -335,26 +342,116 @@ public partial class MainWindow : Window
         else if (from == Screen.Week) await _week.RefreshAsync();
     }
 
+    private OnboardingViewModel? _onboarding;
+
     /// <summary>True while the first-run onboarding overlay is covering the workspace.</summary>
     public bool IsOnboardingOpen => OnboardingView.Visibility == Visibility.Visible;
 
-    /// <summary>Shows the 3-step onboarding overlay over the window and keeps keyboard focus inside it.</summary>
+    /// <summary>Shows the spotlight tour and setup onboarding overlay over the window and keeps keyboard focus inside it.</summary>
     public void ShowOnboarding(OnboardingViewModel vm)
     {
+        if (_onboarding is not null) _onboarding.TourScreenRequested -= OnOnboardingTourScreenRequested;
+        _onboarding = vm;
+        _onboarding.TourScreenRequested += OnOnboardingTourScreenRequested;
+        OnboardingView.SpotlightTargetResolver = ResolveSpotlightTarget;
         OnboardingView.DataContext = vm;
         OnboardingView.Visibility = Visibility.Visible;
         Sidebar.IsEnabled = false;
         Root.IsEnabled = false;
+        OnOnboardingTourScreenRequested(vm.CurrentTourScreen);
+        OnboardingView.RequestSpotlightRefresh();
         FocusMainAction();
     }
 
     /// <summary>Dismisses the onboarding overlay and restores the normal workspace.</summary>
     public void HideOnboarding()
     {
+        if (_onboarding is not null)
+        {
+            _onboarding.TourScreenRequested -= OnOnboardingTourScreenRequested;
+            _onboarding = null;
+        }
+        _navigations++;
+        OnboardingView.SpotlightTargetResolver = null;
         OnboardingView.Visibility = Visibility.Collapsed;
         OnboardingView.DataContext = null;
         Sidebar.IsEnabled = true;
         Root.IsEnabled = true;
+    }
+
+    private void OnOnboardingTourScreenRequested(OnboardingTourScreen screen)
+    {
+        if (!IsOnboardingOpen) return;
+        _ = SwitchOnboardingTourScreenAsync(screen);
+    }
+
+    private async Task SwitchOnboardingTourScreenAsync(OnboardingTourScreen screen)
+    {
+        _navigations++;
+        try
+        {
+            switch (screen)
+            {
+                case OnboardingTourScreen.Waiting:
+                    await OpenAllTasksTabAsync(AllTasksTab.Waiting);
+                    break;
+                case OnboardingTourScreen.AllTasks:
+                    await OpenAllTasksTabAsync(AllTasksTab.Tasks);
+                    break;
+                default:
+                    if (Screen != Screen.Now) await SwitchTo(Screen.Now);
+                    break;
+            }
+        }
+        catch (Exception ex) { UiLog.Error("onboarding tour screen", ex); }
+        finally
+        {
+            if (IsOnboardingOpen) OnboardingView.RequestSpotlightRefresh();
+        }
+    }
+
+    internal SpotlightRect? ResolveSpotlightTarget(OnboardingSpotlightTarget target)
+    {
+        var element = target switch
+        {
+            OnboardingSpotlightTarget.TriageAndRefresh =>
+                NowView.TriageSpotlightTarget ?? VisibleNavTarget(NavNow),
+            OnboardingSpotlightTarget.HeroDecisions =>
+                NowView.HeroActionsSpotlightTarget ?? VisibleNavTarget(NavNow),
+            OnboardingSpotlightTarget.RefreshButton =>
+                NowView.RefreshSpotlightTarget ?? VisibleNavTarget(NavNow),
+            OnboardingSpotlightTarget.TodayPlan =>
+                NowView.PlanSpotlightTarget ?? VisibleNavTarget(NavNow),
+            OnboardingSpotlightTarget.AllTasks =>
+                AllTasksView.FilterSpotlightTarget ?? VisibleNavTarget(NavAllTasks),
+            _ => null,
+        };
+        return GetBoundsInOverlay(element);
+    }
+
+    private static FrameworkElement? VisibleNavTarget(FrameworkElement? element) =>
+        element is { IsVisible: true, ActualWidth: > 0, ActualHeight: > 0 } ? element : null;
+
+    private SpotlightRect? GetBoundsInOverlay(FrameworkElement? element)
+    {
+        if (VisibleNavTarget(element) is null || VisibleNavTarget(OnboardingView) is null) return null;
+        var source = PresentationSource.FromVisual(element!);
+        if (source is null || !ReferenceEquals(source, PresentationSource.FromVisual(OnboardingView))) return null;
+        try
+        {
+            var transform = element!.TransformToVisual(OnboardingView);
+            var topLeft = transform.Transform(new Point(0, 0));
+            var bottomRight = transform.Transform(new Point(element.ActualWidth, element.ActualHeight));
+            return new SpotlightRect(
+                Math.Min(topLeft.X, bottomRight.X),
+                Math.Min(topLeft.Y, bottomRight.Y),
+                Math.Abs(bottomRight.X - topLeft.X),
+                Math.Abs(bottomRight.Y - topLeft.Y));
+        }
+        catch (InvalidOperationException)
+        {
+            return null;
+        }
     }
 
     /// <summary>From the Now screen or the wide sidebar: "Add a task", and the header menu's screens and Settings.</summary>

@@ -186,13 +186,19 @@ public sealed class CopilotImportViewModel : Observable
     private DateOnly Today => DateOnly.FromDateTime(_clock.GetLocalNow().DateTime);
 
     /// <summary>The day of the last paste, else 7 days back; never more than 14 days back.</summary>
-    private DateOnly DefaultSince() => Clamp(_host.LastImportOn ?? Today.AddDays(-FirstDays));
+    public static DateOnly DefaultSince(DateOnly? lastImportOn, DateOnly today) =>
+        Clamp(lastImportOn ?? today.AddDays(-FirstDays), today);
 
-    private DateOnly Clamp(DateOnly day)
-    {
-        var today = Today;
-        return day > today ? today : day < today.AddDays(-MaxDays) ? today.AddDays(-MaxDays) : day;
-    }
+    /// <summary>Builds the daily Copilot import prompt for <paramref name="today"/> using the same default "Since" rule as the Ask Copilot screen.</summary>
+    public static string DailyPrompt(DateOnly? lastImportOn, DateOnly today) =>
+        CopilotPrompts.Import(DefaultSince(lastImportOn, today));
+
+    private DateOnly DefaultSince() => DefaultSince(_host.LastImportOn, Today);
+
+    private DateOnly Clamp(DateOnly day) => Clamp(day, Today);
+
+    private static DateOnly Clamp(DateOnly day, DateOnly today) =>
+        day > today ? today : day < today.AddDays(-MaxDays) ? today.AddDays(-MaxDays) : day;
 
     /// <summary>"Copilot found 10: 5 new, …" after a paste; empty before.</summary>
     public string? SummaryLine

@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.Globalization;
 using System.Text.RegularExpressions;
 using TaskApp.Ui;
 using TaskApp.Core;
@@ -160,6 +161,112 @@ public sealed class NowViewModel : Observable
             if (CanDraftReply && _top is { } top && _replyMail is { } mail) ReplyPanel?.Open(top.Item, mail.Mail);
             return Task.CompletedTask;
         }, () => CanDraftReply);
+        CopyMorningCopilotPromptCommand = new AsyncCommand(CopyMorningCopilotPrompt, () => _morningCopilotHost is not null);
+        OpenMorningCopilotPasteCommand = new AsyncCommand(() => { CopilotRequested?.Invoke(); return Task.CompletedTask; });
+        DismissMorningCopilotCommand = new AsyncCommand(DismissMorningCopilot);
+    }
+
+    private ICopilotHost? _morningCopilotHost;
+    private Func<bool>? _morningCopilotEnabled;
+    private Func<string?>? _morningCopilotDismissedOn;
+    private Action<string>? _saveMorningCopilotDismissedOn;
+    private Func<bool>? _isScanningMail;
+    private DateOnly? _morningCopilotCopiedOn;
+    private DateOnly? _morningCopilotDismissedLocal;
+
+    /// <summary>The owner asked to open Ask Copilot (e.g. "Paste reply" on the Morning Copilot check-in banner).</summary>
+    public event Action? CopilotRequested;
+
+    public AsyncCommand CopyMorningCopilotPromptCommand { get; }
+    public AsyncCommand OpenMorningCopilotPasteCommand { get; }
+    public AsyncCommand DismissMorningCopilotCommand { get; }
+
+    /// <summary>
+    /// Wires the quiet once-a-day Morning Copilot check-in banner on Now.
+    /// </summary>
+    public void UseMorningCopilot(
+        ICopilotHost? host,
+        Func<bool> isEnabled,
+        Func<string?> dismissedOn,
+        Action<string> saveDismissedOn,
+        Func<bool>? isScanningMail = null)
+    {
+        _morningCopilotHost = host;
+        _morningCopilotEnabled = isEnabled;
+        _morningCopilotDismissedOn = dismissedOn;
+        _saveMorningCopilotDismissedOn = saveDismissedOn;
+        _isScanningMail = isScanningMail;
+        _morningCopilotCopiedOn = null;
+        _morningCopilotDismissedLocal = null;
+        CopyMorningCopilotPromptCommand.RaiseCanExecuteChanged();
+        RefreshMorningCopilot();
+    }
+
+    /// <summary>Re-evaluates the Morning Copilot check-in banner visibility and copy (after settings, import, or scan state changes).</summary>
+    public void RefreshMorningCopilot()
+    {
+        Raise(nameof(ShowMorningCopilotBanner));
+        Raise(nameof(MorningCopilotCopied));
+        Raise(nameof(MorningCopilotTitle));
+        Raise(nameof(MorningCopilotSubtitle));
+    }
+
+    private DateOnly Today => LocalDate(_clock.GetUtcNow());
+
+    /// <summary>True when the quiet once-a-day Morning Copilot check-in banner should show above the Hero card.</summary>
+    public bool ShowMorningCopilotBanner
+    {
+        get
+        {
+            if (!ShowChrome || ShowLoadError || _morningCopilotHost is null || _morningCopilotEnabled?.Invoke() != true)
+                return false;
+            var today = Today;
+            if (_morningCopilotHost.LastImportOn == today || _morningCopilotDismissedLocal == today)
+                return false;
+            return !string.Equals(_morningCopilotDismissedOn?.Invoke(), today.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), StringComparison.Ordinal);
+        }
+    }
+
+    /// <summary>True after clicking "Copy prompt" today; resets automatically the next day.</summary>
+    public bool MorningCopilotCopied => _morningCopilotCopiedOn == Today;
+
+    public string MorningCopilotTitle => MorningCopilotCopied
+        ? "Prompt copied to clipboard"
+        : _isScanningMail?.Invoke() == true
+            ? "Scanning morning mail"
+            : "Morning Copilot check-in";
+
+    public string MorningCopilotSubtitle => MorningCopilotCopied
+        ? "Paste it into Copilot, then click Paste reply when it answers."
+        : _isScanningMail?.Invoke() == true
+            ? "Pull your Teams asks from Copilot while Outlook catches up."
+            : "Copy today's prompt to pull Teams asks from Copilot.";
+
+    private Task CopyMorningCopilotPrompt()
+    {
+        if (_morningCopilotHost is not { } host) return Task.CompletedTask;
+        var today = Today;
+        var prompt = CopilotImportViewModel.DailyPrompt(host.LastImportOn, today);
+        bool ok;
+        try { ok = host.CopyToClipboard(prompt); }
+        catch (Exception ex) { UiLog.Error("now morning copilot copy", ex); ok = false; }
+        if (ok)
+        {
+            _morningCopilotCopiedOn = today;
+            RefreshMorningCopilot();
+        }
+        return Task.CompletedTask;
+    }
+
+    private Task DismissMorningCopilot()
+    {
+        var today = Today;
+        _morningCopilotDismissedLocal = today;
+        var dateText = today.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+        try { _saveMorningCopilotDismissedOn?.Invoke(dateText); }
+        catch (Exception ex) { UiLog.Error("now morning copilot dismiss", ex); }
+        RefreshMorningCopilot();
+        return Task.CompletedTask;
     }
 
     // The queued mail the "Draft a reply" row reads its subject and time from: the task's newest mail (TaskMail.IdOf), both

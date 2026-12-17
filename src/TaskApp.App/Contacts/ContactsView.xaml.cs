@@ -4,6 +4,8 @@ using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Media.Media3D;
 using System.Windows.Threading;
 using TaskApp.Ui.Contacts;
 
@@ -15,12 +17,20 @@ public partial class ContactsView : UserControl
     private ContactsPageViewModel? _bound;
     private ContextMenu? _menu;
     private bool _wasAdding;
+    private bool _panning;
+    private Point _panStart;
+    private double _panStartH;
+    private double _panStartV;
 
     public ContactsView()
     {
         InitializeComponent();
         DataContextChanged += OnDataContextChanged;
-        IsVisibleChanged += (_, _) => { if (!IsVisible && _menu is { IsOpen: true }) _menu.IsOpen = false; };
+        IsVisibleChanged += (_, _) =>
+        {
+            if (!IsVisible && _menu is { IsOpen: true }) _menu.IsOpen = false;
+            if (!IsVisible && _panning) EndPan();
+        };
         PreviewKeyDown += OnKey;
         PreviewTextInput += (_, e) =>
         {
@@ -70,9 +80,100 @@ public partial class ContactsView : UserControl
     private void OnGroupClick(object sender, RoutedEventArgs e)
     {
         if (Vm is not { } vm) return;
-        OpenMenu(GroupButton, vm.SetGroupModeCommand, vm.GroupMode, "Contacts.Group",
-            (ContactGroupMode.None, "None"), (ContactGroupMode.TeamOrOrg, "Team / Org"), (ContactGroupMode.Topic, "Topic"));
+        (ContactGroupMode, string)[] trees = [(ContactGroupMode.TeamOrOrg, "Team / Org"), (ContactGroupMode.Topic, "Topic")];
+        // The map is always grouped, and shows "no grouping" as Team / Org.
+        OpenMenu(GroupButton, vm.SetGroupModeCommand,
+            vm.IsMap && vm.GroupMode == ContactGroupMode.None ? ContactGroupMode.TeamOrOrg : vm.GroupMode, "Contacts.Group",
+            vm.IsMap ? trees : [(ContactGroupMode.None, "None"), .. trees]);
     }
+
+    private void OnInspectorMemoKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Enter || Keyboard.Modifiers != ModifierKeys.None) return;
+        Vm?.SaveInspectorMemoCommand.Execute(null);
+        e.Handled = true;
+    }
+
+    private void OnMapMouseDown(object sender, MouseButtonEventArgs e)
+    {
+        if (e.ChangedButton != MouseButton.Left) return;
+        if (MapScroll.ScrollableWidth <= 0 && MapScroll.ScrollableHeight <= 0) return;
+        if (!CanPanFrom(e.OriginalSource as DependencyObject, MapScroll)) return;
+        if (!MapScroll.CaptureMouse()) return;
+        _panning = true;
+        _panStart = e.GetPosition(MapScroll);
+        _panStartH = MapScroll.HorizontalOffset;
+        _panStartV = MapScroll.VerticalOffset;
+        MapScroll.Cursor = Cursors.SizeAll;
+        e.Handled = true;
+    }
+
+    private void OnMapMouseMove(object sender, MouseEventArgs e)
+    {
+        if (!_panning) return;
+        if (e.LeftButton != MouseButtonState.Pressed)
+        {
+            EndPan();
+            return;
+        }
+        var pos = e.GetPosition(MapScroll);
+        var (h, v) = PanOffset(_panStartH, _panStartV, pos.X - _panStart.X, pos.Y - _panStart.Y,
+            MapScroll.ScrollableWidth, MapScroll.ScrollableHeight);
+        MapScroll.ScrollToHorizontalOffset(h);
+        MapScroll.ScrollToVerticalOffset(v);
+    }
+
+    private void OnMapMouseUp(object sender, MouseButtonEventArgs e)
+    {
+        if (!_panning) return;
+        EndPan();
+        e.Handled = true;
+    }
+
+    private void OnMapLostMouseCapture(object sender, MouseEventArgs e)
+    {
+        if (_panning) EndPan();
+    }
+
+    private void OnMapPreviewMouseWheel(object sender, MouseWheelEventArgs e)
+    {
+        if (!ShouldScrollHorizontally(Keyboard.Modifiers, MapScroll.ScrollableWidth, MapScroll.ScrollableHeight)) return;
+        MapScroll.ScrollToHorizontalOffset(WheelHorizontalOffset(MapScroll.HorizontalOffset, e.Delta, MapScroll.ScrollableWidth));
+        e.Handled = true;
+    }
+
+    private void EndPan()
+    {
+        _panning = false;
+        MapScroll.ClearValue(CursorProperty);
+        if (MapScroll.IsMouseCaptured) MapScroll.ReleaseMouseCapture();
+    }
+
+    internal static bool CanPanFrom(DependencyObject? source, DependencyObject boundary)
+    {
+        for (var cur = source; cur is not null && !ReferenceEquals(cur, boundary); cur = ParentOf(cur))
+        {
+            if (cur is ScrollBar) return false;
+            if (cur is ButtonBase button) return button.DataContext is MapNode { IsSelectable: false };
+        }
+        return true;
+    }
+
+    private static DependencyObject? ParentOf(DependencyObject d) =>
+        d is Visual or Visual3D ? VisualTreeHelper.GetParent(d) : LogicalTreeHelper.GetParent(d);
+
+    internal static double ClampOffset(double target, double scrollable) =>
+        scrollable <= 0 ? 0 : Math.Clamp(target, 0, scrollable);
+
+    internal static (double Horizontal, double Vertical) PanOffset(
+        double startH, double startV, double dx, double dy, double scrollableWidth, double scrollableHeight) =>
+        (ClampOffset(startH - dx, scrollableWidth), ClampOffset(startV - dy, scrollableHeight));
+
+    internal static bool ShouldScrollHorizontally(ModifierKeys modifiers, double scrollableWidth, double scrollableHeight) =>
+        scrollableWidth > 0 && (modifiers.HasFlag(ModifierKeys.Shift) || scrollableHeight <= 0);
+
+    internal static double WheelHorizontalOffset(double currentOffset, int delta, double scrollableWidth) =>
+        ClampOffset(currentOffset - delta, scrollableWidth);
 
     private void OpenMenu<T>(Button target, ICommand command, T current, string idPrefix, params (T Mode, string Label)[] options)
         where T : struct, Enum
@@ -114,6 +215,32 @@ public partial class ContactsView : UserControl
         e.Handled = true;
     }
 
+    private void OnMemoInputVisibleChanged(object sender, DependencyPropertyChangedEventArgs e)
+    {
+        if (sender is not TextBox tb || !tb.IsVisible) return;
+        Shell.DeferredFocus.InActiveWindow(this, () =>
+        {
+            if (!tb.IsVisible) return;
+            Keyboard.Focus(tb);
+            tb.CaretIndex = tb.Text.Length;
+        }, DispatcherPriority.Loaded);
+    }
+
+    private void OnMemoInputKeyDown(object sender, KeyEventArgs e)
+    {
+        if (Keyboard.Modifiers != ModifierKeys.None || sender is not TextBox tb) return;
+        if (e.Key == Key.Enter)
+        {
+            Vm?.SaveMemoCommand.Execute(tb.DataContext);
+            e.Handled = true;
+        }
+        else if (e.Key == Key.Escape)
+        {
+            Vm?.CancelEditMemoCommand.Execute(tb.DataContext);
+            e.Handled = true;
+        }
+    }
+
     private void OnKey(object sender, KeyEventArgs e)
     {
         if (Vm is not { } vm) return;
@@ -126,10 +253,14 @@ public partial class ContactsView : UserControl
         if (Keyboard.Modifiers != ModifierKeys.None || e.Key != Key.Escape) return;
         if (_menu?.IsOpen == true)
             _menu.IsOpen = false;
+        else if (vm.IsEditingAnyMemo)
+            vm.CancelEditMemoCommand.Execute(null);
         else if (vm.IsAdding)
             vm.CancelAddCommand.Execute(null);
         else if (Keyboard.FocusedElement == SearchBox && SearchBox.Text.Length > 0)
             vm.SearchText = string.Empty;
+        else if (vm.IsMap && vm.HasSelection)
+            vm.ClearSelection();
         else
             vm.CloseCommand.Execute(null);
         e.Handled = true;

@@ -3,8 +3,11 @@ using System.Windows.Automation;
 using System.Windows.Automation.Peers;
 using System.Windows.Automation.Provider;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
+using TaskApp.App.Contacts;
 using TaskApp.Core;
 using TaskApp.Ui;
 using TaskApp.Ui.Contacts;
@@ -101,6 +104,132 @@ public class ContactsPageTests
         Assert.Equal(["Uncategorized", null], vm.Rows.Select(r => r.Header?.Name));
     });
 
+    [Fact]
+    public void ContactsView_inline_memo_adds_displays_pill_and_clears() => Run(async t =>
+    {
+        var sam = t.AddContact("Sam Rivers", "sam@example.test", weight: 2.0);
+        t.Nav("Nav.Contacts").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await t.Settle();
+
+        var addBtn = t.Find<Button>($"Contacts.AddMemo.{sam.Id:N}");
+        Assert.Equal(Visibility.Visible, addBtn.Visibility);
+        ((IInvokeProvider)new ButtonAutomationPeer(addBtn).GetPattern(PatternInterface.Invoke)).Invoke();
+        await t.Settle();
+
+        var input = t.Find<TextBox>($"Contacts.MemoInput.{sam.Id:N}");
+        Assert.Equal(Visibility.Visible, input.Visibility);
+        input.Text = "Prefers brief bullet points";
+        var saveBtn = t.Find<Button>($"Contacts.MemoSave.{sam.Id:N}");
+        ((IInvokeProvider)new ButtonAutomationPeer(saveBtn).GetPattern(PatternInterface.Invoke)).Invoke();
+        await t.Settle();
+
+        var pill = t.Find<Button>($"Contacts.Memo.{sam.Id:N}");
+        Assert.Equal(Visibility.Visible, pill.Visibility);
+        Assert.Equal("Prefers brief bullet points", t.Service.ContactsWithKeys().Single(c => c.Contact.Id == sam.Id).Contact.Memo);
+
+        // Clicking the pill opens the editor; clearing and saving deletes the memo.
+        ((IInvokeProvider)new ButtonAutomationPeer(pill).GetPattern(PatternInterface.Invoke)).Invoke();
+        await t.Settle();
+        input.Text = "";
+        ((IInvokeProvider)new ButtonAutomationPeer(saveBtn).GetPattern(PatternInterface.Invoke)).Invoke();
+        await t.Settle();
+        Assert.Equal(Visibility.Visible, addBtn.Visibility);
+        Assert.Null(t.Service.ContactsWithKeys().Single(c => c.Contact.Id == sam.Id).Contact.Memo);
+    });
+
+    [Fact]
+    public void ContactsView_Map_toggle_renders_nodes_ghost_manager_and_inspector() => Run(async t =>
+    {
+        var sam = t.AddContact("Sam Rivers", "sam@example.test", weight: 3.0);
+        t.SetOrg(sam, "Finance", "dana.lee@example.test");
+        t.Nav("Nav.Contacts").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await t.Settle();
+
+        var column = (Grid)t.Window.FindName("Column");
+        Assert.Equal(WideLayout.TaskPage, column.MaxWidth);
+
+        t.Invoke("Contacts.View.Map");
+        await t.Settle();
+        Assert.Equal(double.PositiveInfinity, column.MaxWidth);
+        Assert.Equal(Visibility.Collapsed, ((ScrollViewer)t.Window.ContactsView.FindName("ListScroll")).Visibility);
+        var personBtn = t.Find<Button>($"Contacts.Map.Person.{sam.Id:N}");
+        var groupBtn = t.Find<Button>("Contacts.Map.Group.Finance");
+        Assert.True(personBtn.IsVisible);
+        Assert.True(groupBtn.IsVisible);
+        Assert.Equal(Cursors.Hand, personBtn.Cursor);
+        Assert.NotEqual(Cursors.Hand, groupBtn.Cursor);
+        Assert.True(t.Find<Button>("Contacts.Map.Ghost.ghost:dana.lee@example.test").IsVisible);
+        var inspector = t.Find<Border>("Contacts.Map.Inspector");
+        Assert.False(inspector.IsVisible);
+
+        t.Invoke($"Contacts.Map.Person.{sam.Id:N}");
+        await t.Settle();
+        Assert.True(inspector.IsVisible);
+        Assert.True(t.Find<RadioButton>("Contacts.Map.Priority.Top").IsChecked);
+        t.Find<TextBox>("Contacts.Map.MemoInput").Text = "Prefers mornings";
+        t.Invoke("Contacts.Map.MemoSave");
+        await t.Settle();
+        Assert.Equal("Prefers mornings", t.Service.ContactsWithKeys().Single(c => c.Contact.Id == sam.Id).Contact.Memo);
+
+        t.Invoke("Contacts.Map.Track.ghost:dana.lee@example.test");
+        await t.Settle();
+        Assert.Contains(t.Service.ContactsWithKeys(), c => c.Contact.DisplayName == "Dana Lee");
+        Assert.True(t.Find<Button>("Contacts.Map.ViewTasks").IsVisible);
+
+        t.Invoke("Contacts.View.List");
+        await t.Settle();
+        Assert.Equal(WideLayout.TaskPage, column.MaxWidth);
+        Assert.False(inspector.IsVisible);
+        Assert.Equal(Visibility.Visible, ((ScrollViewer)t.Window.ContactsView.FindName("ListScroll")).Visibility);
+    });
+
+    [Fact]
+    public void ContactsView_MapScroll_loads_and_filters_pan_sources() => Run(async t =>
+    {
+        var sam = t.AddContact("Sam Rivers", "sam@example.test", weight: 3.0);
+        t.SetOrg(sam, "Finance", "dana.lee@example.test");
+        t.Nav("Nav.Contacts").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await t.Settle();
+
+        t.Invoke("Contacts.View.Map");
+        await t.Settle();
+
+        var mapScroll = Assert.IsType<ScrollViewer>(t.Window.ContactsView.FindName("MapScroll"));
+        Assert.True(mapScroll.IsVisible);
+        Assert.Equal(Brushes.Transparent, mapScroll.Background);
+
+        var canvas = Descendants(mapScroll).OfType<Canvas>().Single();
+        Assert.Equal(Brushes.Transparent, canvas.Background);
+
+        var groupBtn = t.Find<Button>("Contacts.Map.Group.Finance");
+        var personBtn = t.Find<Button>($"Contacts.Map.Person.{sam.Id:N}");
+        var trackBtn = t.Find<Button>("Contacts.Map.Track.ghost:dana.lee@example.test");
+        var scrollBar = Descendants(mapScroll).OfType<ScrollBar>().First();
+
+        Assert.True(ContactsView.CanPanFrom(canvas, mapScroll));
+        Assert.True(ContactsView.CanPanFrom(groupBtn, mapScroll));
+        Assert.False(ContactsView.CanPanFrom(personBtn, mapScroll));
+        Assert.False(ContactsView.CanPanFrom(trackBtn, mapScroll));
+        Assert.False(ContactsView.CanPanFrom(scrollBar, mapScroll));
+    });
+
+    [Fact]
+    public void ContactsView_map_pan_and_wheel_offsets_clamp_and_route_horizontally()
+    {
+        Assert.Equal((150, 80), ContactsView.PanOffset(100, 100, dx: -50, dy: 20, scrollableWidth: 400, scrollableHeight: 300));
+        Assert.Equal((0, 300), ContactsView.PanOffset(100, 100, dx: 250, dy: -500, scrollableWidth: 400, scrollableHeight: 300));
+        Assert.Equal((0, 0), ContactsView.PanOffset(10, 10, dx: -20, dy: -20, scrollableWidth: 0, scrollableHeight: 0));
+
+        Assert.True(ContactsView.ShouldScrollHorizontally(ModifierKeys.Shift, scrollableWidth: 200, scrollableHeight: 150));
+        Assert.True(ContactsView.ShouldScrollHorizontally(ModifierKeys.None, scrollableWidth: 200, scrollableHeight: 0));
+        Assert.False(ContactsView.ShouldScrollHorizontally(ModifierKeys.None, scrollableWidth: 200, scrollableHeight: 150));
+        Assert.False(ContactsView.ShouldScrollHorizontally(ModifierKeys.Shift, scrollableWidth: 0, scrollableHeight: 150));
+
+        Assert.Equal(220, ContactsView.WheelHorizontalOffset(100, delta: -120, scrollableWidth: 400));
+        Assert.Equal(0, ContactsView.WheelHorizontalOffset(80, delta: 120, scrollableWidth: 400));
+        Assert.Equal(400, ContactsView.WheelHorizontalOffset(350, delta: -120, scrollableWidth: 400));
+    }
+
     private sealed class Stage : IDisposable
     {
         private readonly TaskStore _store = TaskStore.InMemory();
@@ -141,6 +270,12 @@ public class ContactsPageTests
             store.AddKey(new ContactKey(c.Id, ContactKeyKind.Address, email, ContactKeyOrigin.Auto, now));
             return c;
         }
+
+        public void SetOrg(Contact contact, string department, string manager) =>
+            new ContactStore(_store).SetOrgInfo(contact.Id, department, null, null, manager, DateTimeOffset.UtcNow);
+
+        public void Invoke(string id) =>
+            ((IInvokeProvider)new ButtonAutomationPeer(Find<Button>(id)).GetPattern(PatternInterface.Invoke)).Invoke();
 
         public void AddTaskFor(Contact contact, string summary)
         {

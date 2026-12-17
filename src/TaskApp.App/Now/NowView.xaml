@@ -184,6 +184,107 @@
                 </DockPanel>
             </Border>
 
+            <!-- Quiet once-a-day Morning Copilot check-in banner directly above the Hero card (below Triage when both show). -->
+            <Border x:Name="MorningCopilotBanner"
+                    AutomationProperties.AutomationId="Now.MorningCopilotBanner"
+                    KeyboardNavigation.TabIndex="1"
+                    Margin="0,0,0,16"
+                    Padding="12,10"
+                    CornerRadius="10"
+                    BorderThickness="1"
+                    Visibility="{Binding ShowMorningCopilotBanner, Converter={StaticResource Show}}">
+                <Border.Style>
+                    <Style TargetType="Border">
+                        <Setter Property="Background" Value="{DynamicResource Brush.Bg}"/>
+                        <Setter Property="BorderBrush" Value="{DynamicResource Brush.Line}"/>
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding Path=(SystemParameters.HighContrast)}" Value="True">
+                                <Setter Property="BorderBrush" Value="{DynamicResource Brush.Stroke}"/>
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </Border.Style>
+                <DockPanel>
+                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="12,0,0,0">
+                        <Button x:Name="MorningCopilotCopyButton"
+                                Content="Copy prompt"
+                                Command="{Binding CopyMorningCopilotPromptCommand}"
+                                AutomationProperties.AutomationId="Now.MorningCopilot.Copy"
+                                VerticalAlignment="Center"
+                                MinHeight="30"
+                                Padding="12,5">
+                            <Button.Style>
+                                <Style TargetType="Button" BasedOn="{StaticResource Button.Secondary}">
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding MorningCopilotCopied}" Value="True">
+                                            <Setter Property="Visibility" Value="Collapsed"/>
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Button.Style>
+                        </Button>
+                        <Button x:Name="MorningCopilotPasteButton"
+                                Content="Paste reply →"
+                                Command="{Binding OpenMorningCopilotPasteCommand}"
+                                AutomationProperties.AutomationId="Now.MorningCopilot.Paste"
+                                VerticalAlignment="Center"
+                                MinHeight="30"
+                                Padding="12,5">
+                            <Button.Style>
+                                <Style TargetType="Button" BasedOn="{StaticResource Button.Primary}">
+                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding MorningCopilotCopied}" Value="True">
+                                            <Setter Property="Visibility" Value="Visible"/>
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Button.Style>
+                        </Button>
+                        <Button x:Name="MorningCopilotDismissButton"
+                                Style="{StaticResource Button.Icon}"
+                                ui:ButtonIcon.Data="{StaticResource Icon.Close}"
+                                Command="{Binding DismissMorningCopilotCommand}"
+                                ToolTip="Dismiss for today"
+                                AutomationProperties.Name="Dismiss for today"
+                                AutomationProperties.AutomationId="Now.MorningCopilot.Dismiss"
+                                VerticalAlignment="Center"
+                                Margin="6,0,0,0"/>
+                    </StackPanel>
+                    <ui:Icon DockPanel.Dock="Left"
+                             Data="{StaticResource Icon.Sparkles}"
+                             Size="16"
+                             VerticalAlignment="Center"
+                             Margin="0,0,10,0">
+                        <ui:Icon.Style>
+                            <Style TargetType="ui:Icon">
+                                <Setter Property="Foreground" Value="{DynamicResource Brush.Muted}"/>
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding MorningCopilotCopied}" Value="True">
+                                        <Setter Property="Foreground" Value="{DynamicResource Brush.Accent}"/>
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </ui:Icon.Style>
+                    </ui:Icon>
+                    <StackPanel VerticalAlignment="Center">
+                        <TextBlock Text="{Binding MorningCopilotTitle}"
+                                   AutomationProperties.AutomationId="Now.MorningCopilot.Title"
+                                   FontSize="{DynamicResource Font.Small}"
+                                   LineHeight="{DynamicResource Line.Small}"
+                                   FontWeight="SemiBold"
+                                   Foreground="{DynamicResource Brush.Ink}"
+                                   TextTrimming="CharacterEllipsis"/>
+                        <TextBlock Text="{Binding MorningCopilotSubtitle}"
+                                   AutomationProperties.AutomationId="Now.MorningCopilot.Subtitle"
+                                   FontSize="{DynamicResource Font.Caption}"
+                                   LineHeight="{DynamicResource Line.Caption}"
+                                   Foreground="{DynamicResource Brush.Muted}"
+                                   TextWrapping="Wrap"/>
+                    </StackPanel>
+                </DockPanel>
+            </Border>
+
             <!-- Load failed: the card is replaced, never "Nothing to do" with an error. -->
             <Grid KeyboardNavigation.TabIndex="1" Visibility="{Binding ShowLoadError, Converter={StaticResource Show}}">
                 <Border x:Name="LoadErrorShadow" Style="{StaticResource Card.Shadow}"/>
@@ -311,7 +412,7 @@
                                    AutomationProperties.LiveSetting="Polite" Visibility="{Binding HasOpenMessage, Converter={StaticResource Show}}"/>
                         <!-- The live start of the card's mail (or the ask a waiting card sent), in memory only. -->
                         <local:MailPreviewCard x:Name="PreviewCard" DataContext="{Binding Preview}" Margin="0,12,0,0"/>
-                        <WrapPanel Margin="0,20,0,-6" Style="{StaticResource OwedActions}">
+                        <WrapPanel x:Name="HeroOwedActions" Margin="0,20,0,-6" Style="{StaticResource OwedActions}">
                             <Grid Margin="0,0,6,6">
                                 <Button x:Name="StartButton" AutomationProperties.AutomationId="Now.Start" Style="{StaticResource Start.Primary}" Content="{Binding StartButtonText}" ui:ButtonIcon.Data="{StaticResource Icon.Play}" ToolTip="{Binding StartButtonToolTip}"
                                         Command="{Binding StartFocusCommand}"/><!-- IsDefault: set by the view (StartIsDefault, held while the card is unseen) -->
@@ -337,7 +438,7 @@
                                     AutomationProperties.Name="Not yet: keep this task and hide the reply line"/>
                         </WrapPanel>
                         <!-- Waiting on someone (F7): the person and the ask are the title and the line above; Open sent email opens the mail you sent. -->
-                        <WrapPanel Margin="0,20,0,-6" Visibility="{Binding IsWaiting, Converter={StaticResource Show}}">
+                        <WrapPanel x:Name="HeroWaitingActions" Margin="0,20,0,-6" Visibility="{Binding IsWaiting, Converter={StaticResource Show}}">
                             <Button x:Name="ChaseButton" AutomationProperties.AutomationId="Now.Chase" Style="{StaticResource Button.Primary}" Content="Open sent email"
                                     ui:ButtonIcon.Data="{StaticResource Icon.ExternalLink}" ToolTip="Open sent email: show the mail you sent (C or Enter)"
                                     Command="{Binding ChaseCommand}" Click="OnChaseClick" IsDefault="{Binding CanChase}" Margin="0,0,6,6"

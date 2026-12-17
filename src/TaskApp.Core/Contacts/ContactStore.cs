@@ -66,6 +66,52 @@ public sealed class ContactStore(TaskStore store)
             ("$id", contactId.ToString()), ("$department", Optional(department)), ("$title", Optional(jobTitle)),
             ("$company", Optional(company)), ("$manager", Optional(managerAddress)), ("$at", TaskStore.Write(checkedAt))) > 0);
 
+    public const int MaxMemoLength = 240;
+
+    /// <summary>
+    /// Saves or clears the owner's short personal memo on a contact. <see cref="Update"/> leaves this column alone.
+    /// Trims, strips control chars/newlines, caps at <see cref="MaxMemoLength"/> chars, and stores NULL when empty.
+    /// False if the contact is gone.
+    /// </summary>
+    public bool SetMemo(Guid contactId, string? memo) =>
+        store.Atomic(() => store.Exec(
+            "UPDATE contacts SET memo = $memo WHERE id = $id;",
+            ("$id", contactId.ToString()), ("$memo", (object?)CleanMemo(memo) ?? DBNull.Value)) > 0);
+
+    public static string? CleanMemo(string? memo)
+    {
+        if (string.IsNullOrWhiteSpace(memo)) return null;
+        var sb = new System.Text.StringBuilder(Math.Min(memo.Length, MaxMemoLength));
+        var prevSpace = false;
+        foreach (var c in memo)
+        {
+            if (c is '\r' or '\n' or '\t')
+            {
+                if (sb.Length > 0 && !prevSpace)
+                {
+                    sb.Append(' ');
+                    prevSpace = true;
+                }
+                continue;
+            }
+            if (char.IsControl(c)) continue;
+            if (c == ' ')
+            {
+                if (sb.Length == 0 || prevSpace) continue;
+                sb.Append(' ');
+                prevSpace = true;
+            }
+            else
+            {
+                sb.Append(c);
+                prevSpace = false;
+            }
+        }
+        var cleaned = sb.ToString().Trim();
+        if (cleaned.Length == 0) return null;
+        return cleaned.Length <= MaxMemoLength ? cleaned : cleaned[..MaxMemoLength].TrimEnd();
+    }
+
     /// <summary>
     /// Per contact, the name of the category most of its open tasks carry (ties: first by name). A contact with no
     /// categorised open task is absent.
@@ -149,7 +195,7 @@ public sealed class ContactStore(TaskStore store)
         r => new NotSamePair(Guid.Parse(r.GetString(0)), Guid.Parse(r.GetString(1)), TaskStore.ReadTime(r, 2)!.Value));
 
     private IReadOnlyList<Contact> Query(string where, params (string Name, object Value)[] args) => Read(
-        $"SELECT {Columns}, {OrgColumns} FROM contacts {where} ORDER BY created_at, display_name COLLATE NOCASE, id;",
+        $"SELECT {Columns}, {OrgColumns}, memo FROM contacts {where} ORDER BY created_at, display_name COLLATE NOCASE, id;",
         r => new Contact
         {
             Id = Guid.Parse(r.GetString(0)),
@@ -165,6 +211,7 @@ public sealed class ContactStore(TaskStore store)
             Company = r.IsDBNull(10) ? null : r.GetString(10),
             ManagerAddress = r.IsDBNull(11) ? null : r.GetString(11),
             OrgCheckedAt = TaskStore.ReadTime(r, 12),
+            Memo = r.IsDBNull(13) ? null : r.GetString(13),
         },
         args);
 

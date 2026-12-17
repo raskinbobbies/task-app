@@ -1,0 +1,197 @@
+using TaskApp.Core;
+using TaskApp.Ui.Contacts;
+
+namespace TaskApp.Ui.Tests;
+
+/// <summary>The Contacts mindmap: its layout model and the page's Map mode.</summary>
+public class ContactsMapTests : IDisposable
+{
+    private readonly Harness _h = new(new CoreOptions { TrackWaiting = true });
+
+    public void Dispose() => _h.Dispose();
+
+    private Contact Add(string name, string? department = null, string? manager = null, string? company = null)
+    {
+        var contacts = new ContactStore(_h.Store);
+        var c = new Contact { Id = Guid.NewGuid(), DisplayName = name, CreatedAt = Harness.Wed10am, UpdatedAt = Harness.Wed10am };
+        contacts.Add(c);
+        contacts.AddKey(new ContactKey(c.Id, ContactKeyKind.Address, Address(name), ContactKeyOrigin.Auto, Harness.Wed10am));
+        contacts.SetOrgInfo(c.Id, department, null, company, manager, Harness.Wed10am);
+        return c;
+    }
+
+    private static string Address(string name) => $"{name.ToLowerInvariant()}@example.test";
+
+    private async Task<ContactsPageViewModel> OpenMap()
+    {
+        var vm = new ContactsPageViewModel(_h.Core);
+        await vm.OpenAsync();
+        vm.ViewMode = ContactViewMode.Map;
+        return vm;
+    }
+
+    private static MapNode Node(ContactsPageViewModel vm, string title) => vm.Map.Nodes.Single(n => n.Title == title);
+
+    [Fact]
+    public async Task Team_tree_has_company_root_groups_and_reports_below_their_manager()
+    {
+        Add("Ben", "Finance", company: "Contoso");
+        Add("Ana", "Finance", Address("Ben"), "Contoso");
+        Add("Cy", "Finance", Address("Ana"));
+        Add("Dev", "Legal");
+        var vm = await OpenMap();
+
+        var root = vm.Map.Nodes[0];
+        var finance = Node(vm, "Finance");
+        var legal = Node(vm, "Legal");
+        var ben = Node(vm, "Ben");
+        var ana = Node(vm, "Ana");
+        var cy = Node(vm, "Cy");
+
+        Assert.Equal((MapNodeKind.Root, "Contoso"), (root.Kind, root.Title));
+        Assert.Equal(["Finance", "Legal"], root.Children.Select(n => n.Title));
+        Assert.Equal("3 people", finance.Subtitle);
+        Assert.True(finance.Height >= 80);
+        Assert.Equal(["Ben"], finance.Children.Select(n => n.Title));
+        Assert.Equal(["Ana"], ben.Children.Select(n => n.Title));
+        Assert.Equal(["Cy"], ana.Children.Select(n => n.Title));
+
+        // Top-to-bottom vertical layers: Root -> Groups -> Manager -> Direct reports.
+        Assert.Equal(0, root.Y);
+        Assert.True(finance.Y > root.Y + root.Height);
+        Assert.Equal(finance.Y, legal.Y);
+        Assert.True(legal.X > finance.X + finance.Width);
+        Assert.True(ben.Y > finance.Y + finance.Height);
+        Assert.True(ana.Y > ben.Y + ben.Height);
+        Assert.True(cy.Y > ana.Y + ana.Height);
+
+        // Parent cards are horizontally centered over their subtree.
+        Assert.Equal(vm.Map.Width / 2, root.X + root.Width / 2, precision: 2);
+        Assert.Equal(ben.X + ben.Width / 2, finance.X + finance.Width / 2, precision: 2);
+        Assert.Equal(ana.X + ana.Width / 2, ben.X + ben.Width / 2, precision: 2);
+
+        Assert.Equal(vm.Map.Nodes.Count - 1, vm.Map.Edges.Count);
+        Assert.All(vm.Map.Edges, e => { Assert.Contains(" C ", e.Data); Assert.False(e.Dashed); });
+    }
+
+    [Fact]
+    public async Task Cards_never_overlap_and_stay_inside_the_canvas()
+    {
+        Add("Ben", "Finance");
+        for (var i = 0; i < 4; i++) Add($"P{i}", i < 3 ? "Finance" : "Legal", i < 3 ? Address("Ben") : null);
+        var map = (await OpenMap()).Map;
+        Assert.All(map.Nodes, n => Assert.True(n.X >= 0 && n.Y >= 0 && n.X + n.Width <= map.Width && n.Y + n.Height <= map.Height));
+        for (var i = 0; i < map.Nodes.Count; i++)
+        {
+            for (var j = i + 1; j < map.Nodes.Count; j++)
+            {
+                var (a, b) = (map.Nodes[i], map.Nodes[j]);
+                var separated = a.X + a.Width <= b.X || b.X + b.Width <= a.X || a.Y + a.Height <= b.Y || b.Y + b.Height <= a.Y;
+                Assert.True(separated, $"Cards '{a.Title}' and '{b.Title}' overlap");
+            }
+        }
+    }
+
+    [Fact]
+    public async Task A_manager_cycle_draws_everyone_once()
+    {
+        Add("Ana", "Ops", Address("Ben"));
+        Add("Ben", "Ops", Address("Cy"));
+        Add("Cy", "Ops", Address("Ana"));
+        var vm = await OpenMap();
+        Assert.Equal(["Ana", "Ben", "Cy"], vm.Map.Nodes.Where(n => n.Kind == MapNodeKind.Person).Select(n => n.Title).Order());
+        Assert.Single(Node(vm, "Ops").Children);
+    }
+
+    [Fact]
+    public async Task An_untracked_manager_is_one_dashed_ghost_above_their_reports()
+    {
+        Add("Ana", "Ops", "dana.lee2@example.test");
+        Add("Ben", "Ops", "dana.lee2@example.test");
+        var vm = await OpenMap();
+        var ghost = vm.Map.Nodes.Single(n => n.IsGhost);
+        Assert.Equal(("Dana Lee", ContactsMapLayout.GhostSubtitle), (ghost.Title, ghost.Subtitle));
+        Assert.Equal(["Ana", "Ben"], ghost.Children.Select(n => n.Title));
+        Assert.Equal(2, vm.Map.Edges.Count(e => e.Dashed));
+        // A manager who is tracked but filtered out is not a ghost.
+        Add("Cy", "Ops");
+        Add("Eve", "Ops", Address("Cy"));
+        await vm.RefreshAsync();
+        vm.SearchText = "Eve";
+        Assert.DoesNotContain(vm.Map.Nodes, n => n.IsGhost || n.Title == "Cy");
+    }
+
+    [Fact]
+    public async Task Topic_tree_has_no_reporting_chain_or_ghosts()
+    {
+        Add("Ana", "Ops", "boss@example.test");
+        var vm = await OpenMap();
+        vm.GroupMode = ContactGroupMode.Topic;
+        Assert.Equal(["Topics", "Uncategorized", "Ana"], vm.Map.Nodes.Select(n => n.Title));
+    }
+
+    [Fact]
+    public async Task Map_is_empty_without_contacts_defaults_to_team_grouping_and_List_comes_back_ungrouped()
+    {
+        var vm = await OpenMap();
+        Assert.Empty(vm.Map.Nodes);
+        Assert.True(vm.IsEmpty);
+        Add("Ana", "Ops");
+        await vm.RefreshAsync();
+        Assert.Equal("Group: Team / Org", vm.GroupLabel);
+        vm.ViewMode = ContactViewMode.List;
+        Assert.Equal("Group: None", vm.GroupLabel);
+        Assert.False(Assert.Single(vm.Rows).HasHeader);
+        Assert.Empty(vm.Map.Nodes);
+    }
+
+    [Fact]
+    public async Task Selecting_a_person_fills_the_inspector_and_saves_the_memo()
+    {
+        var ana = Add("Ana", "Ops");
+        var vm = await OpenMap();
+        await vm.SelectNodeCommand.ExecuteAsync(Node(vm, "Ops"));
+        Assert.False(vm.HasSelection);
+        await vm.SelectNodeCommand.ExecuteAsync(Node(vm, "Ana"));
+        Assert.True(vm.HasSelectedRow);
+        vm.InspectorMemo = "  Out on Fridays  ";
+        await vm.SaveInspectorMemoCommand.ExecuteAsync(null);
+        Assert.Equal("Out on Fridays", _h.Service.ContactsWithKeys().Single(c => c.Contact.Id == ana.Id).Contact.Memo);
+        Assert.Equal("Out on Fridays", Node(vm, "Ana").Memo);
+        Assert.Equal("Out on Fridays", vm.InspectorMemo);
+        Assert.True(Node(vm, "Ana").IsSelected);
+
+        // Clearing the memo with whitespace syncs InspectorMemo back to empty.
+        vm.InspectorMemo = "   ";
+        await vm.SaveInspectorMemoCommand.ExecuteAsync(null);
+        Assert.Null(_h.Service.ContactsWithKeys().Single(c => c.Contact.Id == ana.Id).Contact.Memo);
+        Assert.Equal(string.Empty, vm.InspectorMemo);
+    }
+
+    [Fact]
+    public async Task Switching_to_Map_cancels_open_inline_list_memo_edit()
+    {
+        Add("Ana", "Ops");
+        var vm = new ContactsPageViewModel(_h.Core);
+        await vm.OpenAsync();
+        await vm.BeginEditMemoCommand.ExecuteAsync(Assert.Single(vm.Rows));
+        Assert.True(vm.IsEditingAnyMemo);
+
+        vm.ViewMode = ContactViewMode.Map;
+        Assert.False(vm.IsEditingAnyMemo);
+    }
+
+    [Fact]
+    public async Task Tracking_a_ghost_manager_adds_and_selects_them_in_their_reports_team()
+    {
+        Add("Ana", "Ops", "dana.lee@example.test");
+        var vm = await OpenMap();
+        await vm.TrackManagerCommand.ExecuteAsync(vm.Map.Nodes.Single(n => n.IsGhost));
+        var dana = _h.Service.ContactsWithKeys().Single(c => c.Contact.DisplayName == "Dana Lee");
+        Assert.Contains(dana.Keys, k => k.Value == "dana.lee@example.test");
+        Assert.DoesNotContain(vm.Map.Nodes, n => n.IsGhost);
+        Assert.Equal(dana.Contact.Id, vm.SelectedRow?.Id);
+        Assert.Equal(["Dana Lee"], Node(vm, "Ops").Children.Select(n => n.Title));
+        Assert.Equal(["Ana"], Node(vm, "Dana Lee").Children.Select(n => n.Title));
+    }
+}

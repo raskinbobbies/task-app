@@ -29,6 +29,9 @@ public sealed record Contact
 
     /// <summary>When the org details were last looked up. Null means never.</summary>
     public DateTimeOffset? OrgCheckedAt { get; init; }
+
+    /// <summary>Owner's short personal note about this contact. Written only by <see cref="ContactStore.SetMemo"/>.</summary>
+    public string? Memo { get; init; }
 }
 
 public enum ContactKeyKind

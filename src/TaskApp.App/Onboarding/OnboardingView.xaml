@@ -3,10 +3,29 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:ui="clr-namespace:TaskApp.App.Controls"
              xmlns:vm="clr-namespace:TaskApp.Ui.Onboarding;assembly=TaskApp.Ui"
-             Background="{DynamicResource Brush.Bg}"
+             Background="Transparent"
              AutomationProperties.AutomationId="OnboardingView" AutomationProperties.Name="Setup guide">
     <UserControl.Resources>
         <BooleanToVisibilityConverter x:Key="BoolVisible"/>
+
+        <Style x:Key="Onboarding.ScrimPath" TargetType="Path">
+            <Setter Property="Fill" Value="{DynamicResource Brush.Scrim}"/>
+            <Setter Property="Opacity" Value="1"/>
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding Path=(SystemParameters.HighContrast)}" Value="True">
+                    <Setter Property="Opacity" Value="0.72"/>
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+
+        <Style x:Key="Onboarding.SpotlightRing" TargetType="Border">
+            <Setter Property="BorderBrush" Value="{DynamicResource Brush.Accent}"/>
+            <Setter Property="BorderThickness" Value="2"/>
+            <Setter Property="CornerRadius" Value="10"/>
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="IsHitTestVisible" Value="False"/>
+            <Setter Property="SnapsToDevicePixels" Value="True"/>
+        </Style>
 
         <Style x:Key="Onboarding.StepBar" TargetType="Border">
             <Setter Property="Height" Value="4"/>
@@ -19,29 +38,32 @@
             </Style.Triggers>
         </Style>
 
-        <Style x:Key="Onboarding.TourCard" TargetType="Border">
-            <Setter Property="Background" Value="{DynamicResource Brush.Bg}"/>
-            <Setter Property="BorderBrush" Value="{DynamicResource Brush.Line}"/>
+        <Style x:Key="Onboarding.TourHost" TargetType="Grid">
+            <Setter Property="MaxWidth" Value="420"/>
+            <Setter Property="MinWidth" Value="340"/>
+        </Style>
+
+        <Style x:Key="Onboarding.SpotlightCard" TargetType="Border">
+            <Setter Property="Background" Value="{DynamicResource Brush.Card}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource Brush.AccentBorder}"/>
             <Setter Property="BorderThickness" Value="1"/>
-            <Setter Property="CornerRadius" Value="{StaticResource Radius.Control}"/>
-            <Setter Property="Padding" Value="14,12"/>
-            <Setter Property="Margin" Value="4"/>
+            <Setter Property="CornerRadius" Value="{StaticResource Radius.Card}"/>
+            <Setter Property="Padding" Value="22,18"/>
             <Style.Triggers>
                 <DataTrigger Binding="{Binding Path=(SystemParameters.HighContrast)}" Value="True">
                     <Setter Property="BorderBrush" Value="{DynamicResource Brush.Stroke}"/>
+                    <Setter Property="BorderThickness" Value="2"/>
                 </DataTrigger>
             </Style.Triggers>
         </Style>
 
-        <Style x:Key="Onboarding.TourIconPill" TargetType="Border">
+        <Style x:Key="Onboarding.TourBadge" TargetType="Border">
             <Setter Property="Background" Value="{DynamicResource Brush.AccentSoft}"/>
-            <Setter Property="BorderBrush" Value="{DynamicResource Brush.AccentSoft}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource Brush.AccentBorder}"/>
             <Setter Property="BorderThickness" Value="1"/>
             <Setter Property="CornerRadius" Value="{StaticResource Radius.Small}"/>
-            <Setter Property="Width" Value="30"/>
-            <Setter Property="Height" Value="30"/>
-            <Setter Property="HorizontalAlignment" Value="Left"/>
-            <Setter Property="Margin" Value="0,0,0,10"/>
+            <Setter Property="Padding" Value="8,3"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
             <Style.Triggers>
                 <DataTrigger Binding="{Binding Path=(SystemParameters.HighContrast)}" Value="True">
                     <Setter Property="BorderBrush" Value="{DynamicResource Brush.Accent}"/>
@@ -56,7 +78,7 @@
             <Setter Property="BorderThickness" Value="1"/>
             <Setter Property="FontSize" Value="{DynamicResource Font.Small}"/>
             <Setter Property="FontWeight" Value="Medium"/>
-            <Setter Property="MinHeight" Value="46"/>
+            <Setter Property="MinHeight" Value="64"/>
             <Setter Property="Padding" Value="14,10"/>
             <Setter Property="Margin" Value="4"/>
             <Setter Property="Cursor" Value="Hand"/>
@@ -68,7 +90,7 @@
                             <Border x:Name="Chrome" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
                                     BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="{StaticResource Radius.Control}"/>
                             <Border x:Name="Wash" Background="{TemplateBinding Foreground}" CornerRadius="{StaticResource Radius.Control}" Opacity="0"/>
-                            <ContentPresenter Margin="{TemplateBinding Padding}" VerticalAlignment="Center" HorizontalAlignment="Left"/>
+                            <ContentPresenter Margin="{TemplateBinding Padding}" VerticalAlignment="Center" HorizontalAlignment="Stretch"/>
                         </Grid>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
@@ -95,6 +117,21 @@
                     </ControlTemplate>
                 </Setter.Value>
             </Setter>
+        </Style>
+
+        <Style x:Key="Onboarding.OptionMeta" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="{DynamicResource Font.Caption}"/>
+            <Setter Property="LineHeight" Value="{DynamicResource Line.Caption}"/>
+            <Setter Property="FontWeight" Value="Normal"/>
+            <Setter Property="Foreground" Value="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}"/>
+            <Setter Property="Opacity" Value="0.78"/>
+            <Setter Property="TextWrapping" Value="Wrap"/>
+            <Setter Property="Margin" Value="0,3,0,0"/>
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding Path=(SystemParameters.HighContrast)}" Value="True">
+                    <Setter Property="Opacity" Value="1"/>
+                </DataTrigger>
+            </Style.Triggers>
         </Style>
 
         <Style x:Key="Onboarding.Switch" TargetType="ToggleButton">
@@ -175,146 +212,188 @@
         </Style>
     </UserControl.Resources>
 
-    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
-        <Grid Margin="24" VerticalAlignment="Center" HorizontalAlignment="Center" MaxWidth="560" MinWidth="400">
-            <Border Style="{StaticResource Card.Shadow}"/>
-            <Border Style="{StaticResource Card}" Padding="28,24">
-                <StackPanel>
-                    <DockPanel Margin="0,0,0,12">
-                        <Button DockPanel.Dock="Right" Style="{StaticResource Button.Link}" Content="Skip setup"
-                                Command="{Binding SkipCommand}" VerticalAlignment="Center" AutomationProperties.AutomationId="Onboarding.Skip"/>
-                        <TextBlock Style="{StaticResource Text.Label}" Text="{Binding StepIndicator}" VerticalAlignment="Center"
-                                   AutomationProperties.AutomationId="Onboarding.StepIndicator"/>
-                    </DockPanel>
-
-                    <Grid Margin="0,0,0,22">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*"/><ColumnDefinition Width="6"/>
-                            <ColumnDefinition Width="*"/><ColumnDefinition Width="6"/>
-                            <ColumnDefinition Width="*"/><ColumnDefinition Width="6"/>
-                            <ColumnDefinition Width="*"/>
-                        </Grid.ColumnDefinitions>
-                        <Border Grid.Column="0" Style="{StaticResource Onboarding.StepBar}" Tag="True"/>
-                        <Border Grid.Column="2" Style="{StaticResource Onboarding.StepBar}" Tag="{Binding IsStep2OrLater}"/>
-                        <Border Grid.Column="4" Style="{StaticResource Onboarding.StepBar}" Tag="{Binding IsStep3OrLater}"/>
-                        <Border Grid.Column="6" Style="{StaticResource Onboarding.StepBar}" Tag="{Binding IsStep4OrLater}"/>
-                    </Grid>
-
-                    <!-- Step 1: Quick tour -->
-                    <StackPanel Visibility="{Binding IsStep1, Converter={StaticResource BoolVisible}}" AutomationProperties.AutomationId="Onboarding.Step1">
-                        <TextBlock Style="{StaticResource Text.Heading}" Text="Welcome to Task"/>
-                        <TextBlock Style="{StaticResource Text.Muted}" Margin="0,6,0,16" Text="Here’s a quick tour of how Task keeps your work organized locally on your PC."/>
-                        <UniformGrid Columns="2" Margin="-4,0,-4,20">
-                            <Border Style="{StaticResource Onboarding.TourCard}">
-                                <StackPanel>
-                                    <Border Style="{StaticResource Onboarding.TourIconPill}">
-                                        <ui:Icon Data="{StaticResource Icon.CircleDot}" Size="16" Foreground="{DynamicResource Brush.Accent}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                                    </Border>
-                                    <TextBlock Text="Now &amp; Triage banner" FontWeight="SemiBold" FontSize="{DynamicResource Font.Small}" Foreground="{DynamicResource Brush.Ink}" TextWrapping="Wrap" Margin="0,0,0,4"/>
-                                    <TextBlock Style="{StaticResource Text.Muted}" FontSize="{DynamicResource Font.Small}" Text="Your top task front and center, with a banner whenever new Outlook asks arrive to triage."/>
-                                </StackPanel>
-                            </Border>
-                            <Border Style="{StaticResource Onboarding.TourCard}">
-                                <StackPanel>
-                                    <Border Style="{StaticResource Onboarding.TourIconPill}">
-                                        <ui:Icon Data="{StaticResource Icon.Calendar}" Size="16" Foreground="{DynamicResource Brush.Accent}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                                    </Border>
-                                    <TextBlock Text="Today’s plan &amp; Meetings" FontWeight="SemiBold" FontSize="{DynamicResource Font.Small}" Foreground="{DynamicResource Brush.Ink}" TextWrapping="Wrap" Margin="0,0,0,4"/>
-                                    <TextBlock Style="{StaticResource Text.Muted}" FontSize="{DynamicResource Font.Small}" Text="Drag tasks around your fixed calendar meetings to shape the day."/>
-                                </StackPanel>
-                            </Border>
-                            <Border Style="{StaticResource Onboarding.TourCard}">
-                                <StackPanel>
-                                    <Border Style="{StaticResource Onboarding.TourIconPill}">
-                                        <ui:Icon Data="{StaticResource Icon.Clock}" Size="16" Foreground="{DynamicResource Brush.Accent}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                                    </Border>
-                                    <TextBlock Text="Waiting on &amp; Sent mail" FontWeight="SemiBold" FontSize="{DynamicResource Font.Small}" Foreground="{DynamicResource Brush.Ink}" TextWrapping="Wrap" Margin="0,0,0,4"/>
-                                    <TextBlock Style="{StaticResource Text.Muted}" FontSize="{DynamicResource Font.Small}" Text="Asks you send to others are tracked automatically so nothing slips."/>
-                                </StackPanel>
-                            </Border>
-                            <Border Style="{StaticResource Onboarding.TourCard}">
-                                <StackPanel>
-                                    <Border Style="{StaticResource Onboarding.TourIconPill}">
-                                        <ui:Icon Data="{StaticResource Icon.Sparkles}" Size="16" Foreground="{DynamicResource Brush.Accent}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                                    </Border>
-                                    <TextBlock Text="Categories &amp; Ask Copilot" FontWeight="SemiBold" FontSize="{DynamicResource Font.Small}" Foreground="{DynamicResource Brush.Ink}" TextWrapping="Wrap" Margin="0,0,0,4"/>
-                                    <TextBlock Style="{StaticResource Text.Muted}" FontSize="{DynamicResource Font.Small}" Text="Organize with custom categories that Task learns over time, or pull in Teams asks via Ask Copilot."/>
-                                </StackPanel>
-                            </Border>
-                        </UniformGrid>
-                        <DockPanel>
-                            <Button x:Name="Step1NextButton" DockPanel.Dock="Right" Style="{StaticResource Button.Primary}" Content="Get started →" Command="{Binding NextCommand}" AutomationProperties.AutomationId="Onboarding.Next"/>
-                            <Grid/>
-                        </DockPanel>
-                    </StackPanel>
-
-                    <!-- Step 2: Mail lookback -->
-                    <StackPanel Visibility="{Binding IsStep2, Converter={StaticResource BoolVisible}}" AutomationProperties.AutomationId="Onboarding.Step2">
-                        <TextBlock Style="{StaticResource Text.Heading}" Text="How far back should Task scan mail?"/>
-                        <TextBlock Style="{StaticResource Text.Muted}" Margin="0,6,0,16" Text="Choose how much of your recent Outlook Inbox to check on first launch."/>
-                        <UniformGrid Columns="2" Margin="-4,0,-4,16">
-                            <RadioButton Style="{StaticResource Onboarding.OptionCard}" GroupName="Lookback" Content="3 days" IsChecked="{Binding IsLookback3}" AutomationProperties.AutomationId="Onboarding.Lookback.3"/>
-                            <RadioButton Style="{StaticResource Onboarding.OptionCard}" GroupName="Lookback" Content="7 days (Recommended)" IsChecked="{Binding IsLookback7}" AutomationProperties.AutomationId="Onboarding.Lookback.7"/>
-                            <RadioButton Style="{StaticResource Onboarding.OptionCard}" GroupName="Lookback" Content="14 days" IsChecked="{Binding IsLookback14}" AutomationProperties.AutomationId="Onboarding.Lookback.14"/>
-                            <RadioButton Style="{StaticResource Onboarding.OptionCard}" GroupName="Lookback" Content="30 days" IsChecked="{Binding IsLookback30}" AutomationProperties.AutomationId="Onboarding.Lookback.30"/>
-                        </UniformGrid>
-                        <Border Background="{DynamicResource Brush.Bg}" BorderBrush="{DynamicResource Brush.Line}" BorderThickness="1" CornerRadius="{StaticResource Radius.Control}" Padding="12,10" Margin="0,0,0,22">
-                            <DockPanel>
-                                <ui:Icon DockPanel.Dock="Left" Data="{StaticResource Icon.Info}" Size="16" Margin="0,2,10,0" VerticalAlignment="Top" Foreground="{DynamicResource Brush.Muted}"/>
-                                <TextBlock Style="{StaticResource Text.Muted}" FontSize="{DynamicResource Font.Small}" Text="{x:Static vm:OnboardingViewModel.LocalPrivacyNote}"/>
+    <Grid>
+        <!-- Live 5-stop Spotlight Tour with real cutout mask + accent ring over the actual app screens -->
+        <Grid Visibility="{Binding IsTourActive, Converter={StaticResource BoolVisible}}" AutomationProperties.AutomationId="Onboarding.Tour">
+            <!-- Transparent hit-test shield blocks clicks inside the cutout hole from reaching background controls. -->
+            <Border Background="Transparent" IsHitTestVisible="True"/>
+            <Path x:Name="SpotlightScrim" Style="{StaticResource Onboarding.ScrimPath}" IsHitTestVisible="True"/>
+            <Canvas x:Name="SpotlightCanvas">
+                <Border x:Name="SpotlightRing" Style="{StaticResource Onboarding.SpotlightRing}" Visibility="Collapsed"
+                        AutomationProperties.AutomationId="Onboarding.SpotlightRing"/>
+                <Grid x:Name="TourHost" Style="{StaticResource Onboarding.TourHost}">
+                    <Border Style="{StaticResource Card.Shadow}"/>
+                    <Border Style="{StaticResource Onboarding.SpotlightCard}">
+                        <StackPanel>
+                            <DockPanel Margin="0,0,0,12">
+                                <Button DockPanel.Dock="Right" Style="{StaticResource Button.Link}" Content="Skip tour"
+                                        Command="{Binding SkipTourCommand}" VerticalAlignment="Center" AutomationProperties.AutomationId="Onboarding.SkipTour"/>
+                                <Border Style="{StaticResource Onboarding.TourBadge}" HorizontalAlignment="Left">
+                                    <TextBlock Text="{Binding StepIndicator}" FontSize="{DynamicResource Font.Caption}" FontWeight="SemiBold"
+                                               Foreground="{DynamicResource Brush.Accent}" AutomationProperties.AutomationId="Onboarding.Tour.Indicator"/>
+                                </Border>
                             </DockPanel>
-                        </Border>
-                        <DockPanel>
-                            <Button DockPanel.Dock="Left" Style="{StaticResource Button.Secondary}" Content="← Back" Command="{Binding BackCommand}" AutomationProperties.AutomationId="Onboarding.Step2.Back"/>
-                            <Button x:Name="Step2NextButton" DockPanel.Dock="Right" Style="{StaticResource Button.Primary}" Content="Next →" Command="{Binding NextCommand}" AutomationProperties.AutomationId="Onboarding.Step2.Next"/>
-                            <Grid/>
-                        </DockPanel>
-                    </StackPanel>
 
-                    <!-- Step 3: Pair with Focus -->
-                    <StackPanel Visibility="{Binding IsStep3, Converter={StaticResource BoolVisible}}" AutomationProperties.AutomationId="Onboarding.Step3">
-                        <TextBlock Style="{StaticResource Text.Heading}" Text="Pair with Focus (optional)"/>
-                        <TextBlock Style="{StaticResource Text.Muted}" Margin="0,6,0,16" Text="{x:Static vm:OnboardingViewModel.FocusIntro}"/>
-                        <Border Style="{StaticResource Onboarding.StatusPill}" Margin="0,0,0,14" AutomationProperties.AutomationId="Onboarding.FocusStatus">
-                            <TextBlock Style="{StaticResource Onboarding.StatusText}" Text="{Binding FocusStatusText}"/>
-                        </Border>
-                        <Button Style="{StaticResource Button.Secondary}" HorizontalAlignment="Left" Margin="0,0,0,18"
-                                ui:ButtonIcon.Data="{StaticResource Icon.ExternalLink}" Content="Download Focus"
-                                Command="{Binding DownloadFocusCommand}" AutomationProperties.AutomationId="Onboarding.DownloadFocus"/>
-                        <Border Background="{DynamicResource Brush.Bg}" BorderBrush="{DynamicResource Brush.Line}" BorderThickness="1" CornerRadius="{StaticResource Radius.Control}" Padding="14,8" Margin="0,0,0,22">
-                            <ToggleButton Style="{StaticResource Onboarding.Switch}" Content="Enable Focus bridge" IsChecked="{Binding EnableFocusBridge}" AutomationProperties.AutomationId="Onboarding.EnableFocusBridge"/>
-                        </Border>
-                        <DockPanel>
-                            <Button DockPanel.Dock="Left" Style="{StaticResource Button.Secondary}" Content="← Back" Command="{Binding BackCommand}" AutomationProperties.AutomationId="Onboarding.Step3.Back"/>
-                            <Button x:Name="Step3NextButton" DockPanel.Dock="Right" Style="{StaticResource Button.Primary}" Content="Next →" Command="{Binding NextCommand}" AutomationProperties.AutomationId="Onboarding.Step3.Next"/>
-                            <Grid/>
-                        </DockPanel>
-                    </StackPanel>
+                            <Grid Margin="0,0,0,16">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/><ColumnDefinition Width="6"/>
+                                    <ColumnDefinition Width="*"/><ColumnDefinition Width="6"/>
+                                    <ColumnDefinition Width="*"/><ColumnDefinition Width="6"/>
+                                    <ColumnDefinition Width="*"/><ColumnDefinition Width="6"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <Border Grid.Column="0" Style="{StaticResource Onboarding.StepBar}" Tag="True"/>
+                                <Border Grid.Column="2" Style="{StaticResource Onboarding.StepBar}" Tag="{Binding IsTourStop2OrLater}"/>
+                                <Border Grid.Column="4" Style="{StaticResource Onboarding.StepBar}" Tag="{Binding IsTourStop3OrLater}"/>
+                                <Border Grid.Column="6" Style="{StaticResource Onboarding.StepBar}" Tag="{Binding IsTourStop4OrLater}"/>
+                                <Border Grid.Column="8" Style="{StaticResource Onboarding.StepBar}" Tag="{Binding IsTourStop5OrLater}"/>
+                            </Grid>
 
-                    <!-- Step 4: Summary & Start -->
-                    <StackPanel Visibility="{Binding IsStep4, Converter={StaticResource BoolVisible}}" AutomationProperties.AutomationId="Onboarding.Step4">
-                        <TextBlock Style="{StaticResource Text.Heading}" Text="You’re all set"/>
-                        <TextBlock Style="{StaticResource Text.Muted}" Margin="0,6,0,16" Text="Here’s how Task will start. You can change any of this in Settings anytime."/>
-                        <Border Background="{DynamicResource Brush.Bg}" BorderBrush="{DynamicResource Brush.Line}" BorderThickness="1" CornerRadius="{StaticResource Radius.Control}" Padding="14,12" Margin="0,0,0,22">
-                            <StackPanel>
-                                <DockPanel Margin="0,0,0,8">
-                                    <ui:Icon DockPanel.Dock="Left" Data="{StaticResource Icon.Check}" Size="16" Margin="0,2,10,0" VerticalAlignment="Top" Foreground="{DynamicResource Brush.Accent}"/>
-                                    <TextBlock Text="{Binding LookbackSummary}" TextWrapping="Wrap" Foreground="{DynamicResource Brush.Ink}" FontSize="{DynamicResource Font.Small}" AutomationProperties.AutomationId="Onboarding.Summary.Lookback"/>
-                                </DockPanel>
-                                <DockPanel>
-                                    <ui:Icon DockPanel.Dock="Left" Data="{StaticResource Icon.Check}" Size="16" Margin="0,2,10,0" VerticalAlignment="Top" Foreground="{DynamicResource Brush.Accent}"/>
-                                    <TextBlock Text="{Binding FocusSummary}" TextWrapping="Wrap" Foreground="{DynamicResource Brush.Ink}" FontSize="{DynamicResource Font.Small}" AutomationProperties.AutomationId="Onboarding.Summary.Focus"/>
-                                </DockPanel>
-                            </StackPanel>
-                        </Border>
-                        <DockPanel>
-                            <Button DockPanel.Dock="Left" Style="{StaticResource Button.Secondary}" Content="← Back" Command="{Binding BackCommand}" AutomationProperties.AutomationId="Onboarding.Step4.Back"/>
-                            <Button x:Name="Step4FinishButton" DockPanel.Dock="Right" Style="{StaticResource Button.Primary}" Content="Start scanning" Command="{Binding FinishCommand}" AutomationProperties.AutomationId="Onboarding.Finish"/>
-                            <Grid/>
-                        </DockPanel>
-                    </StackPanel>
-                </StackPanel>
-            </Border>
+                            <TextBlock Style="{StaticResource Text.Subtitle}" FontWeight="SemiBold" Text="{Binding TourTitle}"
+                                       TextWrapping="Wrap" AutomationProperties.AutomationId="Onboarding.Tour.Title"/>
+                            <TextBlock Style="{StaticResource Text.Muted}" Margin="0,8,0,20" Text="{Binding TourBody}"
+                                       TextWrapping="Wrap" AutomationProperties.AutomationId="Onboarding.Tour.Body"/>
+
+                            <DockPanel>
+                                <Button DockPanel.Dock="Left" Style="{StaticResource Button.Secondary}" Content="← Back" Margin="0,0,10,0"
+                                        Command="{Binding BackCommand}" Visibility="{Binding CanGoBack, Converter={StaticResource BoolVisible}}"
+                                        AutomationProperties.AutomationId="Onboarding.Tour.Back"/>
+                                <Button x:Name="TourNextButton" DockPanel.Dock="Right" Style="{StaticResource Button.Primary}" Content="Next →"
+                                        Command="{Binding NextCommand}" AutomationProperties.AutomationId="Onboarding.Tour.Next"/>
+                                <Button Style="{StaticResource Button.Link}" Content="Skip setup" HorizontalAlignment="Left" VerticalAlignment="Center"
+                                        Command="{Binding SkipCommand}" AutomationProperties.AutomationId="Onboarding.Tour.Skip"/>
+                            </DockPanel>
+                        </StackPanel>
+                    </Border>
+                </Grid>
+            </Canvas>
         </Grid>
-    </ScrollViewer>
+
+        <!-- Opaque backdrop during centered Setup (Steps 1-3) -->
+        <Border Background="{DynamicResource Brush.Bg}" Visibility="{Binding IsSetupActive, Converter={StaticResource BoolVisible}}" IsHitTestVisible="True"/>
+
+        <!-- Centered Setup card (Steps 1-3) -->
+        <ScrollViewer Visibility="{Binding IsSetupActive, Converter={StaticResource BoolVisible}}"
+                      VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False"
+                      AutomationProperties.AutomationId="Onboarding.Setup">
+            <Grid Margin="24" VerticalAlignment="Center" HorizontalAlignment="Center" MaxWidth="580" MinWidth="420">
+                <Border Style="{StaticResource Card.Shadow}"/>
+                <Border Style="{StaticResource Card}" Padding="28,24">
+                    <StackPanel>
+                        <DockPanel Margin="0,0,0,12">
+                            <Button DockPanel.Dock="Right" Style="{StaticResource Button.Link}" Content="Skip setup"
+                                    Command="{Binding SkipCommand}" VerticalAlignment="Center" AutomationProperties.AutomationId="Onboarding.Skip"/>
+                            <TextBlock Style="{StaticResource Text.Label}" Text="{Binding StepIndicator}" VerticalAlignment="Center"
+                                       AutomationProperties.AutomationId="Onboarding.StepIndicator"/>
+                        </DockPanel>
+
+                        <Grid Margin="0,0,0,22">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/><ColumnDefinition Width="6"/>
+                                <ColumnDefinition Width="*"/><ColumnDefinition Width="6"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <Border Grid.Column="0" Style="{StaticResource Onboarding.StepBar}" Tag="True"/>
+                            <Border Grid.Column="2" Style="{StaticResource Onboarding.StepBar}" Tag="{Binding IsSetupStep2OrLater}"/>
+                            <Border Grid.Column="4" Style="{StaticResource Onboarding.StepBar}" Tag="{Binding IsSetupStep3OrLater}"/>
+                        </Grid>
+
+                        <!-- Setup 1 of 3: Mail scan window with work-laptop time estimates -->
+                        <StackPanel Visibility="{Binding IsSetupStep1, Converter={StaticResource BoolVisible}}" AutomationProperties.AutomationId="Onboarding.Setup1">
+                            <TextBlock Style="{StaticResource Text.Heading}" Text="How far back should Task scan mail?"/>
+                            <TextBlock Style="{StaticResource Text.Muted}" Margin="0,6,0,16" Text="Choose how much of your recent Outlook Inbox to check on first launch."/>
+                            <UniformGrid Columns="2" Margin="-4,0,-4,16">
+                                <RadioButton Style="{StaticResource Onboarding.OptionCard}" GroupName="Lookback" IsChecked="{Binding IsLookback3}" AutomationProperties.AutomationId="Onboarding.Lookback.3">
+                                    <StackPanel>
+                                        <TextBlock Text="3 days"/>
+                                        <TextBlock Style="{StaticResource Onboarding.OptionMeta}">
+                                            <Run Text="~3–6 min" FontWeight="SemiBold"/><Run Text=" · Fastest start"/>
+                                        </TextBlock>
+                                    </StackPanel>
+                                </RadioButton>
+                                <RadioButton Style="{StaticResource Onboarding.OptionCard}" GroupName="Lookback" IsChecked="{Binding IsLookback7}" AutomationProperties.AutomationId="Onboarding.Lookback.7">
+                                    <StackPanel>
+                                        <TextBlock Text="7 days (Recommended)"/>
+                                        <TextBlock Style="{StaticResource Onboarding.OptionMeta}">
+                                            <Run Text="~8–15 min" FontWeight="SemiBold"/><Run Text=" · Good balance"/>
+                                        </TextBlock>
+                                    </StackPanel>
+                                </RadioButton>
+                                <RadioButton Style="{StaticResource Onboarding.OptionCard}" GroupName="Lookback" IsChecked="{Binding IsLookback14}" AutomationProperties.AutomationId="Onboarding.Lookback.14">
+                                    <StackPanel>
+                                        <TextBlock Text="14 days"/>
+                                        <TextBlock Style="{StaticResource Onboarding.OptionMeta}">
+                                            <Run Text="~15–30 min" FontWeight="SemiBold"/><Run Text=" · Runs quietly in background"/>
+                                        </TextBlock>
+                                    </StackPanel>
+                                </RadioButton>
+                                <RadioButton Style="{StaticResource Onboarding.OptionCard}" GroupName="Lookback" IsChecked="{Binding IsLookback30}" AutomationProperties.AutomationId="Onboarding.Lookback.30">
+                                    <StackPanel>
+                                        <TextBlock Text="30 days"/>
+                                        <TextBlock Style="{StaticResource Onboarding.OptionMeta}">
+                                            <Run Text="~30–60+ min" FontWeight="SemiBold"/><Run Text=" · Best while plugged in"/>
+                                        </TextBlock>
+                                    </StackPanel>
+                                </RadioButton>
+                            </UniformGrid>
+                            <Border Background="{DynamicResource Brush.Bg}" BorderBrush="{DynamicResource Brush.Line}" BorderThickness="1" CornerRadius="{StaticResource Radius.Control}" Padding="12,10" Margin="0,0,0,22">
+                                <DockPanel>
+                                    <ui:Icon DockPanel.Dock="Left" Data="{StaticResource Icon.Info}" Size="16" Margin="0,2,10,0" VerticalAlignment="Top" Foreground="{DynamicResource Brush.Muted}"/>
+                                    <TextBlock Style="{StaticResource Text.Muted}" FontSize="{DynamicResource Font.Small}" Text="{x:Static vm:OnboardingViewModel.LookbackEstimateNote}"/>
+                                </DockPanel>
+                            </Border>
+                            <DockPanel>
+                                <Button DockPanel.Dock="Left" Style="{StaticResource Button.Secondary}" Content="← Back" Command="{Binding BackCommand}" AutomationProperties.AutomationId="Onboarding.Setup1.Back"/>
+                                <Button x:Name="Setup1NextButton" DockPanel.Dock="Right" Style="{StaticResource Button.Primary}" Content="Next →" Command="{Binding NextCommand}" AutomationProperties.AutomationId="Onboarding.Setup1.Next"/>
+                                <Grid/>
+                            </DockPanel>
+                        </StackPanel>
+
+                        <!-- Setup 2 of 3: Pair with Focus -->
+                        <StackPanel Visibility="{Binding IsSetupStep2, Converter={StaticResource BoolVisible}}" AutomationProperties.AutomationId="Onboarding.Setup2">
+                            <TextBlock Style="{StaticResource Text.Heading}" Text="Pair with Focus (optional)"/>
+                            <TextBlock Style="{StaticResource Text.Muted}" Margin="0,6,0,16" Text="{x:Static vm:OnboardingViewModel.FocusIntro}"/>
+                            <Border Style="{StaticResource Onboarding.StatusPill}" Margin="0,0,0,14" AutomationProperties.AutomationId="Onboarding.FocusStatus">
+                                <TextBlock Style="{StaticResource Onboarding.StatusText}" Text="{Binding FocusStatusText}"/>
+                            </Border>
+                            <Button Style="{StaticResource Button.Secondary}" HorizontalAlignment="Left" Margin="0,0,0,18"
+                                    ui:ButtonIcon.Data="{StaticResource Icon.ExternalLink}" Content="Download Focus"
+                                    Command="{Binding DownloadFocusCommand}" AutomationProperties.AutomationId="Onboarding.DownloadFocus"/>
+                            <Border Background="{DynamicResource Brush.Bg}" BorderBrush="{DynamicResource Brush.Line}" BorderThickness="1" CornerRadius="{StaticResource Radius.Control}" Padding="14,8" Margin="0,0,0,22">
+                                <ToggleButton Style="{StaticResource Onboarding.Switch}" Content="Enable Focus bridge" IsChecked="{Binding EnableFocusBridge}" AutomationProperties.AutomationId="Onboarding.EnableFocusBridge"/>
+                            </Border>
+                            <DockPanel>
+                                <Button DockPanel.Dock="Left" Style="{StaticResource Button.Secondary}" Content="← Back" Command="{Binding BackCommand}" AutomationProperties.AutomationId="Onboarding.Setup2.Back"/>
+                                <Button x:Name="Setup2NextButton" DockPanel.Dock="Right" Style="{StaticResource Button.Primary}" Content="Next →" Command="{Binding NextCommand}" AutomationProperties.AutomationId="Onboarding.Setup2.Next"/>
+                                <Grid/>
+                            </DockPanel>
+                        </StackPanel>
+
+                        <!-- Setup 3 of 3: Summary & Start -->
+                        <StackPanel Visibility="{Binding IsSetupStep3, Converter={StaticResource BoolVisible}}" AutomationProperties.AutomationId="Onboarding.Setup3">
+                            <TextBlock Style="{StaticResource Text.Heading}" Text="You’re all set"/>
+                            <TextBlock Style="{StaticResource Text.Muted}" Margin="0,6,0,16" Text="Here’s how Task will start. You can change any of this in Settings anytime."/>
+                            <Border Background="{DynamicResource Brush.Bg}" BorderBrush="{DynamicResource Brush.Line}" BorderThickness="1" CornerRadius="{StaticResource Radius.Control}" Padding="14,12" Margin="0,0,0,22">
+                                <StackPanel>
+                                    <DockPanel Margin="0,0,0,8">
+                                        <ui:Icon DockPanel.Dock="Left" Data="{StaticResource Icon.Check}" Size="16" Margin="0,2,10,0" VerticalAlignment="Top" Foreground="{DynamicResource Brush.Accent}"/>
+                                        <TextBlock Text="{Binding LookbackSummary}" TextWrapping="Wrap" Foreground="{DynamicResource Brush.Ink}" FontSize="{DynamicResource Font.Small}" AutomationProperties.AutomationId="Onboarding.Summary.Lookback"/>
+                                    </DockPanel>
+                                    <DockPanel>
+                                        <ui:Icon DockPanel.Dock="Left" Data="{StaticResource Icon.Check}" Size="16" Margin="0,2,10,0" VerticalAlignment="Top" Foreground="{DynamicResource Brush.Accent}"/>
+                                        <TextBlock Text="{Binding FocusSummary}" TextWrapping="Wrap" Foreground="{DynamicResource Brush.Ink}" FontSize="{DynamicResource Font.Small}" AutomationProperties.AutomationId="Onboarding.Summary.Focus"/>
+                                    </DockPanel>
+                                </StackPanel>
+                            </Border>
+                            <DockPanel>
+                                <Button DockPanel.Dock="Left" Style="{StaticResource Button.Secondary}" Content="← Back" Command="{Binding BackCommand}" AutomationProperties.AutomationId="Onboarding.Setup3.Back"/>
+                                <Button x:Name="Setup3FinishButton" DockPanel.Dock="Right" Style="{StaticResource Button.Primary}" Content="Start scanning" Command="{Binding FinishCommand}" AutomationProperties.AutomationId="Onboarding.Finish"/>
+                                <Grid/>
+                            </DockPanel>
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
+            </Grid>
+        </ScrollViewer>
+    </Grid>
 </UserControl>
