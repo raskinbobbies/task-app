@@ -57,6 +57,7 @@ public sealed class OnboardingViewModel : Observable
     private int _step = 1;
     private OnboardingTourScreen _lastTourScreen = OnboardingTourScreen.Now;
     private int _lookbackDays;
+    private bool _markOutlookReadOnTriage;
     private bool _enableFocusBridge;
     private bool _finished;
 
@@ -74,6 +75,7 @@ public sealed class OnboardingViewModel : Observable
         _lookbackDays = settings.InitialLookbackDays is 3 or 7 or 14 or 30
             ? settings.InitialLookbackDays
             : DefaultLookbackDays;
+        _markOutlookReadOnTriage = settings.MarkOutlookReadOnTriage;
         _enableFocusBridge = !settings.OnboardingCompleted
             ? settings.OpenFocusOnStart || IsFocusDetected
             : settings.OpenFocusOnStart;
@@ -211,8 +213,23 @@ public sealed class OnboardingViewModel : Observable
         }
     }
 
+    public bool MarkOutlookReadOnTriage
+    {
+        get => _markOutlookReadOnTriage;
+        set
+        {
+            if (!Set(ref _markOutlookReadOnTriage, value)) return;
+            Raise(nameof(OutlookReadSummary));
+        }
+    }
+
     public string LookbackSummary =>
         $"Scanning last {_lookbackDays} {(_lookbackDays == 1 ? "day" : "days")} of Outlook mail ({LookbackTimeEstimate})";
+
+    public string OutlookReadSummary =>
+        _markOutlookReadOnTriage
+            ? "Outlook read status: Mark read on triage"
+            : "Outlook read status: Leave unchanged (read-only)";
 
     public string FocusSummary =>
         _enableFocusBridge ? "Focus bridge: On" : "Focus bridge: Off";
@@ -266,6 +283,7 @@ public sealed class OnboardingViewModel : Observable
         {
             OnboardingCompleted = true,
             InitialLookbackDays = _lookbackDays,
+            MarkOutlookReadOnTriage = _markOutlookReadOnTriage,
             OpenFocusOnStart = _enableFocusBridge,
         };
         _onCompleted(updated, false);

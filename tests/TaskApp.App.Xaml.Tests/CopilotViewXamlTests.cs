@@ -32,20 +32,31 @@ public class CopilotViewXamlTests
     {
         var doc = Load("Copilot/CopilotView.xaml");
         var buttons = doc.Descendants(XName.Get("Button", P)).ToList();
-        var texts = doc.Descendants(XName.Get("TextBlock", P)).Select(t => (string?)t.Attribute("Text")).ToList();
+        var toggles = doc.Descendants(XName.Get("ToggleButton", P)).ToList();
+        var texts = doc.Descendants(XName.Get("TextBlock", P)).ToList();
 
-        Assert.DoesNotContain("1. Copy prompt", texts);
-        Assert.DoesNotContain("2. Paste answer", texts);
+        Assert.DoesNotContain(texts, t => (string?)t.Attribute("AutomationProperties.AutomationId") == "Copilot.ClipboardNote");
         Assert.DoesNotContain(buttons, b => (string?)b.Attribute("AutomationProperties.AutomationId") == "Copilot.Card.DoneForNow");
 
         var copy = buttons.Single(b => (string?)b.Attribute("AutomationProperties.AutomationId") == "Copilot.Copy");
-        Assert.Equal("{StaticResource Button.Primary}", (string?)copy.Attribute("Style"));
+        Assert.Equal("{StaticResource CopyActionButton}", (string?)copy.Attribute("Style"));
+        Assert.Equal("{Binding CopyButtonLabel}", (string?)copy.Attribute("Content"));
         Assert.Equal("{StaticResource Icon.Copy}", (string?)copy.Attribute(ButtonIconData));
 
         var paste = buttons.Single(b => (string?)b.Attribute("AutomationProperties.AutomationId") == "Copilot.Paste");
-        Assert.Equal("{StaticResource Button.Secondary}", (string?)paste.Attribute("Style"));
+        Assert.Equal("{StaticResource PasteActionButton}", (string?)paste.Attribute("Style"));
+        Assert.Equal("2. Paste reply", (string?)paste.Attribute("Content"));
         Assert.Equal("{StaticResource Icon.ClipboardPaste}", (string?)paste.Attribute(ButtonIconData));
-        Assert.Equal("Paste answer (Ctrl+V)", (string?)paste.Attribute("ToolTip"));
+        Assert.Equal("Paste reply (Ctrl+V)", (string?)paste.Attribute("ToolTip"));
+
+        var promptToggle = toggles.Single(t => (string?)t.Attribute("AutomationProperties.AutomationId") == "Copilot.TogglePrompt");
+        Assert.Equal("{StaticResource Button.Link}", (string?)promptToggle.Attribute("Style"));
+        Assert.Equal("{Binding ShowPromptText, Mode=TwoWay}", (string?)promptToggle.Attribute("IsChecked"));
+        Assert.Equal("{Binding PromptToggleLabel}", (string?)promptToggle.Attribute("Content"));
+
+        var promptBox = doc.Descendants(XName.Get("TextBox", P))
+            .Single(t => (string?)t.Attribute("AutomationProperties.AutomationId") == "Copilot.Prompt");
+        Assert.Equal("{Binding ShowPromptText, Converter={StaticResource Show}}", (string?)promptBox.Attribute("Visibility"));
 
         var open = buttons.Single(b => (string?)b.Attribute("AutomationProperties.AutomationId") == "Copilot.Card.Open");
         Assert.Equal("{StaticResource Button.Icon}", (string?)open.Attribute("Style"));

@@ -40,7 +40,7 @@ public class CopilotImportViewTests
     }
 
     [Fact]
-    public void Switcher_replaces_duplicate_heading_and_prompt_is_always_visible_with_no_hide_toggle() => WpfHost.Run(() =>
+    public void Switcher_replaces_duplicate_heading_and_prompt_is_collapsed_behind_toggle_without_clipboard_note() => WpfHost.Run(() =>
     {
         WpfHost.AppResources();
         var clock = new FixedClock(new DateTimeOffset(2026, 12, 16, 9, 0, 0, TimeSpan.Zero));
@@ -49,23 +49,30 @@ public class CopilotImportViewTests
         var vm = new CopilotImportViewModel(gateway, new StubHost(), clock);
         var view = new CopilotView { DataContext = vm };
         view.SetEmailCount(3);
-        view.Measure(new Size(600, 600));
-        view.Dispatcher.Invoke(() => { }, DispatcherPriority.Loaded);
+        void Bind()
+        {
+            view.Measure(new Size(600, 600));
+            view.Dispatcher.Invoke(() => { }, DispatcherPriority.Loaded);
+        }
+        Bind();
 
         Assert.Equal("Email (3)", view.Switcher.EmailTab.Content);
         Assert.Equal("Ask Copilot", view.Switcher.CopilotTab.Content);
         Assert.Equal("Active", view.Switcher.CopilotTab.Tag);
-        Assert.DoesNotContain(All<TextBlock>(view), t => AutomationProperties.GetAutomationId(t) is "Copilot.Title" or "Copilot.Summary");
+        Assert.DoesNotContain(All<TextBlock>(view), t => AutomationProperties.GetAutomationId(t) is "Copilot.Title" or "Copilot.Summary" or "Copilot.ClipboardNote");
 
-        Assert.Equal(Visibility.Visible, view.PromptBox.Visibility);
+        Assert.Equal(Visibility.Collapsed, view.PromptBox.Visibility);
         Assert.True(view.PromptBox.IsReadOnly);
         Assert.Equal("Copilot.Prompt", AutomationProperties.GetAutomationId(view.PromptBox));
-        Assert.Contains("Wednesday 9 December 2026 (2026-12-09)", view.PromptBox.Text);
 
-        var toggles = All<ToggleButton>(view)
-            .Where(t => AutomationProperties.GetAutomationId(t) == "Copilot.TogglePrompt")
-            .ToList();
-        Assert.Empty(toggles);
+        var toggle = All<ToggleButton>(view).Single(t => AutomationProperties.GetAutomationId(t) == "Copilot.TogglePrompt");
+        Assert.Equal("Show prompt ▾", toggle.Content);
+
+        vm.ShowPromptText = true;
+        Bind();
+        Assert.Equal(Visibility.Visible, view.PromptBox.Visibility);
+        Assert.Equal("Hide prompt ▴", toggle.Content);
+        Assert.Contains("Wednesday 9 December 2026 (2026-12-09)", view.PromptBox.Text);
         return 0;
     });
 
@@ -136,12 +143,26 @@ public class CopilotImportViewTests
         var iconStyle = (Style)Application.Current.FindResource("Button.Icon");
         var linkStyle = (Style)Application.Current.FindResource("Button.Link");
 
-        Assert.DoesNotContain(All<TextBlock>(view), t => t.Text is "1. Copy prompt" or "2. Paste answer");
+        Assert.Equal("1. Copy prompt", view.CopyButton.Content);
         Assert.Same(copyIcon, TaskApp.App.Controls.ButtonIcon.GetData(view.CopyButton));
 
         var paste = All<Button>(view).Single(b => AutomationProperties.GetAutomationId(b) == "Copilot.Paste");
+        Assert.Equal("2. Paste reply", paste.Content);
         Assert.Same(pasteIcon, TaskApp.App.Controls.ButtonIcon.GetData(paste));
-        Assert.Equal("Paste answer (Ctrl+V)", paste.ToolTip);
+        Assert.Equal("Paste reply (Ctrl+V)", paste.ToolTip);
+
+        vm.CopyCommand.Execute(null);
+        view.Dispatcher.Invoke(() => { }, DispatcherPriority.Loaded);
+        Assert.True(vm.HasCopied);
+        Assert.Equal("Copied ✓", view.CopyButton.Content);
+
+        vm.ShowPromptText = true;
+        view.Dispatcher.Invoke(() => { }, DispatcherPriority.Loaded);
+        Assert.Equal(Visibility.Visible, view.PromptBox.Visibility);
+        vm.PasteCommand.Execute(null);
+        view.Dispatcher.Invoke(() => { }, DispatcherPriority.Loaded);
+        Assert.False(vm.ShowPromptText);
+        Assert.Equal(Visibility.Collapsed, view.PromptBox.Visibility);
 
         var open = All<Button>(view).Single(b => AutomationProperties.GetAutomationId(b) == "Copilot.Card.Open");
         Assert.Same(iconStyle, open.Style);

@@ -31,6 +31,8 @@ public sealed class TaskDetailViewModel : Observable
     private readonly CoreGateway _core;
     private readonly TimeProvider _clock;
     private IMailOpener? _opener;
+    private IMailReadMarker? _readMarker;
+    private Func<bool>? _markReadEnabled;
     private IWorkspaceOpener? _workspaceOpener;
     private bool _focusAvailable;
     private TaskItem? _task;
@@ -105,6 +107,13 @@ public sealed class TaskDetailViewModel : Observable
 
     /// <summary>Wires "Open in Outlook" on mail lines (null: no buttons). Set before <see cref="OpenAsync"/>.</summary>
     public void UseMailOpener(IMailOpener? opener) => _opener = opener;
+
+    /// <summary>Wires the opt-in Outlook mark-as-read action fired after a task action succeeds.</summary>
+    public void UseMailReadMarker(IMailReadMarker? marker, Func<bool>? isEnabled = null)
+    {
+        _readMarker = marker;
+        _markReadEnabled = isEnabled ?? (() => true);
+    }
 
     /// <summary>Wires Focus so the Start button label reflects whether Focus is currently running.</summary>
     public void UseWorkspaceOpener(IWorkspaceOpener? opener)
@@ -722,7 +731,12 @@ public sealed class TaskDetailViewModel : Observable
         {
             _acting = true;
             RaiseActing();
-            try { await done; }
+            try
+            {
+                await done;
+                if (await _core.RunAsync(s => s.Get(task.Id) is { IsOpen: false }))
+                    TaskMail.MarkReadBestEffort(_readMarker, _markReadEnabled, task, "detail");
+            }
             finally { _acting = false; RaiseActing(); }
             return;
         }
@@ -736,7 +750,11 @@ public sealed class TaskDetailViewModel : Observable
             // re-stamp its close time, and an Undo for it would put back what the owner closed on purpose.
             var result = await GatedActAsync(s =>
                 s.Get(task.Id) is { IsOpen: true } before ? ((TaskItem, TaskItem)?)(before, s.Done(task.Id)) : null);
-            if (result is { } r && IsShowing(task.Id)) _undo = (r.Item1, r.Item2, "Done", null);
+            if (result is { } r)
+            {
+                if (IsShowing(task.Id)) _undo = (r.Item1, r.Item2, "Done", null);
+                TaskMail.MarkReadBestEffort(_readMarker, _markReadEnabled, r.Item1, "detail");
+            }
         }
         catch (Exception ex)
         {
@@ -764,7 +782,11 @@ public sealed class TaskDetailViewModel : Observable
                 var after = s.Snooze(task.Id, until);
                 return (before, after, comment);
             });
-            if (result is { } r && IsShowing(task.Id)) _undo = (r.Item1, r.Item2, "Shifted", r.Item3);
+            if (result is { } r)
+            {
+                if (IsShowing(task.Id)) _undo = (r.Item1, r.Item2, "Shifted", r.Item3);
+                TaskMail.MarkReadBestEffort(_readMarker, _markReadEnabled, r.Item1, "detail");
+            }
         }
         catch (Exception ex)
         {
@@ -794,7 +816,11 @@ public sealed class TaskDetailViewModel : Observable
         {
             var result = await GatedActAsync(s =>
                 s.Get(task.Id) is { IsOpen: true } before ? ((TaskItem, TaskItem)?)(before, action(s, task.Id)) : null);
-            if (result is { } r && IsShowing(task.Id)) _undo = (r.Item1, r.Item2, label, null);
+            if (result is { } r)
+            {
+                if (IsShowing(task.Id)) _undo = (r.Item1, r.Item2, label, null);
+                TaskMail.MarkReadBestEffort(_readMarker, _markReadEnabled, r.Item1, "detail");
+            }
         }
         catch (Exception ex)
         {

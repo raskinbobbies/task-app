@@ -267,8 +267,12 @@ public partial class App : Application
         _sync.Status.SetUpAddress = () => { ShowSettings(); _settings?.ShowAddresses(); };
         _sync.Status.NeedsOwnAddress = settings.OwnerAddresses.Count == 0;
         IMailOpener? mailOpener = _sync.CanOpenMail ? _sync : null; // a fake-mail run has no mailbox to open
+        IMailReadMarker? mailReadMarker = _sync.CanOpenMail ? _sync : null;
+        Func<bool> markReadEnabled = () => _appSettings.MarkOutlookReadOnTriage;
         Func<string, string?> subjectOf = id => _sync?.Session.Host?.SubjectOf(id);
         triage.UseMail(subjectOf, mailOpener);
+        triage.UseMailReadMarker(mailReadMarker, markReadEnabled);
+        _now.UseMailReadMarker(mailReadMarker, markReadEnabled);
         _now.UseReplyPanel(copilotHost, id => _sync?.Session.Host?.MailOf(id)); // Draft a reply: a prompt to copy into Copilot; Task writes no draft
         _now.UseMorningCopilot(
             copilotHost,
@@ -299,6 +303,7 @@ public partial class App : Application
         detail.ManageCategoriesRequested += () => { ShowSettings(); _settings?.ShowCategories(); };
         detail.UseWorkspaceOpener(focusOpener);
         detail.UseMailOpener(mailOpener);
+        detail.UseMailReadMarker(mailReadMarker, markReadEnabled);
         detail.UsePreview(_sync.CanOpenMail ? _sync : null);
         detail.UseSummarizer(_sync.CanOpenMail ? _sync.MailSummarizer : null, subjectOf);
         detail.UseCopilot(copilotHost); // Ask Copilot about this: Copy and Paste by the owner's click; Task never calls Copilot
@@ -402,6 +407,7 @@ public partial class App : Application
                 {
                     OnboardingCompleted = true,
                     InitialLookbackDays = updated.InitialLookbackDays,
+                    MarkOutlookReadOnTriage = updated.MarkOutlookReadOnTriage,
                     OpenFocusOnStart = updated.OpenFocusOnStart,
                 };
             _appSettings = next;

@@ -39,9 +39,17 @@ public sealed class MapNode : Observable
 /// <summary>A connector between two cards, as path mini-language (a cubic Bezier).</summary>
 public sealed record MapEdge(string Data, bool Dashed);
 
-public sealed record ContactsMap(IReadOnlyList<MapNode> Nodes, IReadOnlyList<MapEdge> Edges, double Width, double Height)
+/// <summary>A padded visual container around one organization/team subtree on the Contacts map.</summary>
+public sealed record MapSection(string Title, double X, double Y, double Width, double Height);
+
+public sealed record ContactsMap(
+    IReadOnlyList<MapNode> Nodes,
+    IReadOnlyList<MapEdge> Edges,
+    IReadOnlyList<MapSection> Sections,
+    double Width,
+    double Height)
 {
-    public static ContactsMap Empty { get; } = new([], [], 0, 0);
+    public static ContactsMap Empty { get; } = new([], [], [], 0, 0);
 }
 
 /// <summary>Deterministic top-to-bottom org chart: activity-sorted team/topic sections stacked in vertical bands, with managers and wrapped direct-report rows underneath.</summary>
@@ -49,7 +57,7 @@ public static class ContactsMapLayout
 {
     public const string GhostSubtitle = "Manager in GAL · not tracked";
     private const double HorizontalGap = 20, VerticalGap = 40, WrappedRowGap = 24;
-    private const double SectionHorizontalGap = 40, SectionVerticalGap = 48;
+    private const double SectionPadding = 16, SectionGap = 32;
     private const double MaxRowWidth = 1080;
     private const int MaxDirectPeersPerRow = 4;
     private const double GroupWidth = 200, GroupHeight = 80;
@@ -73,6 +81,7 @@ public static class ContactsMapLayout
             .ThenBy(g => g.Name, StringComparer.CurrentCultureIgnoreCase);
 
         var nodes = new List<MapNode>();
+        var sections = new List<MapSection>();
         var totalWidth = 0.0;
         var bandY = 0.0;
         var bandWidth = 0.0;
@@ -91,29 +100,34 @@ public static class ContactsMapLayout
             var subNodes = new List<MapNode>();
             var subWidth = Place(groupNode, 0, 0, subNodes);
             var subHeight = subNodes.Max(n => n.Y + n.Height);
+            var sectionWidth = subWidth + 2 * SectionPadding;
+            var sectionHeight = subHeight + 2 * SectionPadding;
 
-            if (bandWidth > 0 && bandWidth + SectionHorizontalGap + subWidth > MaxRowWidth)
+            if (bandWidth > 0 && bandWidth + SectionGap + sectionWidth > MaxRowWidth)
             {
-                bandY += bandHeight + SectionVerticalGap;
+                bandY += bandHeight + SectionGap;
                 bandWidth = 0;
                 bandHeight = 0;
             }
 
-            var bandX = bandWidth > 0 ? bandWidth + SectionHorizontalGap : 0;
+            var sectionX = bandWidth > 0 ? bandWidth + SectionGap : 0;
+            var sectionY = bandY;
+            sections.Add(new MapSection(name, sectionX, sectionY, sectionWidth, sectionHeight));
+
             foreach (var n in subNodes)
             {
-                n.X += bandX;
-                n.Y += bandY;
+                n.X += sectionX + SectionPadding;
+                n.Y += sectionY + SectionPadding;
                 nodes.Add(n);
             }
 
-            bandWidth = bandX + subWidth;
-            bandHeight = Math.Max(bandHeight, subHeight);
+            bandWidth = sectionX + sectionWidth;
+            bandHeight = Math.Max(bandHeight, sectionHeight);
             totalWidth = Math.Max(totalWidth, bandWidth);
         }
 
         var edges = nodes.SelectMany(n => n.Children.Select(c => Connect(n, c))).ToList();
-        return new ContactsMap(nodes, edges, totalWidth, nodes.Max(n => n.Y + n.Height));
+        return new ContactsMap(nodes, edges, sections, totalWidth, sections.Max(s => s.Y + s.Height));
     }
 
     private static List<ContactPageRow> SortMembers(IEnumerable<ContactPageRow> members) =>

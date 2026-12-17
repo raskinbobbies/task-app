@@ -26,6 +26,30 @@
             <Setter Property="Padding" Value="0,12,0,10"/>
             <Setter Property="Margin" Value="0,0,6,0"/>
         </Style>
+        <!-- Step 1: Primary before copying; flips to Secondary once copied so Step 2 takes the primary accent. -->
+        <Style x:Key="CopyActionButton" TargetType="Button" BasedOn="{StaticResource Button.Primary}">
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding HasCopied}" Value="True">
+                    <Setter Property="Foreground" Value="{DynamicResource Brush.Ink}"/>
+                    <Setter Property="Background" Value="{DynamicResource Brush.ButtonBg}"/>
+                    <Setter Property="BorderBrush" Value="{DynamicResource Brush.ButtonBorder}"/>
+                    <Setter Property="FontWeight" Value="Medium"/>
+                    <Setter Property="Padding" Value="{StaticResource Pad.Button}"/>
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+        <!-- Step 2: Secondary before copying; promotes to Primary once the prompt is copied. -->
+        <Style x:Key="PasteActionButton" TargetType="Button" BasedOn="{StaticResource Button.Secondary}">
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding HasCopied}" Value="True">
+                    <Setter Property="Foreground" Value="{DynamicResource Brush.AccentInk}"/>
+                    <Setter Property="Background" Value="{DynamicResource Brush.Accent}"/>
+                    <Setter Property="BorderBrush" Value="{DynamicResource Brush.Accent}"/>
+                    <Setter Property="FontWeight" Value="SemiBold"/>
+                    <Setter Property="Padding" Value="14,8,14,8"/>
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
         <!-- Banner when a pasted item matches a task already Done, Dropped, or Marked not for me. -->
         <Style x:Key="ClosedMatchBanner" TargetType="Border">
             <Setter Property="Background" Value="{DynamicResource Brush.ControlFill}"/>
@@ -86,7 +110,7 @@
                            AutomationProperties.LiveSetting="Polite" AutomationProperties.AutomationId="Copilot.Notice"
                            Visibility="{Binding HasNotice, Converter={StaticResource Show}}"/>
 
-                <!-- Before a paste (or "Paste another"): one action bar (Since + Copy prompt + Paste answer) paired with the read-only prompt. -->
+                <!-- Before a paste (or "Paste another"): compact 2-step bar (Since + 1. Copy prompt + 2. Paste reply) with a collapsible prompt preview. -->
                 <StackPanel Visibility="{Binding ShowImport, Converter={StaticResource Show}}">
                     <Border Style="{StaticResource Card}" Padding="16,14">
                         <StackPanel>
@@ -101,21 +125,25 @@
                                             AutomationProperties.Name="Since: the first day Copilot looks at"
                                             ToolTip="Pick the first day Copilot looks at"/>
                                 </StackPanel>
-                                <Button x:Name="CopyButton" Style="{StaticResource Button.Primary}" Content="Copy prompt" Margin="0,0,8,6"
+                                <Button x:Name="CopyButton" Style="{StaticResource CopyActionButton}" Content="{Binding CopyButtonLabel}" Margin="0,0,8,6"
                                         ui:ButtonIcon.Data="{StaticResource Icon.Copy}"
                                         Command="{Binding CopyCommand}" AutomationProperties.AutomationId="Copilot.Copy"/>
-                                <Button Style="{StaticResource Button.Secondary}" Content="Paste answer" Margin="0,0,0,6"
+                                <Button x:Name="PasteButton" Style="{StaticResource PasteActionButton}" Content="2. Paste reply" Margin="0,0,0,6"
                                         ui:ButtonIcon.Data="{StaticResource Icon.ClipboardPaste}"
                                         Command="{Binding PasteCommand}" AutomationProperties.AutomationId="Copilot.Paste"
-                                        ToolTip="Paste answer (Ctrl+V)"/>
+                                        ToolTip="Paste reply (Ctrl+V)"/>
                             </WrapPanel>
-                            <TextBox x:Name="PromptBox" Text="{Binding Prompt, Mode=OneWay}" IsReadOnly="True" TextWrapping="Wrap" AcceptsReturn="True" Margin="0,12,0,0"
+                            <ToggleButton x:Name="PromptToggle" Style="{StaticResource Button.Link}" HorizontalAlignment="Left" Margin="-8,8,0,0"
+                                          IsChecked="{Binding ShowPromptText, Mode=TwoWay}"
+                                          Content="{Binding PromptToggleLabel}"
+                                          ToolTip="Show or hide the prompt text"
+                                          AutomationProperties.AutomationId="Copilot.TogglePrompt"/>
+                            <TextBox x:Name="PromptBox" Text="{Binding Prompt, Mode=OneWay}" IsReadOnly="True" TextWrapping="Wrap" AcceptsReturn="True" Margin="0,8,0,0"
                                      MaxHeight="150" MinHeight="72" Padding="10,8" VerticalScrollBarVisibility="Auto" VerticalContentAlignment="Top"
+                                     Visibility="{Binding ShowPromptText, Converter={StaticResource Show}}"
                                      AutomationProperties.Name="The prompt for Copilot" AutomationProperties.AutomationId="Copilot.Prompt"/>
                         </StackPanel>
                     </Border>
-                    <TextBlock Style="{StaticResource Text.Hint}" Text="{Binding ClipboardNoteText}" TextWrapping="Wrap" Margin="2,10,0,0"
-                               AutomationProperties.AutomationId="Copilot.ClipboardNote"/>
                     <Button Style="{StaticResource Button.Link}" Content="Back to tasks" HorizontalAlignment="Left" Margin="-8,8,0,0"
                             Command="{Binding BackToProposalsCommand}" AutomationProperties.AutomationId="Copilot.BackToProposals"
                             Visibility="{Binding HasProposals, Converter={StaticResource Show}}"/>

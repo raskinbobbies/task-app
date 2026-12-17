@@ -146,7 +146,13 @@
                     <ControlTemplate TargetType="ToggleButton">
                         <Grid x:Name="Root" Background="Transparent" MinHeight="36">
                             <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                            <ContentPresenter VerticalAlignment="Center" Margin="0,4"/>
+                            <ContentPresenter VerticalAlignment="Center" Margin="0,4">
+                                <ContentPresenter.Resources>
+                                    <Style TargetType="TextBlock">
+                                        <Setter Property="TextWrapping" Value="Wrap"/>
+                                    </Style>
+                                </ContentPresenter.Resources>
+                            </ContentPresenter>
                             <Border x:Name="Track" Grid.Column="1" Width="40" Height="20" CornerRadius="10" Margin="16,0,0,0"
                                     VerticalAlignment="Center" BorderThickness="1.5" BorderBrush="{DynamicResource Brush.Stroke}" Background="Transparent" SnapsToDevicePixels="True">
                                 <Ellipse x:Name="Knob" Width="12" Height="12" Margin="3,0" HorizontalAlignment="Left" Fill="{DynamicResource Brush.Stroke}"/>
@@ -336,6 +342,16 @@
                                     </StackPanel>
                                 </RadioButton>
                             </UniformGrid>
+                            <Border Background="{DynamicResource Brush.Bg}" BorderBrush="{DynamicResource Brush.Line}" BorderThickness="1" CornerRadius="{StaticResource Radius.Control}" Padding="14,10" Margin="0,0,0,12">
+                                <StackPanel>
+                                    <ToggleButton Style="{StaticResource Onboarding.Switch}"
+                                                  Content="Mark emails as read in Outlook when I triage or act on them"
+                                                  IsChecked="{Binding MarkOutlookReadOnTriage}"
+                                                  AutomationProperties.AutomationId="Onboarding.MarkOutlookReadOnTriage"/>
+                                    <TextBlock Style="{StaticResource Text.Muted}" FontSize="{DynamicResource Font.Caption}" Margin="0,2,0,0" TextWrapping="Wrap"
+                                               Text="Off by default — Task stays read-only unless you turn this on."/>
+                                </StackPanel>
+                            </Border>
                             <Border Background="{DynamicResource Brush.Bg}" BorderBrush="{DynamicResource Brush.Line}" BorderThickness="1" CornerRadius="{StaticResource Radius.Control}" Padding="12,10" Margin="0,0,0,22">
                                 <DockPanel>
                                     <ui:Icon DockPanel.Dock="Left" Data="{StaticResource Icon.Info}" Size="16" Margin="0,2,10,0" VerticalAlignment="Top" Foreground="{DynamicResource Brush.Muted}"/>
@@ -378,6 +394,10 @@
                                     <DockPanel Margin="0,0,0,8">
                                         <ui:Icon DockPanel.Dock="Left" Data="{StaticResource Icon.Check}" Size="16" Margin="0,2,10,0" VerticalAlignment="Top" Foreground="{DynamicResource Brush.Accent}"/>
                                         <TextBlock Text="{Binding LookbackSummary}" TextWrapping="Wrap" Foreground="{DynamicResource Brush.Ink}" FontSize="{DynamicResource Font.Small}" AutomationProperties.AutomationId="Onboarding.Summary.Lookback"/>
+                                    </DockPanel>
+                                    <DockPanel Margin="0,0,0,8">
+                                        <ui:Icon DockPanel.Dock="Left" Data="{StaticResource Icon.Check}" Size="16" Margin="0,2,10,0" VerticalAlignment="Top" Foreground="{DynamicResource Brush.Accent}"/>
+                                        <TextBlock Text="{Binding OutlookReadSummary}" TextWrapping="Wrap" Foreground="{DynamicResource Brush.Ink}" FontSize="{DynamicResource Font.Small}" AutomationProperties.AutomationId="Onboarding.Summary.OutlookRead"/>
                                     </DockPanel>
                                     <DockPanel>
                                         <ui:Icon DockPanel.Dock="Left" Data="{StaticResource Icon.Check}" Size="16" Margin="0,2,10,0" VerticalAlignment="Top" Foreground="{DynamicResource Brush.Accent}"/>

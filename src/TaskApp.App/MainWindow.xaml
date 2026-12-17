@@ -158,7 +158,6 @@
                                 <TextBlock Text="Contacts" VerticalAlignment="Center" TextWrapping="Wrap"/>
                             </DockPanel>
                         </Button>
-                        <Border Style="{StaticResource Nav.Divider}"/>
                         <Button x:Name="NavWeek" Style="{StaticResource Nav.Item}" Click="OnNavWeek"
                                 AutomationProperties.AutomationId="Nav.Week" AutomationProperties.Name="This week">
                             <DockPanel>
@@ -177,6 +176,13 @@
                             <TextBlock Text="Add task" VerticalAlignment="Center" TextWrapping="Wrap"/>
                         </DockPanel>
                     </Button>
+                    <Button x:Name="NavCopilot" Style="{StaticResource Nav.Item}" Click="OnNavCopilot"
+                            AutomationProperties.AutomationId="Nav.Copilot" AutomationProperties.Name="Ask Copilot">
+                        <DockPanel>
+                            <ui:Icon DockPanel.Dock="Left" Data="{StaticResource Icon.Sparkles}" Size="16" Margin="0,0,10,0" VerticalAlignment="Center"/>
+                            <TextBlock Text="Ask Copilot" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                        </DockPanel>
+                    </Button>
                     <Button x:Name="NavSettings" Style="{StaticResource Nav.Item}" Click="OnNavSettings" Margin="0"
                             AutomationProperties.AutomationId="Nav.Settings" AutomationProperties.Name="Settings">
                         <DockPanel>
@@ -193,7 +199,7 @@
         </Border>
         <!-- One column, centred: the 440 px window's 392, wider for some screens past the breakpoint (Arrange). -->
         <Grid x:Name="Root" Grid.Column="1" KeyboardNavigation.TabIndex="1">
-            <!-- Wide All tasks and wide Now: the raised Brush.Card workspace surface. -->
+            <!-- Raised Brush.Card workspace surface for Now, Contacts, Week and wide All tasks. -->
             <Border x:Name="Sheet" Visibility="Collapsed" Background="{DynamicResource Brush.Card}" BorderBrush="{DynamicResource Brush.Line}"
                     BorderThickness="1,1,0,0" CornerRadius="12,0,0,0"/>
             <Grid x:Name="Column" Margin="{StaticResource Pad.Window}" MaxWidth="392">

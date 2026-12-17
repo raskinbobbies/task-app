@@ -22,7 +22,7 @@ namespace TaskApp.App.Sync;
 /// the status lines (open Outlook, Try again, pick a model file). With <c>--fake-mail</c> or <c>--fake-model</c>
 /// (<see cref="TestSeams"/>) the fixture source or the rule-based extractor takes the place of Outlook or the model.
 /// </summary>
-internal sealed class AppSync : IStatusActions, IMailOpener, IMailPreview, IContactOrgEnricher, IAsyncDisposable
+internal sealed class AppSync : IStatusActions, IMailOpener, IMailPreview, IMailReadMarker, IContactOrgEnricher, IAsyncDisposable
 {
     private readonly CoreGateway _core;
     private readonly OwnerPreFilter _filter;
@@ -43,6 +43,7 @@ internal sealed class AppSync : IStatusActions, IMailOpener, IMailPreview, ICont
     private volatile IReadOnlyList<SkippedFolder> _skipList = []; // the saved skip list, with paths: what a listing re-points
     private volatile MailFolderOptions _folders; // which Inbox subfolders to read; the source asks for it on each read
     private volatile int _initialLookbackDays;
+    private volatile bool _markOutlookReadOnTriage;
 
     public AppSync(CoreGateway core, bool storeFailed, Dispatcher ui, AppSettings settings, TestSeams seams,
         MemoryStore? learnInto = null, bool waitingStartsAtNow = false, Action? waitingStarted = null)
@@ -59,6 +60,7 @@ internal sealed class AppSync : IStatusActions, IMailOpener, IMailPreview, ICont
         _folders = FolderOptionsFor(settings);
         _skipList = settings.SkippedFolders;
         _initialLookbackDays = Math.Clamp(settings.InitialLookbackDays, 1, 30);
+        _markOutlookReadOnTriage = settings.MarkOutlookReadOnTriage;
         _extractor = new ExtractorSettings(settings);
         // findModel: null, because the status lines find and load the model (and show its state).
         // The extractor reads its options for each message, so UpdateOwner reaches a model that is already loaded.
@@ -120,6 +122,7 @@ internal sealed class AppSync : IStatusActions, IMailOpener, IMailPreview, ICont
         _skipList = settings.SkippedFolders;
         _folders = FolderOptionsFor(settings);
         _initialLookbackDays = Math.Clamp(settings.InitialLookbackDays, 1, 30);
+        _markOutlookReadOnTriage = settings.MarkOutlookReadOnTriage;
     }
 
     internal static MailFolderOptions FolderOptionsFor(AppSettings settings) =>
@@ -205,6 +208,12 @@ internal sealed class AppSync : IStatusActions, IMailOpener, IMailPreview, ICont
         Volatile.Read(ref _outlook) is { } outlook
             ? new OutlookMailPreview(outlook, log: AppLog.Write).GetAsync(entryId, cancellationToken)
             : Task.FromResult<MailPreview?>(null);
+
+    /// <summary>Best-effort marks the given Outlook mail items as Read when the opt-in setting is on and Outlook is wired.</summary>
+    public Task MarkReadAsync(IReadOnlyList<string> entryIds, CancellationToken cancellationToken = default) =>
+        _markOutlookReadOnTriage && Volatile.Read(ref _outlook) is { } outlook
+            ? new OutlookMailReadMarker(outlook, log: AppLog.Write).MarkReadAsync(entryIds, cancellationToken)
+            : Task.CompletedTask;
 
     /// <summary>Outlook mail can be opened: not a fake-mail run, whose ids belong to no mailbox.</summary>
     public bool CanOpenMail => _fakeMail is null;

@@ -579,6 +579,10 @@
                                    AutomationProperties.LiveSetting="Polite" AutomationProperties.AutomationId="Settings.Pause.Status"
                                    ui:LiveRegion.Said="{Binding PauseText}"/>
                     </DockPanel>
+                    <ToggleButton Style="{StaticResource Settings.Switch}" Margin="0,10,0,0" IsChecked="{Binding MarkOutlookReadOnTriage}"
+                                  AutomationProperties.AutomationId="Settings.MarkOutlookReadOnTriage"
+                                  Content="{x:Static vm:SettingsViewModel.MarkOutlookReadOnTriageLabel}"/>
+                    <TextBlock Style="{StaticResource Settings.Help}" Text="{x:Static vm:SettingsViewModel.MarkOutlookReadOnTriageHelp}" TextWrapping="Wrap"/>
 
                     <!-- Inbox subfolders: the switch, the source's note, and the skip list (a checklist; saved names show with Outlook closed). -->
                     <TextBlock Style="{StaticResource Settings.Heading}" Margin="0,16,0,6" Text="Inbox subfolders"/>

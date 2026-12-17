@@ -69,7 +69,8 @@ public partial class MainWindow
     {
         var active = Screen switch
         {
-            Screen.Now or Screen.Triage or Screen.Copilot or Screen.Plan or Screen.EndOfDay => NavNow,
+            Screen.Now or Screen.Triage or Screen.Plan or Screen.EndOfDay => NavNow,
+            Screen.Copilot => NavCopilot,
             Screen.AllTasks => AllTasksNavButton(),
             Screen.Detail => _detailFrom switch
             {
@@ -81,7 +82,7 @@ public partial class MainWindow
             Screen.Contacts => NavContacts,
             _ => null,
         };
-        foreach (var item in new[] { NavNow, NavAllTasks, NavWaiting, NavContacts, NavWeek })
+        foreach (var item in new[] { NavNow, NavAllTasks, NavWaiting, NavContacts, NavWeek, NavCopilot })
             item.Tag = ReferenceEquals(item, active) ? "Active" : null;
     }
 
@@ -127,6 +128,13 @@ public partial class MainWindow
     }
 
     private void OnNavAddTask(object sender, RoutedEventArgs e) => AddTaskRequested?.Invoke();
+
+    private void OnNavCopilot(object sender, RoutedEventArgs e)
+    {
+        if (Screen == Screen.Copilot) return;
+        if (CopilotRequested is { } requested) requested();
+        else _ = SwitchTo(Screen.Copilot);
+    }
 
     private void OnNavSettings(object sender, RoutedEventArgs e) => SettingsRequested?.Invoke();
 }

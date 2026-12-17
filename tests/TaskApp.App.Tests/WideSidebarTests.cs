@@ -41,25 +41,35 @@ public class WideSidebarTests
 
         Assert.Equal("Active", t.Nav("Nav.Now").Tag);
 
-        // Five items, no Today: it is the right half of Now. Triage and Ask Copilot are subviews under Now, not sidebar items.
-        Assert.DoesNotContain(Descendants(t.Window).OfType<Button>(), b => AutomationProperties.GetAutomationId(b) is "Nav.Triage" or "Nav.Copilot" or "Nav.AskedAgain" or "Nav.Plan");
-        Assert.Equal(["Nav.Now", "Nav.AllTasks", "Nav.Waiting", "Nav.Contacts", "Nav.Week"],
+        // Five primary nav items (no divider between Contacts and This week), plus utility stack (Add task, Ask Copilot, Settings).
+        Assert.DoesNotContain(Descendants(t.Window).OfType<Button>(), b => AutomationProperties.GetAutomationId(b) is "Nav.Triage" or "Nav.AskedAgain" or "Nav.Plan");
+        Assert.Equal(["Nav.Now", "Nav.AllTasks", "Nav.Waiting", "Nav.Contacts", "Nav.Week", "Nav.AddTask", "Nav.Copilot", "Nav.Settings"],
             Descendants((DependencyObject)t.Window.FindName("Sidebar")).OfType<Button>()
-                .Select(AutomationProperties.GetAutomationId).Where(id => id.StartsWith("Nav.") && id is not ("Nav.AddTask" or "Nav.Settings")));
+                .Select(AutomationProperties.GetAutomationId).Where(id => id.StartsWith("Nav.")));
+        var navStack = (StackPanel)t.Nav("Nav.Now").Parent;
+        Assert.DoesNotContain(navStack.Children.OfType<Border>(), _ => true);
 
-        // While on Triage or Ask Copilot, Now stays Active in the sidebar and switching via the segmented tabs works.
+        // While on Triage, Now stays Active; while on Ask Copilot, Nav.Copilot is Active.
         await t.Window.SwitchTo(Screen.Triage);
         await t.Settle();
         Assert.Equal(Screen.Triage, t.Window.Screen);
         Assert.Equal("Active", t.Nav("Nav.Now").Tag);
+        Assert.Null(t.Nav("Nav.Copilot").Tag);
 
         await t.Click("Triage.Tab.Copilot");
         Assert.Equal(Screen.Copilot, t.Window.Screen);
-        Assert.Equal("Active", t.Nav("Nav.Now").Tag);
+        Assert.Equal("Active", t.Nav("Nav.Copilot").Tag);
+        Assert.Null(t.Nav("Nav.Now").Tag);
 
         await t.Click("Triage.Tab.Email");
         Assert.Equal(Screen.Triage, t.Window.Screen);
         Assert.Equal("Active", t.Nav("Nav.Now").Tag);
+        Assert.Null(t.Nav("Nav.Copilot").Tag);
+
+        await t.Click("Nav.Copilot");
+        Assert.Equal(Screen.Copilot, t.Window.Screen);
+        Assert.Equal("Active", t.Nav("Nav.Copilot").Tag);
+        Assert.Null(t.Nav("Nav.Now").Tag);
 
         await t.Click("Nav.Waiting");
         Assert.Equal(Screen.AllTasks, t.Window.Screen);
@@ -135,8 +145,9 @@ public class WideSidebarTests
         Assert.Equal("Now, 1 to triage", t.Nav("Nav.Now").ToolTip);
 
         // Bottom actions raise the window's events and expose the shortcut tooltip.
-        var (added, settings) = (0, 0);
+        var (added, copilot, settings) = (0, 0, 0);
         t.Window.AddTaskRequested += () => added++;
+        t.Window.CopilotRequested += () => copilot++;
         t.Window.SettingsRequested += () => settings++;
         Assert.Equal("Ctrl+Alt+Space", t.Nav("Nav.AddTask").ToolTip);
         t.Window.SetCaptureHint("Ctrl+Shift+K");
@@ -144,8 +155,9 @@ public class WideSidebarTests
         t.Window.SetCaptureHint("");
         Assert.Null(t.Nav("Nav.AddTask").ToolTip);
         await t.Click("Nav.AddTask");
+        await t.Click("Nav.Copilot");
         await t.Click("Nav.Settings");
-        Assert.Equal((1, 1), (added, settings));
+        Assert.Equal((1, 1, 1), (added, copilot, settings));
     });
 
     [Fact]
@@ -165,7 +177,22 @@ public class WideSidebarTests
             await t.Window.SwitchTo(screen);
             await t.Settle();
             Assert.Contains(Descendants(t.Window).OfType<Button>(), b => b.IsVisible && b.Name == "BackButton");
-            Assert.Equal("Active", t.Nav("Nav.Now").Tag);
+            Assert.Equal("Active", t.Nav(screen == Screen.Copilot ? "Nav.Copilot" : "Nav.Now").Tag);
+        }
+    });
+
+    [Fact]
+    public void Raised_workspace_sheet_uses_consistent_border_and_corner_radius_on_Now_Contacts_Week_and_AllTasks() => Run(async t =>
+    {
+        await t.Resize(1280);
+        var sheet = (Border)t.Window.FindName("Sheet");
+        foreach (var screen in new[] { Screen.Now, Screen.Contacts, Screen.Week, Screen.AllTasks })
+        {
+            await t.Window.SwitchTo(screen);
+            await t.Settle();
+            Assert.Equal(Visibility.Visible, sheet.Visibility);
+            Assert.Equal(new Thickness(1, 1, 0, 0), sheet.BorderThickness);
+            Assert.Equal(new CornerRadius(12, 0, 0, 0), sheet.CornerRadius);
         }
     });
 

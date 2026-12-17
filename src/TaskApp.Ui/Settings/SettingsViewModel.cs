@@ -387,6 +387,21 @@ public sealed class SettingsViewModel : Observable, IDisposable
     public const string OfferDoneOnReplyLabel = "Offer Done when I reply to a task";
     public const string OfferDoneOnReplyHelp = "Reads only subjects, times and threads of your sent mail.";
 
+    /// <summary>Opt-in: mark the source Outlook email as Read when the owner triages or acts on a task.</summary>
+    public bool MarkOutlookReadOnTriage
+    {
+        get => _current.MarkOutlookReadOnTriage;
+        set
+        {
+            if (value == _current.MarkOutlookReadOnTriage) return;
+            Change(_current with { MarkOutlookReadOnTriage = value });
+            Raise();
+        }
+    }
+
+    public const string MarkOutlookReadOnTriageLabel = "Mark email as read in Outlook";
+    public const string MarkOutlookReadOnTriageHelp = "When you Keep, Tomorrow, Done, Dismiss, or Not for me a task, also mark its Outlook email as read.";
+
     /// <summary>"Remind me to wrap up at": off means no end-of-day balloon (the time still tells Task what "by EOD" means).</summary>
     public bool EndOfDayEnabled
     {
@@ -927,6 +942,7 @@ public sealed class SettingsViewModel : Observable, IDisposable
         if (was.OpenFocusOnStart != merged.OpenFocusOnStart) Raise(nameof(OpenFocusOnStart));
         if (was.CheckForUpdates != merged.CheckForUpdates) Raise(nameof(CheckForUpdates));
         if (was.OfferDoneOnReply != merged.OfferDoneOnReply) Raise(nameof(OfferDoneOnReply));
+        if (was.MarkOutlookReadOnTriage != merged.MarkOutlookReadOnTriage) Raise(nameof(MarkOutlookReadOnTriage));
         if (was.TrackWaiting != merged.TrackWaiting) { Raise(nameof(TrackWaiting)); Raise(nameof(TrackWaitingNote)); }
         if (was.ReadSubfolders != merged.ReadSubfolders) { Raise(nameof(ReadSubfolders)); Subfolders.RaiseNote(); }
         if (!was.SkippedFolders.SequenceEqual(merged.SkippedFolders)) Subfolders.Rebuild();
@@ -994,6 +1010,7 @@ public sealed class SettingsViewModel : Observable, IDisposable
         OpenFocusOnStart = Pick(baseline.OpenFocusOnStart, mine.OpenFocusOnStart, disk.OpenFocusOnStart),
         CheckForUpdates = Pick(baseline.CheckForUpdates, mine.CheckForUpdates, disk.CheckForUpdates),
         OfferDoneOnReply = Pick(baseline.OfferDoneOnReply, mine.OfferDoneOnReply, disk.OfferDoneOnReply),
+        MarkOutlookReadOnTriage = Pick(baseline.MarkOutlookReadOnTriage, mine.MarkOutlookReadOnTriage, disk.MarkOutlookReadOnTriage),
         TrackWaiting = Pick(baseline.TrackWaiting, mine.TrackWaiting, disk.TrackWaiting),
         OfferDoneOnReplySince = Pick(baseline.OfferDoneOnReplySince, mine.OfferDoneOnReplySince, disk.OfferDoneOnReplySince),
         ReadSubfolders = Pick(baseline.ReadSubfolders, mine.ReadSubfolders, disk.ReadSubfolders),

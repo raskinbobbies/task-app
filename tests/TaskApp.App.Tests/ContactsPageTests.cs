@@ -198,19 +198,41 @@ public class ContactsPageTests
         Assert.True(mapScroll.IsVisible);
         Assert.Equal(Brushes.Transparent, mapScroll.Background);
 
-        var canvas = Descendants(mapScroll).OfType<Canvas>().Single();
+        var mapSections = Assert.IsType<ItemsControl>(t.Window.ContactsView.FindName("MapSections"));
+        Assert.False(mapSections.IsHitTestVisible);
+        var sectionBorder = Assert.Single(Descendants(mapSections).OfType<Border>(), b => b.DataContext is MapSection);
+        Assert.False(sectionBorder.IsHitTestVisible);
+
+        var mapNodes = Assert.IsType<ItemsControl>(t.Window.ContactsView.FindName("MapNodes"));
+        var canvas = Descendants(mapNodes).OfType<Canvas>().Single();
         Assert.Equal(Brushes.Transparent, canvas.Background);
 
         var groupBtn = t.Find<Button>("Contacts.Map.Group.Finance");
         var personBtn = t.Find<Button>($"Contacts.Map.Person.{sam.Id:N}");
         var trackBtn = t.Find<Button>("Contacts.Map.Track.ghost:dana.lee@example.test");
-        var scrollBar = Descendants(mapScroll).OfType<ScrollBar>().First();
+        var scrollBars = Descendants(mapScroll).OfType<ScrollBar>().ToList();
+        var vBar = scrollBars.Single(b => b.Orientation == Orientation.Vertical);
+        var hBar = scrollBars.Single(b => b.Orientation == Orientation.Horizontal);
+        Assert.Equal(8, vBar.Width);
+        Assert.Equal(8, hBar.Height);
+        Assert.Equal(Brushes.Transparent, vBar.Background);
+        Assert.Equal(Brushes.Transparent, hBar.Background);
+        Assert.All(scrollBars, bar =>
+        {
+            bar.ApplyTemplate();
+            var thumb = Descendants(bar).OfType<Thumb>().Single();
+            thumb.ApplyTemplate();
+            var thumbBar = Descendants(thumb).OfType<Border>().Single(b => b.Name == "Bar");
+            Assert.Equal(new CornerRadius(3), thumbBar.CornerRadius);
+            Assert.Equal(new Thickness(1), thumbBar.Margin);
+        });
 
         Assert.True(ContactsView.CanPanFrom(canvas, mapScroll));
         Assert.True(ContactsView.CanPanFrom(groupBtn, mapScroll));
         Assert.False(ContactsView.CanPanFrom(personBtn, mapScroll));
         Assert.False(ContactsView.CanPanFrom(trackBtn, mapScroll));
-        Assert.False(ContactsView.CanPanFrom(scrollBar, mapScroll));
+        Assert.False(ContactsView.CanPanFrom(vBar, mapScroll));
+        Assert.False(ContactsView.CanPanFrom(hBar, mapScroll));
 
         var mapScale = Assert.IsType<ScaleTransform>(t.Window.ContactsView.FindName("MapScale"));
         Assert.Equal(1.0, mapScale.ScaleX);

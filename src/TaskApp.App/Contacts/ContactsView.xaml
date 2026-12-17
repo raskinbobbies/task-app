@@ -286,6 +286,25 @@
                         <Grid.LayoutTransform>
                             <ScaleTransform x:Name="MapScale" ScaleX="1" ScaleY="1"/>
                         </Grid.LayoutTransform>
+                        <ItemsControl x:Name="MapSections" ItemsSource="{Binding Map.Sections, Mode=OneWay}" Focusable="False" IsHitTestVisible="False">
+                            <ItemsControl.ItemsPanel><ItemsPanelTemplate><Canvas Background="Transparent"/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemContainerStyle>
+                                <Style TargetType="ContentPresenter">
+                                    <Setter Property="Canvas.Left" Value="{Binding X, Mode=OneWay}"/>
+                                    <Setter Property="Canvas.Top" Value="{Binding Y, Mode=OneWay}"/>
+                                </Style>
+                            </ItemsControl.ItemContainerStyle>
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate DataType="{x:Type vm:MapSection}">
+                                    <Border Width="{Binding Width, Mode=OneWay}" Height="{Binding Height, Mode=OneWay}"
+                                            CornerRadius="12"
+                                            Background="{DynamicResource Brush.Bg}"
+                                            BorderBrush="{DynamicResource Brush.Line}"
+                                            BorderThickness="1"
+                                            IsHitTestVisible="False"/>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
                         <ItemsControl ItemsSource="{Binding Map.Edges, Mode=OneWay}" Focusable="False" IsHitTestVisible="False">
                             <ItemsControl.ItemsPanel><ItemsPanelTemplate><Grid/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
                             <ItemsControl.ItemTemplate>
@@ -439,7 +458,7 @@
                         <DataTemplate DataType="{x:Type vm:ContactPageRow}">
                             <StackPanel>
                             <Border BorderBrush="{DynamicResource Brush.Line}" BorderThickness="0,0,0,1"
-                                    Padding="0,16,0,6" Margin="0,4,0,6"
+                                    Padding="0,16,0,6" Margin="0,4,0,0"
                                     Visibility="{Binding HasHeader, Converter={StaticResource Show}}">
                                 <DockPanel LastChildFill="True">
                                     <TextBlock DockPanel.Dock="Right" Text="{Binding Header.Detail}"
@@ -456,7 +475,16 @@
                                         Background="{DynamicResource Brush.Line}"
                                         Visibility="{Binding HasGuideLine, Converter={StaticResource Show}}"/>
                             </Grid>
-                            <Border Style="{StaticResource Row}" AutomationProperties.AutomationId="{Binding AutomationId}">
+                            <Border AutomationProperties.AutomationId="{Binding AutomationId}">
+                                <Border.Style>
+                                    <Style TargetType="Border" BasedOn="{StaticResource Row}">
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding HasHeader}" Value="True">
+                                                <Setter Property="BorderThickness" Value="0"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Border.Style>
                                 <DockPanel KeyboardNavigation.TabNavigation="Local">
                                     <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Top" Margin="12,0,0,0">
                                         <Border Style="{StaticResource Segment.Container}" VerticalAlignment="Center">

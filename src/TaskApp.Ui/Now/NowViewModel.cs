@@ -75,6 +75,8 @@ public sealed class NowViewModel : Observable
     private bool _noteShown;
     private IMailOpener? _opener;
     private IMailOpener? _replyOpener;
+    private IMailReadMarker? _readMarker;
+    private Func<bool>? _markReadEnabled;
     private string? _openMessage;
     private IWorkspaceOpener? _workspaceOpener;
     private bool _focusAvailable;
@@ -124,12 +126,12 @@ public sealed class NowViewModel : Observable
         StartFocusCommand = new AsyncCommand(() => StartFocus(openWorkspace: true), () => !_acting && ShowCard && !IsWaiting);
         KeepGoingCommand = new AsyncCommand(() => StartFocus(openWorkspace: false), () => !_acting && ShowCard && !IsWaiting);
         StopFocusCommand = new AsyncCommand(StopFocus);
-        DoneCommand = new AsyncCommand(() => Act((s, id) => s.Done(id), "Done"), () => !_acting && ShowCard);
-        DismissCommand = new AsyncCommand(() => Act((s, id) => s.Drop(id), "Dismissed"), () => !_acting && ShowCard && !IsWaiting);
+        DoneCommand = new AsyncCommand(() => Act((s, id) => s.Done(id), "Done", markRead: true), () => !_acting && ShowCard);
+        DismissCommand = new AsyncCommand(() => Act((s, id) => s.Drop(id), "Dismissed", markRead: true), () => !_acting && ShowCard && !IsWaiting);
         NotMineCommand = new AsyncCommand(() =>
         {
             var drop = IsWaiting; // read here, on the UI thread: a waiting task is dropped, an owed one is "not for me"
-            return Act((s, id) => drop ? s.Drop(id) : s.NotMine(id), drop ? "Dropped" : "Not for me");
+            return Act((s, id) => drop ? s.Drop(id) : s.NotMine(id), drop ? "Dropped" : "Not for me", markRead: true);
         }, () => !_acting && ShowCard);
         ChaseCommand = new AsyncCommand(Chase, () => !_acting && CanChase);
         OpenLatestWaitingCommand = new AsyncCommand(OpenLatestWaiting, () => !_acting && CanChase);
@@ -413,6 +415,13 @@ public sealed class NowViewModel : Observable
         _opener = opener;
         _replyOpener = replyOpener ?? opener;
         RaiseState();
+    }
+
+    /// <summary>Wires the opt-in Outlook mark-as-read action fired after a task action succeeds.</summary>
+    public void UseMailReadMarker(IMailReadMarker? marker, Func<bool>? isEnabled = null)
+    {
+        _readMarker = marker;
+        _markReadEnabled = isEnabled ?? (() => true);
     }
 
     /// <summary>Wires Focus ("Open the task's view in Focus when I press Start"). Null when the setting is off or in tests.</summary>
@@ -1353,8 +1362,8 @@ public sealed class NowViewModel : Observable
     {
         if (choice is null || IsWaiting) return Task.CompletedTask;
         return choice.Until is { } until
-            ? Act((s, id) => s.Snooze(id, until), "Snoozed")
-            : Act((s, id) => s.SnoozeUntilNextMorning(id), "Snoozed");
+            ? Act((s, id) => s.Snooze(id, until), "Snoozed", markRead: true)
+            : Act((s, id) => s.SnoozeUntilNextMorning(id), "Snoozed", markRead: true);
     }
 
     public IReadOnlyList<EffortChoice> EffortChoices() =>
@@ -1434,6 +1443,7 @@ public sealed class NowViewModel : Observable
             });
             if (TopId == id) SetFocus(FocusState.Idle);
             SetUndo((before, after, "Shifted", _clock.GetUtcNow() + UndoFor, comment));
+            TaskMail.MarkReadBestEffort(_readMarker, _markReadEnabled, before, "now");
         }
         catch (Exception ex)
         {
@@ -1451,7 +1461,7 @@ public sealed class NowViewModel : Observable
 
     /// <summary>Runs an action on the Now task. The id is read here, on the UI thread, before going to Core.</summary>
     /// <summary>On success, offers Undo for <see cref="UndoFor"/> with <paramref name="label"/> ("Done").</summary>
-    private async Task Act(Func<TaskService, Guid, TaskItem> action, string label, bool keepFocus = false)
+    private async Task Act(Func<TaskService, Guid, TaskItem> action, string label, bool keepFocus = false, bool markRead = false)
     {
         if (_acting || !ShowCard) return;
         var id = _top!.Item.Id;
@@ -1470,6 +1480,7 @@ public sealed class NowViewModel : Observable
             });
             if (TopId == id && !keepFocus) SetFocus(FocusState.Idle);
             SetUndo((before, after, label, _clock.GetUtcNow() + UndoFor, null));
+            if (markRead) TaskMail.MarkReadBestEffort(_readMarker, _markReadEnabled, before, "now");
         }
         catch (Exception ex)
         {

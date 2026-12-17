@@ -78,7 +78,8 @@ public class ContactsMapTests : IDisposable
         Assert.Equal(["Cy"], ana.Children.Select(n => n.Title));
 
         // Top-to-bottom vertical layers per team: Group -> Manager -> Direct reports.
-        Assert.Equal(0, finance.Y);
+        Assert.Equal(0, vm.Map.Sections[0].Y);
+        Assert.True(finance.Y > vm.Map.Sections[0].Y);
         Assert.Equal(finance.Y, legal.Y);
         Assert.True(legal.X > finance.X + finance.Width);
         Assert.True(ben.Y > finance.Y + finance.Height);
@@ -114,7 +115,8 @@ public class ContactsMapTests : IDisposable
         Assert.Equal(["Zeta", "Alpha", "Other"], groups.Select(g => g.Title));
 
         var zeta = Node(vm, "Zeta");
-        Assert.Equal(0, zeta.Y);
+        Assert.Equal(0, vm.Map.Sections[0].Y);
+        Assert.True(zeta.Y > 0);
         Assert.Equal(["ZetaBusy", "ZetaHigh", "ZetaLow"], zeta.Children.Select(c => c.Title));
     }
 
@@ -134,7 +136,8 @@ public class ContactsMapTests : IDisposable
 
         Assert.Equal("Team07", groups[0].Title);
         Assert.Equal("Other", groups[^1].Title);
-        Assert.Equal(0, groups[0].Y);
+        Assert.Equal(0, map.Sections[0].Y);
+        Assert.True(groups[0].Y > 0);
         Assert.True(groups[^1].Y > groups[0].Y);
         Assert.True(map.Width <= 1080, $"Expected wrapped width <= 1080, got {map.Width}");
         AssertNoOverlapAndInBounds(map);
@@ -156,6 +159,16 @@ public class ContactsMapTests : IDisposable
 
     private static void AssertNoOverlapAndInBounds(ContactsMap map)
     {
+        Assert.All(map.Sections, s => Assert.True(s.X >= 0 && s.Y >= 0 && s.X + s.Width <= map.Width && s.Y + s.Height <= map.Height));
+        for (var i = 0; i < map.Sections.Count; i++)
+        {
+            for (var j = i + 1; j < map.Sections.Count; j++)
+            {
+                var (a, b) = (map.Sections[i], map.Sections[j]);
+                var separated = a.X + a.Width <= b.X || b.X + b.Width <= a.X || a.Y + a.Height <= b.Y || b.Y + b.Height <= a.Y;
+                Assert.True(separated, $"Sections '{a.Title}' and '{b.Title}' overlap");
+            }
+        }
         Assert.All(map.Nodes, n => Assert.True(n.X >= 0 && n.Y >= 0 && n.X + n.Width <= map.Width && n.Y + n.Height <= map.Height));
         for (var i = 0; i < map.Nodes.Count; i++)
         {
@@ -173,17 +186,7 @@ public class ContactsMapTests : IDisposable
     {
         Add("Ben", "Finance");
         for (var i = 0; i < 4; i++) Add($"P{i}", i < 3 ? "Finance" : "Legal", i < 3 ? Address("Ben") : null);
-        var map = (await OpenMap()).Map;
-        Assert.All(map.Nodes, n => Assert.True(n.X >= 0 && n.Y >= 0 && n.X + n.Width <= map.Width && n.Y + n.Height <= map.Height));
-        for (var i = 0; i < map.Nodes.Count; i++)
-        {
-            for (var j = i + 1; j < map.Nodes.Count; j++)
-            {
-                var (a, b) = (map.Nodes[i], map.Nodes[j]);
-                var separated = a.X + a.Width <= b.X || b.X + b.Width <= a.X || a.Y + a.Height <= b.Y || b.Y + b.Height <= a.Y;
-                Assert.True(separated, $"Cards '{a.Title}' and '{b.Title}' overlap");
-            }
-        }
+        AssertNoOverlapAndInBounds((await OpenMap()).Map);
     }
 
     [Fact]
@@ -308,5 +311,46 @@ public class ContactsMapTests : IDisposable
         Assert.Equal(["Gal"], Node(vm, "Finance").Children.Select(n => n.Title));
         Assert.Equal(["Alex"], Node(vm, "Travel").Children.Select(n => n.Title));
         Assert.Equal(["Pat"], Node(vm, "Other").Children.Select(n => n.Title));
+    }
+
+    [Fact]
+    public async Task Sections_wrap_each_organization_subtree_strictly_without_overlap()
+    {
+        Add("Ben", "Finance");
+        Add("Ana", "Finance", Address("Ben"));
+        Add("Cy", "Finance", "dana.lee@example.test");
+        Add("Dev", "Legal");
+        Add("Eli", "Ops");
+        Add("Fay", "Ops", Address("Eli"));
+
+        var map = (await OpenMap()).Map;
+        var groups = map.Nodes.Where(n => n.Kind == MapNodeKind.Group).ToList();
+
+        Assert.Equal(groups.Select(g => g.Title), map.Sections.Select(s => s.Title));
+        Assert.Equal(3, map.Sections.Count);
+
+        foreach (var group in groups)
+        {
+            var section = map.Sections.Single(s => s.Title == group.Title);
+            var subtree = CollectSubtree(group);
+            Assert.NotEmpty(subtree);
+            foreach (var node in subtree)
+            {
+                Assert.True(node.X > section.X, $"Node '{node.Title}' left ({node.X}) not strictly inside section '{section.Title}' ({section.X})");
+                Assert.True(node.Y > section.Y, $"Node '{node.Title}' top ({node.Y}) not strictly inside section '{section.Title}' ({section.Y})");
+                Assert.True(node.X + node.Width < section.X + section.Width, $"Node '{node.Title}' right not strictly inside section '{section.Title}'");
+                Assert.True(node.Y + node.Height < section.Y + section.Height, $"Node '{node.Title}' bottom not strictly inside section '{section.Title}'");
+            }
+        }
+
+        AssertNoOverlapAndInBounds(map);
+    }
+
+    private static List<MapNode> CollectSubtree(MapNode root)
+    {
+        var result = new List<MapNode> { root };
+        foreach (var child in root.Children)
+            result.AddRange(CollectSubtree(child));
+        return result;
     }
 }

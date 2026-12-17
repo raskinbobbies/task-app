@@ -14,6 +14,40 @@ public static class TaskMail
     public static string? IdOf(TaskItem? task) =>
         task is { SourceKind: SourceKind.Email, SourceIds: { Count: > 0 } ids } && ids[^1].Split('#')[0] is { Length: > 0 } id ? id : null;
 
+    /// <summary>All bare Outlook EntryIDs for an email-backed task (deduplicated, with any "#n" suffix stripped).
+    /// Empty for non-email tasks or tasks without source ids.</summary>
+    public static IReadOnlyList<string> IdsOf(TaskItem? task)
+    {
+        if (task is not { SourceKind: SourceKind.Email, SourceIds: { Count: > 0 } ids }) return [];
+        var result = new List<string>(ids.Count);
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var raw in ids)
+        {
+            if (string.IsNullOrWhiteSpace(raw)) continue;
+            var bare = raw.Split('#')[0].Trim();
+            if (bare.Length > 0 && seen.Add(bare)) result.Add(bare);
+        }
+        return result;
+    }
+
+    /// <summary>Fire-and-forget best-effort marks an email-backed task's Outlook mail(s) as Read when opt-in is enabled.
+    /// Never blocks the UI action or throws.</summary>
+    public static void MarkReadBestEffort(IMailReadMarker? marker, Func<bool>? isEnabled, TaskItem? task, string what)
+    {
+        if (marker is null || isEnabled is null || !isEnabled()) return;
+        var ids = IdsOf(task);
+        if (ids.Count == 0) return;
+        _ = MarkReadCoreAsync(marker, ids, what);
+    }
+
+    private static async Task MarkReadCoreAsync(IMailReadMarker marker, IReadOnlyList<string> ids, string what)
+    {
+        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        try { await marker.MarkReadAsync(ids, limit.Token).ConfigureAwait(false); }
+        catch (OperationCanceledException) { }
+        catch (Exception ex) { UiLog.Error($"{what} mark read in outlook", ex); }
+    }
+
     /// <summary>The sent mail a waiting task came from (the ask the owner wrote, which "Chase" shows): the Outlook entry id
     /// without the "#to-…" a person's ask carries. Null for any task that isn't one.</summary>
     public static string? SentIdOf(TaskItem? task) =>

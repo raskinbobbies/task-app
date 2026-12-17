@@ -85,9 +85,6 @@ public sealed class CopilotImportViewModel : Observable
     public const string LinkFailedText = "Couldn't open that link.";
     public const string LoadErrorText = "Can't read the Copilot items.";
 
-    /// <summary>Said once, on the page, because Copilot's copy button is outside Task's control.</summary>
-    public const string ClipboardNote = "Task's copy skips clipboard history; Copilot's copy lands in Win+V.";
-
     private readonly CoreGateway _core;
     private readonly ICopilotHost _host;
     private readonly TimeProvider _clock;
@@ -99,7 +96,7 @@ public sealed class CopilotImportViewModel : Observable
     private DateOnly _since;
     private string? _summary, _status, _notice;
     private IReadOnlyList<string> _notes = [];
-    private bool _importing, _loaded, _loadFailed, _busy;
+    private bool _importing, _loaded, _loadFailed, _busy, _hasCopied, _showPromptText;
 
     public CopilotImportViewModel(CoreGateway core, ICopilotHost host, TimeProvider? clock = null)
     {
@@ -113,7 +110,7 @@ public sealed class CopilotImportViewModel : Observable
         DismissRestCommand = new AsyncCommand(() => Gated(DismissRestAsync), () => !_busy && _pending.Count > 0);
         DoneForNowCommand = new AsyncCommand(() => { Closed?.Invoke(); return Task.CompletedTask; });
         CloseCommand = new AsyncCommand(() => { Closed?.Invoke(); return Task.CompletedTask; });
-        PasteAnotherCommand = new AsyncCommand(() => { Importing = true; return Task.CompletedTask; }, () => !_busy);
+        PasteAnotherCommand = new AsyncCommand(() => { HasCopied = false; ShowPromptText = false; Importing = true; return Task.CompletedTask; }, () => !_busy);
         BackToProposalsCommand = new AsyncCommand(() => { Importing = false; return Task.CompletedTask; }, () => !_busy && HasProposals);
         OpenLinkCommand = new AsyncCommand(OpenLink, () => Current?.Link == CardLink.Open);
         ConfirmHostCommand = new AsyncCommand(() => Gated(ConfirmHost), () => !_busy && Current?.Link == CardLink.AskTenant);
@@ -162,6 +159,7 @@ public sealed class CopilotImportViewModel : Observable
         {
             var day = Clamp(value);
             if (!Set(ref _since, day)) return;
+            HasCopied = false;
             Raise(nameof(SinceLabel));
             Raise(nameof(Prompt));
         }
@@ -178,10 +176,32 @@ public sealed class CopilotImportViewModel : Observable
     /// <summary>Latest day the "Since" calendar allows (today; never future dates).</summary>
     public DateOnly LatestSince => Today;
 
-    /// <summary>The exact text Copy puts on the clipboard, always shown read-only on the page.</summary>
+    /// <summary>The exact text Copy puts on the clipboard, shown behind the collapsible prompt preview.</summary>
     public string Prompt => CopilotPrompts.Import(_since);
 
-    public string ClipboardNoteText => ClipboardNote;
+    /// <summary>True after the prompt has been copied for the current range; flips step 1 to secondary and promotes step 2 to primary.</summary>
+    public bool HasCopied
+    {
+        get => _hasCopied;
+        private set
+        {
+            if (Set(ref _hasCopied, value)) Raise(nameof(CopyButtonLabel));
+        }
+    }
+
+    public string CopyButtonLabel => _hasCopied ? "Copied ✓" : "1. Copy prompt";
+
+    /// <summary>Whether the read-only prompt box is expanded. Collapsed by default and automatically collapsed on paste or reset.</summary>
+    public bool ShowPromptText
+    {
+        get => _showPromptText;
+        set
+        {
+            if (Set(ref _showPromptText, value)) Raise(nameof(PromptToggleLabel));
+        }
+    }
+
+    public string PromptToggleLabel => _showPromptText ? "Hide prompt ▴" : "Show prompt ▾";
 
     private DateOnly Today => DateOnly.FromDateTime(_clock.GetLocalNow().DateTime);
 
@@ -308,6 +328,8 @@ public sealed class CopilotImportViewModel : Observable
         SummaryLine = null;
         Notes = [];
         Status = Notice = null;
+        HasCopied = false;
+        ShowPromptText = false;
         Importing = false;
         // Raised even when the day is the same: the day after an import the same day has a new label ("Today" is now "Yesterday").
         _since = DefaultSince();
@@ -440,7 +462,11 @@ public sealed class CopilotImportViewModel : Observable
         bool ok;
         try { ok = _host.CopyToClipboard(Prompt); }
         catch (Exception ex) { UiLog.Error("copilot copy", ex); ok = false; }
-        if (ok) Notice = CopiedText;
+        if (ok)
+        {
+            HasCopied = true;
+            Notice = CopiedText;
+        }
         else (Notice, Status) = (null, CopyFailedText);
         return Task.CompletedTask;
     }
@@ -448,6 +474,7 @@ public sealed class CopilotImportViewModel : Observable
     private async Task PasteAsync()
     {
         (Status, Notice) = (null, null);
+        ShowPromptText = false;
         string? text;
         try { text = _host.ReadClipboardText(); }
         catch (Exception ex)
@@ -476,6 +503,7 @@ public sealed class CopilotImportViewModel : Observable
             case CopilotStatus.TooLong: Status = TooLongText; return;
             case CopilotStatus.NoTaskLines: Status = NoTaskLinesText; return;
             case CopilotStatus.NothingFound:
+                HasCopied = false;
                 Notice = $"Copilot found nothing since {SinceWords(_since)}.";
                 RecordImport();
                 return;
@@ -483,6 +511,7 @@ public sealed class CopilotImportViewModel : Observable
         _batchTotal = 0;
         SummaryLine = summary!.Line();
         Notes = answer.Notes();
+        HasCopied = false;
         Importing = false;
         await LoadAsync();
         RecordImport(); // after the cards are on screen: a settings file that won't save must not hide saved proposals

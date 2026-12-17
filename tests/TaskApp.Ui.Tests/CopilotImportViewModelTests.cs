@@ -110,10 +110,44 @@ public class CopilotImportViewModelTests : IDisposable
     }
 
     [Fact]
-    public void The_page_says_once_that_copilots_copy_button_is_not_private()
+    public async Task Copy_flips_HasCopied_and_Paste_or_reset_collapses_ShowPromptText()
     {
-        Assert.Contains("Copilot's copy", CopilotImportViewModel.ClipboardNote);
-        Assert.Contains("Win+V", CopilotImportViewModel.ClipboardNote);
+        var vm = Vm();
+        await vm.OpenAsync();
+
+        Assert.False(vm.HasCopied);
+        Assert.Equal("1. Copy prompt", vm.CopyButtonLabel);
+        Assert.False(vm.ShowPromptText);
+        Assert.Equal("Show prompt ▾", vm.PromptToggleLabel);
+
+        vm.ShowPromptText = true;
+        Assert.Equal("Hide prompt ▴", vm.PromptToggleLabel);
+
+        await vm.CopyCommand.ExecuteAsync();
+        Assert.True(vm.HasCopied);
+        Assert.Equal("Copied ✓", vm.CopyButtonLabel);
+
+        // Changing Since invalidates the copied prompt so Step 1 becomes primary again.
+        vm.Since = new DateOnly(2025, 12, 5);
+        Assert.False(vm.HasCopied);
+        Assert.Equal("1. Copy prompt", vm.CopyButtonLabel);
+
+        await vm.CopyCommand.ExecuteAsync();
+        Assert.True(vm.HasCopied);
+
+        // Pasting automatically collapses the prompt preview and resets HasCopied on import.
+        _host.Clipboard = Answer(Deck);
+        await vm.PasteCommand.ExecuteAsync();
+        Assert.False(vm.ShowPromptText);
+        Assert.Equal("Show prompt ▾", vm.PromptToggleLabel);
+        Assert.False(vm.HasCopied);
+
+        // Opening fresh also collapses the prompt preview and resets HasCopied.
+        vm.ShowPromptText = true;
+        await vm.CopyCommand.ExecuteAsync();
+        await vm.OpenAsync();
+        Assert.False(vm.ShowPromptText);
+        Assert.False(vm.HasCopied);
     }
 
     [Fact]

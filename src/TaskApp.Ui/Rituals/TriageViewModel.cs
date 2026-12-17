@@ -31,6 +31,8 @@ public sealed class TriageViewModel : Observable
     private bool _busy;
     private Func<string, string?>? _subjectOf;
     private IMailOpener? _opener;
+    private IMailReadMarker? _readMarker;
+    private Func<bool>? _markReadEnabled;
     private string? _subject;
     private string? _requester;
     private Guid? _subjectFor, _metaFor, _openFor; // the task each of these was worked out for
@@ -80,6 +82,13 @@ public sealed class TriageViewModel : Observable
     {
         _mail.UsePreview(previewer);
         _ = ShowAsync();
+    }
+
+    /// <summary>Wires the opt-in Outlook mark-as-read action fired after a triage decision succeeds.</summary>
+    public void UseMailReadMarker(IMailReadMarker? marker, Func<bool>? isEnabled = null)
+    {
+        _readMarker = marker;
+        _markReadEnabled = isEnabled ?? (() => true);
     }
 
     /// <summary>A backstop for a previewer that ignores its own limit: the Outlook one gives up after 4 s of its own (which
@@ -256,6 +265,7 @@ public sealed class TriageViewModel : Observable
             _pos++;
             _mail.Clear(); // the body belongs to the card that was decided, not the next one
             Fail(null, null);
+            TaskMail.MarkReadBestEffort(_readMarker, _markReadEnabled, before, "triage");
         }
         catch (Exception ex)
         {

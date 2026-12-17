@@ -106,6 +106,12 @@ public sealed record AppSettings
     public IReadOnlyList<SkippedFolder> SkippedFolders { get; init; } = [];
 
     /// <summary>
+    /// Opt-in: mark the source Outlook email as Read when the owner triages or acts on a task (Keep, Tomorrow/snooze,
+    /// Done, Dismiss, Not for me). Off by default so Task stays read-only unless enabled.
+    /// </summary>
+    public bool MarkOutlookReadOnTriage { get; init; }
+
+    /// <summary>
     /// The SharePoint hosts the owner said are their company's (<c>acme.sharepoint.com</c>, <c>acme-my.sharepoint.com</c>):
     /// links from a Copilot answer to these may be opened (<c>docs/COPILOT.md</c>, F11). Only a Yes on the From Copilot page
     /// adds one, and the Settings row removes them; the tenant is never guessed.

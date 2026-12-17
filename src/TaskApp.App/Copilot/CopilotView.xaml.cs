@@ -77,7 +77,8 @@ public partial class CopilotView : UserControl
     public void FocusMainAction() => Shell.DeferredFocus.InActiveWindow(this, MainAction);
 
     public IInputElement MainAction =>
-        Vm is { ShowImport: true } ? CopyButton
+        Vm is { ShowImport: true, HasCopied: true } ? PasteButton
+        : Vm is { ShowImport: true } ? CopyButton
         : Vm is { ShowCard: true, Current.IsClosedMatch: true } ? SkipButton
         : Vm is { ShowCard: true } ? KeepButton
         : BackButton;

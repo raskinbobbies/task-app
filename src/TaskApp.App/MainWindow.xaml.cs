@@ -48,6 +48,7 @@ public partial class MainWindow : Window
         now.TaskChanged += () => _ = RefreshTodayAsync(); // Done, Tomorrow, Not for me...: Today's plan and Done today beside the card follow
         NowView.AllTasksRequested += () => _ = SwitchTo(Screen.AllTasks);
         NowView.AddTaskRequested += () => AddTaskRequested?.Invoke();
+        NowView.CopilotRequested += () => CopilotRequested?.Invoke();
         NowView.SettingsRequested += () => SettingsRequested?.Invoke();
         TriageView.CopilotRequested += () => { if (Screen != Screen.Copilot) _ = SwitchTo(Screen.Copilot); };
         CopilotView.EmailRequested += () => { if (Screen != Screen.Triage) _ = SwitchTo(Screen.Triage); };
@@ -129,14 +130,15 @@ public partial class MainWindow : Window
         if (_side || wideNow) column = double.PositiveInfinity;
         Column.MaxWidth = column;
 
-        // Raised Brush.Card workspace surface: full pane for wide Now, right sheet for wide All tasks.
+        // Raised Brush.Card workspace surface: full pane for Now, Contacts and Week; right sheet for wide All tasks.
         var list = WideLayout.ListSide(workspace);
         var pad = Column.Margin;
+        var hasSheet = _side || Screen is Screen.Now or Screen.Contacts or Screen.Week;
         (AllTasksView.Side, DetailView.Side) = (_side, _side);
-        Sheet.Visibility = _side || wideNow ? Visibility.Visible : Visibility.Collapsed;
+        Sheet.Visibility = hasSheet ? Visibility.Visible : Visibility.Collapsed;
         Sheet.Margin = _side ? new Thickness(list, 0, 0, 0) : default;
-        Sheet.BorderThickness = _side ? new Thickness(1, 1, 0, 0) : default;
-        Sheet.CornerRadius = _side ? new CornerRadius(12, 0, 0, 0) : default;
+        Sheet.BorderThickness = hasSheet ? new Thickness(1, 1, 0, 0) : default;
+        Sheet.CornerRadius = hasSheet ? new CornerRadius(12, 0, 0, 0) : default;
         AllTasksView.HorizontalAlignment = _side ? HorizontalAlignment.Left : HorizontalAlignment.Stretch;
         AllTasksView.Width = _side ? list - pad.Left - pad.Right : double.NaN;
         DetailView.Margin = _side ? new Thickness(list - pad.Left + 1, 1 - pad.Top, -pad.Right, -pad.Bottom) : default;
@@ -145,9 +147,12 @@ public partial class MainWindow : Window
         TriageView.Wide = true;
         WeekView.Wide = true;
 
-        // Wide Now fills the raised workspace canvas so its ScrollViewer and centered 680 px column own their padding.
+        // Wide Now fills the raised workspace canvas (1 px inset for Sheet's top-left border) so its ScrollViewer and centered column own their padding.
         NowView.VerticalAlignment = VerticalAlignment.Stretch;
-        NowView.Margin = wideNow ? new Thickness(-pad.Left, -pad.Top, -pad.Right, -pad.Bottom) : default;
+        NowView.Margin = wideNow ? new Thickness(1 - pad.Left, 1 - pad.Top, -pad.Right, -pad.Bottom) : default;
+        // Contacts and Week sit inside the bordered Sheet with a clean top inset matching Now's 16 px breathing room (4 px Pad.Window.Top + 12 px).
+        ContactsView.Margin = Screen == Screen.Contacts ? new Thickness(0, 12, 0, 0) : default;
+        WeekView.Margin = Screen == Screen.Week ? new Thickness(0, 12, 0, 0) : default;
 
         // Top-level sidebar screens hide their redundant ← Back button in wide mode (Esc still returns to Now).
         // Triage, Ask Copilot and TaskDetailView are subviews under Now, so they keep ← Back visible.
@@ -458,7 +463,7 @@ public partial class MainWindow : Window
     public event Action? AddTaskRequested;
     public event Action? PlanRequested { add => NowView.PlanRequested += value; remove => NowView.PlanRequested -= value; }
     public event Action? WeekRequested { add => NowView.WeekRequested += value; remove => NowView.WeekRequested -= value; }
-    public event Action? CopilotRequested { add => NowView.CopilotRequested += value; remove => NowView.CopilotRequested -= value; }
+    public event Action? CopilotRequested;
     public event Action? SettingsRequested;
 
     public Screen Screen { get; private set; }
