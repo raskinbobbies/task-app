@@ -11,6 +11,8 @@ public sealed class ContactStore(TaskStore store)
     private const string Columns =
         "id, display_name, is_owner, shared, weight, confirmed, created_at, updated_at";
 
+    private const string OrgColumns = "department, job_title, company, manager_address, org_checked_at";
+
     /// <summary>
     /// Adds a contact with no keys. Throws if the id exists; <see cref="InvalidOperationException"/> if it would be a
     /// second owner.
@@ -51,6 +53,32 @@ public sealed class ContactStore(TaskStore store)
     /// </summary>
     public bool Delete(Guid id) =>
         store.Atomic(() => store.Exec("DELETE FROM contacts WHERE id = $id;", ("$id", id.ToString())) > 0);
+
+    /// <summary>
+    /// Saves what a lookup found (all null: nothing found) and when. <see cref="Update"/> leaves these columns alone.
+    /// False if the contact is gone.
+    /// </summary>
+    public bool SetOrgInfo(Guid contactId, string? department, string? jobTitle, string? company, string? managerAddress,
+        DateTimeOffset checkedAt) =>
+        store.Atomic(() => store.Exec(
+            "UPDATE contacts SET department = $department, job_title = $title, company = $company, " +
+            "manager_address = $manager, org_checked_at = $at WHERE id = $id;",
+            ("$id", contactId.ToString()), ("$department", Optional(department)), ("$title", Optional(jobTitle)),
+            ("$company", Optional(company)), ("$manager", Optional(managerAddress)), ("$at", TaskStore.Write(checkedAt))) > 0);
+
+    /// <summary>
+    /// Per contact, the name of the category most of its open tasks carry (ties: first by name). A contact with no
+    /// categorised open task is absent.
+    /// </summary>
+    public IReadOnlyDictionary<Guid, string> PrimaryCategories() => Read(
+        """
+        SELECT t.contact_id, c.name FROM tasks t JOIN task_categories c ON c.id = t.category_id
+        WHERE t.contact_id IS NOT NULL AND t.not_mine = 0 AND t.state IN ($new, $active, $snoozed)
+        GROUP BY t.contact_id, c.id ORDER BY COUNT(*) DESC, c.name COLLATE NOCASE;
+        """,
+        r => (Id: Guid.Parse(r.GetString(0)), Name: r.GetString(1)),
+        ("$new", (int)TaskState.New), ("$active", (int)TaskState.Active), ("$snoozed", (int)TaskState.Snoozed))
+        .DistinctBy(x => x.Id).ToDictionary(x => x.Id, x => x.Name);
 
     public Contact? Get(Guid id) => Query("WHERE id = $id", ("$id", id.ToString())).SingleOrDefault();
 
@@ -121,7 +149,7 @@ public sealed class ContactStore(TaskStore store)
         r => new NotSamePair(Guid.Parse(r.GetString(0)), Guid.Parse(r.GetString(1)), TaskStore.ReadTime(r, 2)!.Value));
 
     private IReadOnlyList<Contact> Query(string where, params (string Name, object Value)[] args) => Read(
-        $"SELECT {Columns} FROM contacts {where} ORDER BY created_at, display_name COLLATE NOCASE, id;",
+        $"SELECT {Columns}, {OrgColumns} FROM contacts {where} ORDER BY created_at, display_name COLLATE NOCASE, id;",
         r => new Contact
         {
             Id = Guid.Parse(r.GetString(0)),
@@ -132,6 +160,11 @@ public sealed class ContactStore(TaskStore store)
             Confirmed = r.GetInt32(5) != 0,
             CreatedAt = TaskStore.ReadTime(r, 6)!.Value,
             UpdatedAt = TaskStore.ReadTime(r, 7)!.Value,
+            Department = r.IsDBNull(8) ? null : r.GetString(8),
+            JobTitle = r.IsDBNull(9) ? null : r.GetString(9),
+            Company = r.IsDBNull(10) ? null : r.GetString(10),
+            ManagerAddress = r.IsDBNull(11) ? null : r.GetString(11),
+            OrgCheckedAt = TaskStore.ReadTime(r, 12),
         },
         args);
 
@@ -169,6 +202,9 @@ public sealed class ContactStore(TaskStore store)
         ("$confirmed", c.Confirmed ? 1 : 0),
         ("$updated", TaskStore.Write(c.UpdatedAt)),
     ];
+
+    private static object Optional(string? value) =>
+        string.IsNullOrWhiteSpace(value) ? DBNull.Value : value.Trim();
 
     private static string Text<T>(T value) where T : struct, Enum => value.ToString().ToLowerInvariant();
 }

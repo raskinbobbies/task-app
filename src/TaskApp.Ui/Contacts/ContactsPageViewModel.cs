@@ -4,6 +4,33 @@ using TaskApp.Ui.Now;
 
 namespace TaskApp.Ui.Contacts;
 
+/// <summary>Sort order for the Contacts page.</summary>
+public enum ContactSortMode
+{
+    Priority,
+    MostTasks,
+    Name,
+}
+
+/// <summary>Quick filter pill for the Contacts page.</summary>
+public enum ContactFilterMode
+{
+    All,
+    HighPriority,
+    HasTasks,
+}
+
+/// <summary>How the Contacts page groups its rows.</summary>
+public enum ContactGroupMode
+{
+    None,
+    TeamOrOrg,
+    Topic,
+}
+
+/// <summary>The header above the first row of a group.</summary>
+public sealed record ContactGroupHeader(string Name, string Detail);
+
 /// <summary>One plain-English priority tier on the Contacts page.</summary>
 public sealed record PriorityTier(string Label, double Weight);
 
@@ -43,9 +70,14 @@ public sealed class NewContactPriorityChip(PriorityTier tier, bool isSelected) :
 }
 
 /// <summary>One contact on the Contacts sidebar page: name, email, quiet task counts, plain-English priority, and a View tasks link.</summary>
-public sealed class ContactPageRow
+public sealed class ContactPageRow : Observable
 {
     private readonly string _searchIndex;
+    private double _priorityWeight;
+    private ContactGroupHeader? _header;
+    private int _indentLevel;
+    private string _jobTitle = string.Empty;
+    private bool _showJobTitle;
 
     public ContactPageRow(Guid id, string name, string fullName, string email, int activeCount, int waitingCount, double? weight, IEnumerable<string> keys)
     {
@@ -56,6 +88,7 @@ public sealed class ContactPageRow
         ActiveCount = activeCount;
         WaitingCount = waitingCount;
         var mapped = ContactsPageViewModel.MapWeightToTier(weight);
+        _priorityWeight = mapped;
         Priorities = [.. ContactsPageViewModel.PriorityTiers.Select(t => new ContactPriorityChip(this, t.Label, t.Weight, t.Weight == mapped))];
         _searchIndex = string.Join('\n', new[] { name, email }.Concat(keys).Where(s => !string.IsNullOrWhiteSpace(s)));
     }
@@ -68,13 +101,17 @@ public sealed class ContactPageRow
     public int ActiveCount { get; }
     public int WaitingCount { get; }
     public bool HasTasks => ActiveCount > 0 || WaitingCount > 0;
+    public double PriorityWeight => _priorityWeight;
+    public bool IsHighPriority => _priorityWeight >= 2.0;
 
-    public string TaskCountText => (ActiveCount, WaitingCount) switch
+    public string TaskCountText => CountText(ActiveCount, WaitingCount);
+
+    internal static string CountText(int active, int waiting) => (active, waiting) switch
     {
         (0, 0) => "No open tasks",
-        (> 0, 0) => $"{ActiveCount} open",
-        (0, > 0) => $"{WaitingCount} waiting",
-        _ => $"{ActiveCount} open · {WaitingCount} waiting",
+        (> 0, 0) => $"{active} open",
+        (0, > 0) => $"{waiting} waiting",
+        _ => $"{active} open · {waiting} waiting",
     };
 
     public string DetailText => HasEmail ? $"{Email} · {TaskCountText}" : TaskCountText;
@@ -84,6 +121,31 @@ public sealed class ContactPageRow
     public string ViewTasksName => $"View tasks for {Name}";
     public IReadOnlyList<ContactPriorityChip> Priorities { get; }
 
+    internal IReadOnlySet<string> Addresses { get; init; } = new HashSet<string>();
+    internal ContactOrgInfo? Org { get; private set; }
+    internal bool NeedsOrgLookup { get; private set; }
+    internal string? Topic { get; init; }
+
+    public ContactGroupHeader? Header => _header;
+    public bool HasHeader => _header is not null;
+    public int IndentLevel => _indentLevel;
+    public double IndentWidth => _indentLevel * 20;
+    public string JobTitle => _jobTitle;
+    public bool HasJobTitle => _showJobTitle && _jobTitle.Length > 0;
+
+    internal void SetOrg(ContactOrgInfo? org, bool needsLookup)
+    {
+        (Org, NeedsOrgLookup, _jobTitle) = (org, needsLookup, org?.JobTitle ?? string.Empty);
+        Raise(string.Empty);
+    }
+
+    internal void Place(ContactGroupHeader? header, int indentLevel, bool showJobTitle)
+    {
+        if ((_header, _indentLevel, _showJobTitle) == (header, indentLevel, showJobTitle)) return;
+        (_header, _indentLevel, _showJobTitle) = (header, indentLevel, showJobTitle);
+        Raise(string.Empty);
+    }
+
     public ContactChoice ToChoice() => new(Id, Name, FullName, ActiveCount, WaitingCount);
 
     public bool Matches(string query) =>
@@ -92,6 +154,7 @@ public sealed class ContactPageRow
     internal void SelectWeight(double weight)
     {
         var mapped = ContactsPageViewModel.MapWeightToTier(weight);
+        _priorityWeight = mapped;
         foreach (var chip in Priorities) chip.IsSelected = chip.Weight == mapped;
     }
 }
@@ -123,6 +186,10 @@ public sealed class ContactsPageViewModel : Observable
     private readonly CoreGateway _core;
     private readonly List<ContactPageRow> _all = [];
     private string _search = string.Empty;
+    private ContactSortMode _sortMode = ContactSortMode.Priority;
+    private ContactFilterMode _filterMode = ContactFilterMode.All;
+    private ContactGroupMode _groupMode = ContactGroupMode.None;
+    private IContactOrgEnricher? _enricher;
     private bool _loaded;
     private int _refresh;
     private string? _loadError;
@@ -155,6 +222,23 @@ public sealed class ContactsPageViewModel : Observable
             else if (p is PriorityTier tier) NewPriority = tier;
             return Task.CompletedTask;
         });
+        SetSortModeCommand = new AsyncCommand(p =>
+        {
+            if (p is ContactSortMode mode) SortMode = mode;
+            else if (p is string s && Enum.TryParse<ContactSortMode>(s, out var parsed)) SortMode = parsed;
+            return Task.CompletedTask;
+        });
+        SetGroupModeCommand = new AsyncCommand(p =>
+        {
+            if (p is ContactGroupMode mode) GroupMode = mode;
+            return Task.CompletedTask;
+        });
+        SetFilterModeCommand = new AsyncCommand(p =>
+        {
+            if (p is ContactFilterMode mode) FilterMode = mode;
+            else if (p is string s && Enum.TryParse<ContactFilterMode>(s, out var parsed)) FilterMode = parsed;
+            return Task.CompletedTask;
+        });
     }
 
     public event Action? Closed;
@@ -170,6 +254,64 @@ public sealed class ContactsPageViewModel : Observable
     public AsyncCommand CancelAddCommand { get; }
     public AsyncCommand SaveNewContactCommand { get; }
     public AsyncCommand SelectNewPriorityCommand { get; }
+    public AsyncCommand SetSortModeCommand { get; }
+    public AsyncCommand SetFilterModeCommand { get; }
+    public AsyncCommand SetGroupModeCommand { get; }
+
+    /// <summary>At most this many address book lookups per page open.</summary>
+    public const int OrgLookupsPerOpen = 5;
+
+    /// <summary>The background address book pass started by the last <see cref="OpenAsync"/>.</summary>
+    public Task OrgLookups { get; private set; } = Task.CompletedTask;
+
+    /// <summary>Wires the address book. Without one, grouping uses only what is already cached.</summary>
+    public void UseOrgEnricher(IContactOrgEnricher enricher) => _enricher = enricher;
+
+    public ContactGroupMode GroupMode
+    {
+        get => _groupMode;
+        set
+        {
+            if (!Set(ref _groupMode, value)) return;
+            Raise(nameof(GroupLabel));
+            ApplyFilter();
+        }
+    }
+
+    public string GroupLabel => _groupMode switch
+    {
+        ContactGroupMode.TeamOrOrg => "Group: Team / Org",
+        ContactGroupMode.Topic => "Group: Topic",
+        _ => "Group: None",
+    };
+
+    public ContactSortMode SortMode
+    {
+        get => _sortMode;
+        set
+        {
+            if (!Set(ref _sortMode, value)) return;
+            Raise(nameof(SortLabel));
+            ApplyFilter();
+        }
+    }
+
+    public string SortLabel => _sortMode switch
+    {
+        ContactSortMode.MostTasks => "Sort: Most tasks",
+        ContactSortMode.Name => "Sort: Name",
+        _ => "Sort: Priority",
+    };
+
+    public ContactFilterMode FilterMode
+    {
+        get => _filterMode;
+        set
+        {
+            if (!Set(ref _filterMode, value)) return;
+            ApplyFilter();
+        }
+    }
 
     public string SearchText
     {
@@ -190,7 +332,12 @@ public sealed class ContactsPageViewModel : Observable
     public bool IsEmpty => _loaded && Rows.Count == 0;
     public string EmptyText => HasSearch
         ? $"No contacts match \u201c{_search.Trim()}\u201d."
-        : "No contacts yet. Task adds the people who ask you for things.";
+        : _filterMode switch
+        {
+            ContactFilterMode.HighPriority => "No Top or High priority contacts.",
+            ContactFilterMode.HasTasks => "No contacts with open or waiting tasks.",
+            _ => "No contacts yet. Task adds the people who ask you for things.",
+        };
 
     public bool IsAdding { get => _isAdding; private set => Set(ref _isAdding, value); }
 
@@ -224,14 +371,39 @@ public sealed class ContactsPageViewModel : Observable
     public string? Status => _saveError ?? _loadError;
     public bool HasStatus => Status is not null;
 
-    public Task OpenAsync()
+    public async Task OpenAsync()
     {
         _saveError = _notice = null;
         _search = string.Empty;
+        _filterMode = ContactFilterMode.All;
         ResetAddForm(open: false);
         ClearSearchCommand.RaiseCanExecuteChanged();
         Raise(string.Empty);
-        return RefreshAsync();
+        await RefreshAsync();
+        // Not awaited: the page is usable at once, and Outlook may take seconds per address.
+        if (OrgLookups.IsCompleted && _enricher is { } enricher) OrgLookups = LookUpOrgsAsync(enricher);
+    }
+
+    private async Task LookUpOrgsAsync(IContactOrgEnricher enricher)
+    {
+        foreach (var row in _all.Where(r => r.NeedsOrgLookup).Take(OrgLookupsPerOpen).ToList())
+        {
+            ContactOrgInfo? info;
+            try
+            {
+                info = await enricher.LookupAsync(row.Email, CancellationToken.None);
+                await _core.RunAsync(s => s.SetContactOrgInfo(row.Id, info));
+            }
+            catch (Exception ex)
+            {
+                // Outlook closed, busy or guarded: nothing is stamped, so a later open tries again. No names in the log.
+                UiLog.Error("contact org lookup", new InvalidOperationException(ex.GetType().Name));
+                return;
+            }
+            // In place: a full refresh would replace the rows under the owner's focus.
+            _all.FirstOrDefault(r => r.Id == row.Id)?.SetOrg(info, needsLookup: false);
+            if (_groupMode == ContactGroupMode.TeamOrOrg) ApplyFilter();
+        }
     }
 
     public async Task RefreshAsync()
@@ -239,8 +411,8 @@ public sealed class ContactsPageViewModel : Observable
         var seq = ++_refresh;
         try
         {
-            var (everyone, counts, tracking) = await _core.RunAsync(s =>
-                (s.ContactsWithKeys(), s.ActiveTasksByContact(), s.Options.TrackWaiting));
+            var (everyone, counts, tracking, topics) = await _core.RunAsync(s =>
+                (s.ContactsWithKeys(), s.ActiveTasksByContact(), s.Options.TrackWaiting, s.PrimaryCategoriesByContact()));
             if (seq != _refresh) return;
             _loadError = null;
             _loaded = true;
@@ -259,13 +431,21 @@ public sealed class ContactsPageViewModel : Observable
                     var name = names[c.Contact.Id];
                     var full = email.Length > 0 && !name.Contains(email, StringComparison.OrdinalIgnoreCase)
                         ? $"{name} · {email}" : name;
-                    return new ContactPageRow(c.Contact.Id, name, full, email, active, waiting, c.Contact.Weight,
-                        c.Keys.Select(k => k.Value));
-                })
-                .OrderByDescending(r => r.ActiveCount + r.WaitingCount)
-                .ThenBy(r => r.Name, StringComparer.CurrentCultureIgnoreCase);
+                    var row = new ContactPageRow(c.Contact.Id, name, full, email, active, waiting, c.Contact.Weight,
+                        c.Keys.Select(k => k.Value))
+                    {
+                        Addresses = c.Keys.Where(k => k.Kind == ContactKeyKind.Address).Select(k => k.Value)
+                            .ToHashSet(StringComparer.OrdinalIgnoreCase),
+                        Topic = topics.GetValueOrDefault(c.Contact.Id),
+                    };
+                    var k = c.Contact;
+                    row.SetOrg(new ContactOrgInfo(k.Department, k.JobTitle, k.Company, k.ManagerAddress),
+                        needsLookup: k.OrgCheckedAt is null && !k.Shared && email.Length > 0);
+                    return row;
+                });
             _all.AddRange(rows);
             ApplyFilter();
+            Raise(string.Empty);
         }
         catch (Exception ex)
         {
@@ -279,10 +459,98 @@ public sealed class ContactsPageViewModel : Observable
     private void ApplyFilter()
     {
         var query = _search.Trim();
-        var filtered = query.Length == 0 ? _all : _all.Where(r => r.Matches(query)).ToList();
-        Rows.Clear();
-        foreach (var row in filtered) Rows.Add(row);
-        Raise(string.Empty);
+        IEnumerable<ContactPageRow> seq = _all;
+        seq = _filterMode switch
+        {
+            ContactFilterMode.HighPriority => seq.Where(r => r.IsHighPriority),
+            ContactFilterMode.HasTasks => seq.Where(r => r.HasTasks),
+            _ => seq,
+        };
+        if (query.Length > 0) seq = seq.Where(r => r.Matches(query));
+        var ordered = (_sortMode switch
+        {
+            ContactSortMode.MostTasks => seq
+                .OrderByDescending(r => r.ActiveCount + r.WaitingCount)
+                .ThenByDescending(r => r.PriorityWeight)
+                .ThenBy(r => r.Name, StringComparer.CurrentCultureIgnoreCase),
+            ContactSortMode.Name => seq
+                .OrderBy(r => r.Name, StringComparer.CurrentCultureIgnoreCase),
+            _ => seq
+                .OrderByDescending(r => r.PriorityWeight)
+                .ThenByDescending(r => r.ActiveCount + r.WaitingCount)
+                .ThenBy(r => r.Name, StringComparer.CurrentCultureIgnoreCase),
+        }).ToList();
+
+        SyncRows(Grouped(ordered));
+        Raise(nameof(IsEmpty));
+        Raise(nameof(EmptyText));
+    }
+
+    /// <summary>Arranges filtered, sorted rows into groups (A to Z, the catch-all last) and marks each group's first row.</summary>
+    private List<ContactPageRow> Grouped(List<ContactPageRow> sorted)
+    {
+        if (_groupMode == ContactGroupMode.None)
+        {
+            foreach (var row in sorted) row.Place(null, 0, showJobTitle: false);
+            return sorted;
+        }
+        var team = _groupMode == ContactGroupMode.TeamOrOrg;
+        var fallback = team ? "Other" : "Uncategorized";
+        var groups = sorted
+            .GroupBy(r => (team ? r.Org?.Department ?? r.Org?.Company : r.Topic) ?? fallback, StringComparer.CurrentCultureIgnoreCase)
+            .OrderBy(g => string.Equals(g.Key, fallback, StringComparison.CurrentCultureIgnoreCase))
+            .ThenBy(g => g.Key, StringComparer.CurrentCultureIgnoreCase);
+        var result = new List<ContactPageRow>(sorted.Count);
+        foreach (var group in groups)
+        {
+            var members = group.ToList();
+            var people = members.Count == 1 ? "1 person" : $"{members.Count} people";
+            var header = new ContactGroupHeader(group.Key,
+                $"{people} · {ContactPageRow.CountText(members.Sum(r => r.ActiveCount), members.Sum(r => r.WaitingCount))}");
+            var ordered = team ? ReportsUnderManagers(members) : [.. members.Select(r => (r, 0))];
+            for (var i = 0; i < ordered.Count; i++)
+            {
+                ordered[i].Row.Place(i == 0 ? header : null, Math.Min(ordered[i].Depth, 3), showJobTitle: team);
+                result.Add(ordered[i].Row);
+            }
+        }
+        return result;
+    }
+
+    /// <summary>Each person after their manager, one level deeper, when the manager is in the same group.</summary>
+    private static List<(ContactPageRow Row, int Depth)> ReportsUnderManagers(List<ContactPageRow> members)
+    {
+        ContactPageRow? ManagerOf(ContactPageRow row) => row.Org?.ManagerAddress is { } address
+            ? members.FirstOrDefault(m => m != row && m.Addresses.Contains(address))
+            : null;
+        var reports = members.ToLookup(ManagerOf);
+        var seen = new HashSet<ContactPageRow>();
+        var result = new List<(ContactPageRow, int)>();
+        void Add(ContactPageRow row, int depth)
+        {
+            if (!seen.Add(row)) return;
+            result.Add((row, depth));
+            foreach (var report in reports[row]) Add(report, depth + 1);
+        }
+        foreach (var root in reports[null]) Add(root, 0);
+        foreach (var row in members) Add(row, 0); // a manager cycle has no root
+        return result;
+    }
+
+    private void SyncRows(List<ContactPageRow> desired)
+    {
+        var desiredSet = desired.ToHashSet();
+        for (var i = Rows.Count - 1; i >= 0; i--)
+        {
+            if (!desiredSet.Contains(Rows[i])) Rows.RemoveAt(i);
+        }
+        for (var i = 0; i < desired.Count; i++)
+        {
+            if (i < Rows.Count && ReferenceEquals(Rows[i], desired[i])) continue;
+            var existing = Rows.IndexOf(desired[i]);
+            if (existing >= 0) Rows.Move(existing, i);
+            else Rows.Insert(i, desired[i]);
+        }
     }
 
     private async Task SetPriorityAsync(ContactPriorityChip? chip)
@@ -300,6 +568,7 @@ public sealed class ContactsPageViewModel : Observable
                 return;
             }
             chip.Owner.SelectWeight(chip.Weight);
+            ApplyFilter();
         }
         catch (Exception ex)
         {

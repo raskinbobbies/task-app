@@ -164,4 +164,228 @@ public class ContactsPageTests : IDisposable
         await vm.CancelAddCommand.ExecuteAsync(null);
         Assert.Equal((false, "", "", (string?)null), (vm.IsAdding, vm.NewName, vm.NewEmail, vm.AddError));
     }
+
+    private void AddActiveTask(Contact c, string summary)
+    {
+        var t = _h.Add(summary, requester: c.DisplayName);
+        _h.Store.Save(t with { ContactId = c.Id });
+    }
+
+    private void AddWaitingTask(Contact c, string summary)
+    {
+        _h.Store.Save(new TaskItem
+        {
+            Id = Guid.NewGuid(), Summary = summary, Requester = c.DisplayName, ContactId = c.Id,
+            SourceKind = SourceKind.Sent, SourceIds = [$"sent-{Guid.NewGuid():N}"], Direction = TaskDirection.Waiting,
+            State = TaskState.Active, CreatedAt = Harness.Wed10am, AskedAt = Harness.Wed10am,
+            LastTouchedAt = Harness.Wed10am, ChaseAt = Harness.Wed10am.AddDays(1),
+        });
+    }
+
+    [Fact]
+    public async Task Sort_modes_order_by_priority_most_tasks_and_name_with_tie_breakers()
+    {
+        var zoe = AddContact("Zoe Lin", "zoe@example.test", weight: 3.0);          // Top, 0 tasks
+        var maya = AddContact("Maya Patel", "maya@example.test", weight: 2.0);     // High, 2 tasks
+        var ben = AddContact("Ben Cruz", "ben@example.test", weight: 2.0);         // High, 0 tasks
+        var alex = AddContact("Alex Kim", "alex@example.test", weight: 1.0);       // Normal, 3 tasks
+        var dana = AddContact("Dana Reed", "dana@example.test", weight: 0.5);      // Low, 2 tasks
+
+        AddActiveTask(maya, "Maya 1");
+        AddWaitingTask(maya, "Maya 2");
+        AddActiveTask(alex, "Alex 1");
+        AddActiveTask(alex, "Alex 2");
+        AddWaitingTask(alex, "Alex 3");
+        AddActiveTask(dana, "Dana 1");
+        AddActiveTask(dana, "Dana 2");
+
+        var vm = new ContactsPageViewModel(_h.Core);
+        await vm.OpenAsync();
+
+        // Default: Priority (Top -> High -> Normal -> Low), then Active+Waiting desc, then Name A-Z
+        Assert.Equal(ContactSortMode.Priority, vm.SortMode);
+        Assert.Equal("Sort: Priority", vm.SortLabel);
+        Assert.Equal([zoe.Id, maya.Id, ben.Id, alex.Id, dana.Id], vm.Rows.Select(r => r.Id));
+
+        // MostTasks: Active+Waiting desc, then Priority desc, then Name A-Z
+        await vm.SetSortModeCommand.ExecuteAsync(ContactSortMode.MostTasks);
+        Assert.Equal(ContactSortMode.MostTasks, vm.SortMode);
+        Assert.Equal("Sort: Most tasks", vm.SortLabel);
+        Assert.Equal([alex.Id, maya.Id, dana.Id, zoe.Id, ben.Id], vm.Rows.Select(r => r.Id));
+
+        // Name: A-Z CurrentCultureIgnoreCase
+        await vm.SetSortModeCommand.ExecuteAsync(ContactSortMode.Name);
+        Assert.Equal(ContactSortMode.Name, vm.SortMode);
+        Assert.Equal("Sort: Name", vm.SortLabel);
+        Assert.Equal([alex.Id, ben.Id, dana.Id, maya.Id, zoe.Id], vm.Rows.Select(r => r.Id));
+    }
+
+    private void Org(Contact c, string? department, string? title = null, string? company = null, string? manager = null) =>
+        new ContactStore(_h.Store).SetOrgInfo(c.Id, department, title, company, manager, Harness.Wed10am);
+
+    [Fact]
+    public async Task TeamOrOrg_nests_reports_under_their_manager_and_combines_with_search_filter_and_sort()
+    {
+        var ana = AddContact("Ana Ruiz", "ana@example.test", weight: 3.0);
+        var ben = AddContact("Ben Cruz", "ben@example.test");
+        var dev = AddContact("Dev Shah", "dev@acme.test", weight: 2.0);
+        var eve = AddContact("Eve Ng");
+        Org(ana, "Finance", manager: "BEN@example.test");
+        Org(ben, "Finance", "Director", manager: "ben@example.test");
+        Org(dev, null, company: "Acme", manager: "ben@example.test"); // that manager is in another group
+
+        var vm = new ContactsPageViewModel(_h.Core);
+        await vm.OpenAsync();
+        vm.GroupMode = ContactGroupMode.TeamOrOrg;
+
+        Assert.Equal([dev.Id, ben.Id, ana.Id, eve.Id], vm.Rows.Select(r => r.Id));
+        Assert.Equal([0, 0, 1, 0], vm.Rows.Select(r => r.IndentLevel));
+        Assert.Equal(["Acme", "Finance", null, "Other"], vm.Rows.Select(r => r.Header?.Name));
+        Assert.Equal("2 people · No open tasks", vm.Rows[1].Header?.Detail);
+        Assert.Equal("Director", vm.Rows[1].JobTitle);
+
+        vm.FilterMode = ContactFilterMode.HighPriority;
+        vm.SortMode = ContactSortMode.Name;
+        Assert.Equal(["Acme", "Finance"], vm.Rows.Select(r => r.Header?.Name));
+        vm.SearchText = "ana";
+        Assert.Equal(ana.Id, Assert.Single(vm.Rows).Id);
+
+        vm.GroupMode = ContactGroupMode.None;
+        Assert.True(vm.Rows[0] is { HasHeader: false, IndentLevel: 0, HasJobTitle: false });
+    }
+
+    [Fact]
+    public async Task Topic_groups_by_primary_category_with_uncategorized_last()
+    {
+        var ana = AddContact("Ana Ruiz", weight: 3.0);
+        var ben = AddContact("Ben Cruz");
+        var task = _h.Add("Book the train", requester: "Ben Cruz");
+        _h.Store.Save(task with { ContactId = ben.Id, CategoryId = _h.Store.AddCategory("Travel").Id });
+
+        var vm = new ContactsPageViewModel(_h.Core) { GroupMode = ContactGroupMode.Topic };
+        await vm.OpenAsync();
+
+        Assert.Equal([ben.Id, ana.Id], vm.Rows.Select(r => r.Id));
+        Assert.Equal(["Travel", "Uncategorized"], vm.Rows.Select(r => r.Header?.Name));
+    }
+
+    [Fact]
+    public async Task Address_book_pass_is_capped_and_a_failure_stamps_nothing()
+    {
+        Org(AddContact("Done Already", "done@example.test"), "Legal");
+        for (var i = 0; i < 7; i++) AddContact($"Person {i}", $"p{i}@example.test");
+        var book = new FakeAddressBook { Fail = true };
+        var vm = new ContactsPageViewModel(_h.Core);
+        vm.UseOrgEnricher(book);
+
+        foreach (var (fail, expected) in new[] { (true, 1), (false, 6), (false, 8), (false, 8) })
+        {
+            book.Fail = fail;
+            await vm.OpenAsync();
+            await vm.OrgLookups;
+            Assert.Equal(expected, book.Asked.Count);
+        }
+        Assert.DoesNotContain("done@example.test", book.Asked);
+    }
+
+    private sealed class FakeAddressBook : IContactOrgEnricher
+    {
+        public bool Fail { get; set; }
+        public List<string> Asked { get; } = [];
+
+        public Task<ContactOrgInfo?> LookupAsync(string email, CancellationToken ct)
+        {
+            Asked.Add(email);
+            return Fail ? throw new InvalidOperationException("Outlook is closed.") : Task.FromResult<ContactOrgInfo?>(null);
+        }
+    }
+
+    [Fact]
+    public async Task Filter_modes_narrow_to_all_high_priority_and_has_tasks()
+    {
+        var topNoTasks = AddContact("Zoe Lin", "zoe@example.test", weight: 3.0);
+        var highWithTasks = AddContact("Maya Patel", "maya@example.test", weight: 2.0);
+        var normalWithTasks = AddContact("Alex Kim", "alex@example.test", weight: 1.0);
+        var lowNoTasks = AddContact("Dana Reed", "dana@example.test", weight: 0.5);
+
+        AddActiveTask(highWithTasks, "Maya task");
+        AddWaitingTask(normalWithTasks, "Alex waiting");
+
+        var vm = new ContactsPageViewModel(_h.Core);
+        await vm.OpenAsync();
+
+        Assert.Equal(ContactFilterMode.All, vm.FilterMode);
+        Assert.Equal(4, vm.Rows.Count);
+
+        await vm.SetFilterModeCommand.ExecuteAsync(ContactFilterMode.HighPriority);
+        Assert.Equal([topNoTasks.Id, highWithTasks.Id], vm.Rows.Select(r => r.Id));
+
+        await vm.SetFilterModeCommand.ExecuteAsync(ContactFilterMode.HasTasks);
+        Assert.Equal([highWithTasks.Id, normalWithTasks.Id], vm.Rows.Select(r => r.Id));
+
+        await vm.SetFilterModeCommand.ExecuteAsync(ContactFilterMode.All);
+        Assert.Equal([topNoTasks.Id, highWithTasks.Id, normalWithTasks.Id, lowNoTasks.Id], vm.Rows.Select(r => r.Id));
+    }
+
+    [Fact]
+    public async Task Search_filter_and_sort_combine_cleanly()
+    {
+        var samTop = AddContact("Sam Chen", "sam.chen@example.test", weight: 3.0);
+        var samHigh = AddContact("Sam Rivera", "sam.rivera@example.test", weight: 2.0);
+        var samLow = AddContact("Sam Patel", "sam.patel@example.test", weight: 0.5);
+        var joTop = AddContact("Jo Park", "jo@example.test", weight: 3.0);
+
+        AddActiveTask(samHigh, "Sam Rivera 1");
+        AddActiveTask(samHigh, "Sam Rivera 2");
+        AddActiveTask(samLow, "Sam Patel 1");
+
+        var vm = new ContactsPageViewModel(_h.Core);
+        await vm.OpenAsync();
+
+        vm.SearchText = "sam";
+        await vm.SetFilterModeCommand.ExecuteAsync(ContactFilterMode.HighPriority);
+        await vm.SetSortModeCommand.ExecuteAsync(ContactSortMode.MostTasks);
+
+        // Matches "sam" + Top/High (excludes Sam Patel and Jo Park), sorted by MostTasks (Sam Rivera 2 > Sam Chen 0)
+        Assert.Equal([samHigh.Id, samTop.Id], vm.Rows.Select(r => r.Id));
+
+        await vm.SetSortModeCommand.ExecuteAsync(ContactSortMode.Name);
+        Assert.Equal([samTop.Id, samHigh.Id], vm.Rows.Select(r => r.Id));
+
+        // Search that matches no one in current filter shows empty state
+        vm.SearchText = "jo";
+        await vm.SetFilterModeCommand.ExecuteAsync(ContactFilterMode.HasTasks);
+        Assert.True(vm.IsEmpty);
+        Assert.Equal("No contacts match \u201cjo\u201d.", vm.EmptyText);
+        Assert.NotEqual(Guid.Empty, samLow.Id);
+        Assert.NotEqual(Guid.Empty, joTop.Id);
+    }
+
+    [Fact]
+    public async Task Changing_priority_live_resorts_and_respects_active_filter()
+    {
+        var alex = AddContact("Alex Kim", "alex@example.test", weight: 2.0);
+        var ben = AddContact("Ben Cruz", "ben@example.test", weight: 1.0);
+        var cara = AddContact("Cara Diaz", "cara@example.test", weight: 0.5);
+
+        var vm = new ContactsPageViewModel(_h.Core);
+        await vm.OpenAsync();
+
+        // Initial Priority order: Alex (High), Ben (Normal), Cara (Low)
+        Assert.Equal([alex.Id, ben.Id, cara.Id], vm.Rows.Select(r => r.Id));
+
+        // Promote Cara to Top -> moves to first place cleanly
+        var caraRow = vm.Rows.Single(r => r.Id == cara.Id);
+        await vm.SetPriorityCommand.ExecuteAsync(caraRow.Priorities.Single(p => p.Label == "Top"));
+        Assert.Equal([cara.Id, alex.Id, ben.Id], vm.Rows.Select(r => r.Id));
+
+        // Switch to HighPriority filter -> shows Cara (Top) and Alex (High)
+        await vm.SetFilterModeCommand.ExecuteAsync(ContactFilterMode.HighPriority);
+        Assert.Equal([cara.Id, alex.Id], vm.Rows.Select(r => r.Id));
+
+        // Demote Alex to Low -> leaves the HighPriority filtered view immediately
+        var alexRow = vm.Rows.Single(r => r.Id == alex.Id);
+        await vm.SetPriorityCommand.ExecuteAsync(alexRow.Priorities.Single(p => p.Label == "Low"));
+        Assert.Equal([cara.Id], vm.Rows.Select(r => r.Id));
+    }
 }

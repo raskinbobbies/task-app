@@ -371,7 +371,7 @@ public sealed class NowViewModel : Observable
     public AsyncCommand KeepGoingCommand { get; }
     public AsyncCommand StopFocusCommand { get; }
     public AsyncCommand DoneCommand { get; }
-    /// <summary>"Dismiss": drops just this owed task without muting future asks on the conversation, with Undo.</summary>
+    /// <summary>"Dismiss": drops this owed task without changing what Task learns, with Undo.</summary>
     public AsyncCommand DismissCommand { get; }
     public AsyncCommand NotMineCommand { get; }
 

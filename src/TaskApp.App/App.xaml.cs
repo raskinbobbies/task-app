@@ -20,9 +20,11 @@ using TaskApp.Pipeline;
 using TaskApp.Ui.Meetings;
 using TaskApp.Ui.Memory;
 using TaskApp.Ui.Now;
+using TaskApp.Ui.Onboarding;
 using TaskApp.Ui.Plan;
 using TaskApp.Ui.Rituals;
 using TaskApp.Ui.Sync;
+using TaskApp.Ui.Updates;
 using TaskApp.Ui.Week;
 using TaskApp.Ui.Testing;
 using ThemeMode = TaskApp.Ui.Settings.ThemeMode;
@@ -46,6 +48,7 @@ public partial class App : Application
     private CoreGateway? _core;
     private RitualSchedule? _rituals;
     private AppSync? _sync;
+    private bool _syncStarted;
     private ReadingViewModel? _reading;
     private readonly TriageScanNotifier _triageNotifier = new();
     private string _nowTip = "Task";
@@ -65,6 +68,9 @@ public partial class App : Application
     private readonly SettingsStore _settingsStore = new(SettingsStore.DefaultPath);
     private AppSettings _appSettings = new();
     private DateTime _settingsStamp;
+    private GitHubReleaseUpdater? _updateClient;
+    private UpdateViewModel? _updates;
+    private IDisposable? _startupUpdateCheck;
     private readonly Dictionary<HotkeySlot, (string Text, int Id)> _hotkeyIds = [];
     /// <summary>Test switches (<c>--fake-mail</c>, <c>--fake-model</c>, and <c>TASK_NOW</c>); off unless TASK_DATA_DIR is set.</summary>
     private TestSeams _seams = TestSeams.None;
@@ -146,6 +152,14 @@ public partial class App : Application
         StartUsageLog();
 
         var core = _core = new CoreGateway(new TaskService(OpenStore(), CoreSettings.OptionsFor(settings), Clock, AppLog.Write));
+        // Existing users who already have tasks in SQLite never see first-run onboarding.
+        var hasExistingTasks = _store is { } existingStore && existingStore.All(null).Count > 0;
+        if (problem is null && !settings.OnboardingCompleted && hasExistingTasks)
+        {
+            _appSettings = settings = settings with { OnboardingCompleted = true };
+            try { SaveSettings(settings); }
+            catch (Exception ex) { AppLog.Error("settings: mark onboarding completed", ex); }
+        }
         // Seed existing triage IDs before background sync starts so startup never fires a "new asks" balloon.
         _triageNotifier.Observe(core.Service.TriageQueue().Select(t => t.Id), viewingActiveTriage: false);
         // The one-time contacts backfill, off the UI thread. It logs its own failures; this catches the store's.
@@ -270,6 +284,7 @@ public partial class App : Application
         _main.WeekRequested += () => OpenScreen(Screen.Week);
         _main.SetCopilot(copilot);
         var contactsPage = _contactsPage = new ContactsPageViewModel(core);
+        if (_sync.CanOpenMail) contactsPage.UseOrgEnricher(_sync); // a fake-mail run has no address book
         _main.SetContacts(contactsPage);
         _main.CopilotRequested += () => OpenScreen(Screen.Copilot);
         _main.SettingsRequested += ShowSettings;
@@ -321,21 +336,89 @@ public partial class App : Application
         if (TrayNoticeQueue.Combine(startup, AppLog.Path) is { } notice) _tray.Show(notice);
         _started = true;
 
+        var showOnboarding = problem is null && OnboardingViewModel.ShouldShowOnStartup(settings, hasExistingTasks) && !IsBackgroundStart(e.Args);
+        if (showOnboarding) OpenOnboarding();
+
         // Starting Task opens its window: with only a tray icon (hidden in the overflow on Windows 11) a first launch
         // looked like nothing had happened. "--background" is for a start nobody asked for (sign-in), tray only.
         if (!IsBackgroundStart(e.Args)) ShowMain(afterWaiting: waited);
 
-        // Background sync starts once startup is done; COM and the model never run on the UI thread.
-        Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, async () =>
+        // Background sync starts once startup is done (or once first-run onboarding completes, so the chosen lookback applies).
+        if (!showOnboarding)
+            Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, StartSyncIfNeeded);
+
+        // Built-in GitHub Releases updater: quiet background check after 10s when enabled and not in test mode.
+        _updateClient = new GitHubReleaseUpdater();
+        _updates = new UpdateViewModel(
+            _updateClient,
+            path => Updates.InstallerLauncher.LaunchAndShutdown(path, () => Dispatcher.BeginInvoke(Quit)),
+            AppVersion.CurrentTag,
+            a => Dispatcher.BeginInvoke(a));
+        _updates.UpdateAvailableChanged += tag => Dispatcher.BeginInvoke(() => _main?.SetUpdateAvailable(tag));
+        if (settings.CheckForUpdates && !AppPaths.Current.IsOverridden && !_seams.Any)
         {
-            try { await _sync.StartAsync(); }
-            catch (OperationCanceledException) { } // quitting: not an error
-            catch (Exception ex)
+            _startupUpdateCheck = After(TimeSpan.FromSeconds(10), () =>
             {
-                AppLog.Error("sync start", ex);
-                Warn("Task couldn't start mail sync", $"Restart Task to try again. Details are in {AppLog.Path}.");
-            }
-        });
+                if (!_quitting && _appSettings.CheckForUpdates)
+                    _ = _updates.CheckQuietlyAsync();
+            });
+        }
+    }
+
+    private async void StartSyncIfNeeded()
+    {
+        if (_syncStarted || _sync is null || _quitting) return;
+        _syncStarted = true;
+        try { await _sync.StartAsync(); }
+        catch (OperationCanceledException) { } // quitting: not an error
+        catch (Exception ex)
+        {
+            AppLog.Error("sync start", ex);
+            Warn("Task couldn't start mail sync", $"Restart Task to try again. Details are in {AppLog.Path}.");
+        }
+    }
+
+    private void OpenOnboarding()
+    {
+        if (_main is null) return;
+        var vm = new OnboardingViewModel(_appSettings, _focusOpener, OpenHttpsUri, CompleteOnboarding);
+        _main.ShowOnboarding(vm);
+    }
+
+    private void CompleteOnboarding(AppSettings updated, bool skipped)
+    {
+        try
+        {
+            ApplyHandEdits();
+            var next = skipped
+                ? _appSettings with { OnboardingCompleted = true }
+                : _appSettings with
+                {
+                    OnboardingCompleted = true,
+                    InitialLookbackDays = updated.InitialLookbackDays,
+                    OpenFocusOnStart = updated.OpenFocusOnStart,
+                };
+            _appSettings = next;
+            try { SaveSettings(next); }
+            catch (SettingsFileBrokenException) { }
+            catch (Exception ex) { AppLog.Error("settings: save onboarding", ex); }
+            finally { _settingsVm?.Reload(next); }
+            ApplySettings(next);
+        }
+        catch (Exception ex) { AppLog.Error("onboarding: apply", ex); }
+
+        _main?.HideOnboarding();
+        if (_main is not null) _ = _main.SwitchTo(Screen.Now);
+
+        if (!_syncStarted) StartSyncIfNeeded();
+        else if (!skipped && _sync is not null) _ = _sync.CheckNowAsync();
+    }
+
+    private static void OpenHttpsUri(Uri uri)
+    {
+        if (!OnboardingViewModel.IsSafeHttpsUri(uri)) return;
+        try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(uri.AbsoluteUri) { UseShellExecute = true })?.Dispose(); }
+        catch (Exception ex) { AppLog.Error("onboarding: open link", ex); }
     }
 
     /// <summary>
@@ -1096,7 +1179,7 @@ public partial class App : Application
                 exePath: Environment.ProcessPath, openFile: OpenFile, resumeReading: () => _reading?.Resume(), modelInstall: _sync?.Status,
                 subfolders: _sync is { } folders ? folders.SubfolderInfo : null,
                 findOutlookAddress: _sync is { CanFindOutlookAddress: true } outlook ? outlook.FindOutlookAddressAsync : null,
-                workspaceOpener: _focusOpener, core: _core);
+                workspaceOpener: _focusOpener, core: _core, updates: _updates);
             vm.Applied += ApplySettings;
             // While a field records, Task's own shortcuts are released: Windows would otherwise swallow them (and
             // run them), so one Task already holds could never be picked for another action.
@@ -1123,6 +1206,12 @@ public partial class App : Application
                 _settings.ContactsRequested += () => ShowContacts(_settings);
                 _settings.MemoryRequested += ShowMemory;
                 _settings.ExportRequested += ShowExport;
+                _settings.OnboardingRequested += () =>
+                {
+                    _settings?.Close();
+                    OpenOnboarding();
+                    _main?.ShowAndActivate();
+                };
                 _settings.CanExport = _core is not null && _store is not null;
                 _settings.CanShowMemory = _core is not null && _store is not null;
                 _settings.Closed += (_, _) => Forget();
@@ -1357,6 +1446,10 @@ public partial class App : Application
             _meetingTimer.Stop();
             _settingsTimer.Stop();
             _readingTimer.Stop();
+            _startupUpdateCheck?.Dispose();
+            _startupUpdateCheck = null;
+            _updateClient?.Dispose();
+            _updateClient = null;
             _hotkeys?.Dispose();
             try { _voice?.DisposeAsync().AsTask().Wait(ExitLimit(ExitTimeouts.Speech)); }
             catch (Exception ex) { AppLog.Error("exit: speech stop", ex); }

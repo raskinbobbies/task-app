@@ -241,7 +241,7 @@ public partial class TaskDetailView : UserControl
         if (vm.CanDismiss)
         {
             if (menu.Items.Count > 0) menu.Items.Add(new Separator());
-            var dismiss = new MenuItem { Header = "Dismiss", Command = vm.DismissCommand, ToolTip = "Drop just this task (keeps watching this thread)" };
+            var dismiss = new MenuItem { Header = "Dismiss", Command = vm.DismissCommand, ToolTip = "Dismiss — drops this task without changing what Task learns" };
             AutomationProperties.SetAutomationId(dismiss, "Detail.Dismiss");
             menu.Items.Add(dismiss);
         }

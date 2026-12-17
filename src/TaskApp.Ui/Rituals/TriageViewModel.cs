@@ -91,7 +91,7 @@ public sealed class TriageViewModel : Observable
 
     public AsyncCommand KeepCommand { get; }
     public AsyncCommand SnoozeCommand { get; }
-    /// <summary>"Dismiss": drops just this task without muting future asks on the conversation; Undo brings it back.</summary>
+    /// <summary>"Dismiss": drops this task without changing what Task learns; Undo brings it back.</summary>
     public AsyncCommand DismissCommand { get; }
     public AsyncCommand NotForMeCommand { get; }
     public AsyncCommand UndoCommand { get; }

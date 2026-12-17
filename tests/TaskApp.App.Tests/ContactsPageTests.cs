@@ -57,6 +57,50 @@ public class ContactsPageTests
         Assert.Equal(["Send budget draft"], t.AllTasks.Rows.Select(r => r.Summary));
     });
 
+    [Fact]
+    public void ContactsView_filter_pills_and_sort_button_update_list() => Run(async t =>
+    {
+        var zoe = t.AddContact("Zoe Lin", "zoe@example.test", weight: 3.0);
+        var alex = t.AddContact("Alex Kim", "alex@example.test", weight: 1.0);
+        t.AddTaskFor(alex, "Send quarterly notes");
+
+        t.Nav("Nav.Contacts").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await t.Settle();
+
+        var vm = (ContactsPageViewModel)t.Window.ContactsView.DataContext;
+        Assert.Equal([zoe.Id, alex.Id], vm.Rows.Select(r => r.Id));
+        Assert.Equal("Sort: Priority", vm.SortLabel);
+
+        var hasTasks = t.Find<Button>("Contacts.Filter.HasTasks");
+        ((IInvokeProvider)new ButtonAutomationPeer(hasTasks).GetPattern(PatternInterface.Invoke)).Invoke();
+        await t.Settle();
+        Assert.Equal([alex.Id], vm.Rows.Select(r => r.Id));
+        Assert.Equal("Active", hasTasks.Tag);
+
+        var highPriority = t.Find<Button>("Contacts.Filter.HighPriority");
+        ((IInvokeProvider)new ButtonAutomationPeer(highPriority).GetPattern(PatternInterface.Invoke)).Invoke();
+        await t.Settle();
+        Assert.Equal([zoe.Id], vm.Rows.Select(r => r.Id));
+        Assert.Equal("Active", highPriority.Tag);
+
+        var all = t.Find<Button>("Contacts.Filter.All");
+        ((IInvokeProvider)new ButtonAutomationPeer(all).GetPattern(PatternInterface.Invoke)).Invoke();
+        await t.Settle();
+        Assert.Equal([zoe.Id, alex.Id], vm.Rows.Select(r => r.Id));
+
+        var sortBtn = t.Find<Button>("Contacts.Sort");
+        Assert.NotNull(sortBtn);
+        await vm.SetSortModeCommand.ExecuteAsync(ContactSortMode.Name);
+        await t.Settle();
+        Assert.Equal([alex.Id, zoe.Id], vm.Rows.Select(r => r.Id));
+        Assert.Equal("Sort: Name", vm.SortLabel);
+
+        Assert.NotNull(t.Find<Button>("Contacts.Group"));
+        vm.GroupMode = ContactGroupMode.Topic;
+        await t.Settle();
+        Assert.Equal(["Uncategorized", null], vm.Rows.Select(r => r.Header?.Name));
+    });
+
     private sealed class Stage : IDisposable
     {
         private readonly TaskStore _store = TaskStore.InMemory();

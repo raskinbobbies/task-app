@@ -188,10 +188,10 @@
                             <Button x:Name="DoneButton" Style="{StaticResource Button.Ghost}" AutomationProperties.AutomationId="Triage.Done" Command="{Binding DoneCommand}"
                                     Content="Done" ToolTip="Already done (D)" AutomationProperties.Name="Already done" Padding="9,8" Margin="0,0,5,6"/>
                             <Button Style="{StaticResource Button.Subtle}" AutomationProperties.AutomationId="Triage.Dismiss" Command="{Binding DismissCommand}"
-                                    Content="Dismiss" ToolTip="Drop just this task (keeps watching this thread)" AutomationProperties.Name="Dismiss" Padding="9,8" Margin="0,0,5,6"/>
+                                    Content="Dismiss" ToolTip="Dismiss — drops this task without changing what Task learns" AutomationProperties.Name="Dismiss" Padding="9,8" Margin="0,0,5,6"/>
                             <Button Style="{StaticResource Button.Icon.Danger}" AutomationProperties.AutomationId="Triage.NotForMe" Command="{Binding NotForMeCommand}"
                                     ui:ButtonIcon.Data="{StaticResource Icon.Ban}" VerticalAlignment="Center"
-                                    ToolTip="Not for me — drops task, mutes thread, teaches Qwen" AutomationProperties.Name="Not for me" Margin="0,0,5,6"/>
+                                    ToolTip="Not for me — drops this task and teaches Task to skip similar asks" AutomationProperties.Name="Not for me" Margin="0,0,5,6"/>
                         </WrapPanel>
                     </Grid>
                 </Border>

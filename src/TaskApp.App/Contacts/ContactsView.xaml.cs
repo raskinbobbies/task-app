@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
@@ -12,12 +13,14 @@ namespace TaskApp.App.Contacts;
 public partial class ContactsView : UserControl
 {
     private ContactsPageViewModel? _bound;
+    private ContextMenu? _menu;
     private bool _wasAdding;
 
     public ContactsView()
     {
         InitializeComponent();
         DataContextChanged += OnDataContextChanged;
+        IsVisibleChanged += (_, _) => { if (!IsVisible && _menu is { IsOpen: true }) _menu.IsOpen = false; };
         PreviewKeyDown += OnKey;
         PreviewTextInput += (_, e) =>
         {
@@ -57,6 +60,46 @@ public partial class ContactsView : UserControl
 
     private void OnSearchClear(object sender, RoutedEventArgs e) => FocusSearch();
 
+    private void OnSortClick(object sender, RoutedEventArgs e)
+    {
+        if (Vm is not { } vm) return;
+        OpenMenu(SortButton, vm.SetSortModeCommand, vm.SortMode, "Contacts.Sort",
+            (ContactSortMode.Priority, "Priority"), (ContactSortMode.MostTasks, "Most tasks"), (ContactSortMode.Name, "Name"));
+    }
+
+    private void OnGroupClick(object sender, RoutedEventArgs e)
+    {
+        if (Vm is not { } vm) return;
+        OpenMenu(GroupButton, vm.SetGroupModeCommand, vm.GroupMode, "Contacts.Group",
+            (ContactGroupMode.None, "None"), (ContactGroupMode.TeamOrOrg, "Team / Org"), (ContactGroupMode.Topic, "Topic"));
+    }
+
+    private void OpenMenu<T>(Button target, ICommand command, T current, string idPrefix, params (T Mode, string Label)[] options)
+        where T : struct, Enum
+    {
+        var menu = new ContextMenu { PlacementTarget = target, Placement = PlacementMode.Bottom };
+        foreach (var (mode, label) in options)
+        {
+            var item = new MenuItem
+            {
+                Header = label,
+                IsCheckable = true,
+                IsChecked = EqualityComparer<T>.Default.Equals(current, mode),
+            };
+            AutomationProperties.SetAutomationId(item, $"{idPrefix}.{mode}");
+            item.Click += (_, _) => command.Execute(mode);
+            menu.Items.Add(item);
+        }
+        if (_menu is { IsOpen: true } prev) prev.IsOpen = false;
+        if (InputManager.Current.MostRecentInputDevice is KeyboardDevice)
+            menu.Opened += (_, _) =>
+                (menu.Items.OfType<MenuItem>().FirstOrDefault(i => i.IsChecked) ?? menu.Items.OfType<MenuItem>().FirstOrDefault())?.Focus();
+        menu.Closed += (_, _) => { if (ReferenceEquals(_menu, menu)) _menu = null; };
+        Shell.HeldKeys.IgnoreRepeats(menu);
+        _menu = menu;
+        menu.IsOpen = true;
+    }
+
     private void OnPriorityClick(object sender, RoutedEventArgs e) =>
         Vm?.SetPriorityCommand.Execute(((FrameworkElement)sender).DataContext);
 
@@ -81,7 +124,9 @@ public partial class ContactsView : UserControl
             return;
         }
         if (Keyboard.Modifiers != ModifierKeys.None || e.Key != Key.Escape) return;
-        if (vm.IsAdding)
+        if (_menu?.IsOpen == true)
+            _menu.IsOpen = false;
+        else if (vm.IsAdding)
             vm.CancelAddCommand.Execute(null);
         else if (Keyboard.FocusedElement == SearchBox && SearchBox.Text.Length > 0)
             vm.SearchText = string.Empty;

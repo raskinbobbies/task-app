@@ -324,7 +324,7 @@
                             <Button Style="{StaticResource Button.Subtle}" AutomationProperties.AutomationId="Now.DoneForNow" Content="Done for now" ToolTip="Save progress and shift this task" Command="{Binding DoneForNow.ToggleCommand}" Margin="0,0,6,6"/>
                             <Button Style="{StaticResource Button.Icon.Danger}" AutomationProperties.AutomationId="Now.NotForMe"
                                     ui:ButtonIcon.Data="{StaticResource Icon.Ban}" VerticalAlignment="Center"
-                                    ToolTip="Not for me — drops task, mutes thread, teaches Qwen"
+                                    ToolTip="Not for me — drops this task and teaches Task to skip similar asks"
                                     AutomationProperties.Name="Not for me"
                                     Command="{Binding NotMineCommand}" Margin="0,0,6,6"/>
                             <Button Style="{StaticResource Button.Icon}" AutomationProperties.AutomationId="Now.More"
@@ -430,7 +430,7 @@
                             <Button Style="{StaticResource Button.Subtle}" AutomationProperties.AutomationId="Now.EndedDoneForNow" Content="Done for now" ToolTip="Save progress and shift this task" Command="{Binding DoneForNow.ToggleCommand}" Margin="0,0,6,6"/>
                             <Button Style="{StaticResource Button.Icon.Danger}" AutomationProperties.AutomationId="Now.EndedNotForMe"
                                     ui:ButtonIcon.Data="{StaticResource Icon.Ban}" VerticalAlignment="Center"
-                                    ToolTip="Not for me — drops task, mutes thread, teaches Qwen"
+                                    ToolTip="Not for me — drops this task and teaches Task to skip similar asks"
                                     AutomationProperties.Name="Not for me"
                                     Command="{Binding NotMineCommand}" Margin="0,0,6,6"/>
                             <Button Style="{StaticResource Button.Icon}" AutomationProperties.AutomationId="Now.EndedMore"

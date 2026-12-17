@@ -5,6 +5,7 @@ using System.Windows.Input;
 using System.Windows.Interop;
 using TaskApp.Ui;
 using TaskApp.Ui.Now;
+using TaskApp.Ui.Onboarding;
 using TaskApp.Ui.Copilot;
 using TaskApp.Ui.Contacts;
 using TaskApp.Ui.Plan;
@@ -334,6 +335,28 @@ public partial class MainWindow : Window
         else if (from == Screen.Week) await _week.RefreshAsync();
     }
 
+    /// <summary>True while the first-run onboarding overlay is covering the workspace.</summary>
+    public bool IsOnboardingOpen => OnboardingView.Visibility == Visibility.Visible;
+
+    /// <summary>Shows the 3-step onboarding overlay over the window and keeps keyboard focus inside it.</summary>
+    public void ShowOnboarding(OnboardingViewModel vm)
+    {
+        OnboardingView.DataContext = vm;
+        OnboardingView.Visibility = Visibility.Visible;
+        Sidebar.IsEnabled = false;
+        Root.IsEnabled = false;
+        FocusMainAction();
+    }
+
+    /// <summary>Dismisses the onboarding overlay and restores the normal workspace.</summary>
+    public void HideOnboarding()
+    {
+        OnboardingView.Visibility = Visibility.Collapsed;
+        OnboardingView.DataContext = null;
+        Sidebar.IsEnabled = true;
+        Root.IsEnabled = true;
+    }
+
     /// <summary>From the Now screen or the wide sidebar: "Add a task", and the header menu's screens and Settings.</summary>
     public event Action? AddTaskRequested;
     public event Action? PlanRequested { add => NowView.PlanRequested += value; remove => NowView.PlanRequested -= value; }
@@ -384,6 +407,14 @@ public partial class MainWindow : Window
         }
         TaskbarItemInfo ??= new System.Windows.Shell.TaskbarItemInfo();
         TaskbarItemInfo.Overlay = overlay;
+    }
+
+    /// <summary>Shows or clears a quiet "Update" badge on the sidebar Settings item.</summary>
+    public void SetUpdateAvailable(string? version)
+    {
+        var hasUpdate = !string.IsNullOrWhiteSpace(version);
+        NavSettingsUpdateBadge.Visibility = hasUpdate ? Visibility.Visible : Visibility.Collapsed;
+        NavSettings.ToolTip = hasUpdate ? $"Update available: {version}" : null;
     }
 
     private const uint FlashTray = 0x2, FlashUntilForeground = 0xC;
@@ -457,7 +488,7 @@ public partial class MainWindow : Window
         if (MainAction is { } target) Shell.DeferredFocus.InActiveWindow(this, target);
     }
 
-    private IInputElement? MainAction => Screen switch
+    private IInputElement? MainAction => IsOnboardingOpen ? OnboardingView.MainAction : Screen switch
     {
         Screen.Triage => TriageView.MainAction,
         Screen.AllTasks => AllTasksView.MainAction,

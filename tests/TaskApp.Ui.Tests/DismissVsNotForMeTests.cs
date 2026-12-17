@@ -41,7 +41,7 @@ public sealed class DismissVsNotForMeTests : IDisposable
     }
 
     [Fact]
-    public async Task Triage_not_for_me_sets_not_mine_mutes_conversation_and_supports_undo()
+    public async Task Triage_not_for_me_sets_not_mine_allows_newer_thread_asks_and_supports_undo()
     {
         var task = IngestMail("Update vendor sheet", "conv-triage-notmine").Task!;
         var vm = new TriageViewModel(_h.Core, _h.Clock);
@@ -53,8 +53,8 @@ public sealed class DismissVsNotForMeTests : IDisposable
         Assert.Equal((TaskState.Dropped, true), (dropped.State, dropped.NotMine));
 
         _h.Clock.Advance(TimeSpan.FromMinutes(10));
-        var muted = IngestMail("Another ask on muted thread", "conv-triage-notmine");
-        Assert.Equal(IngestOutcome.NotMine, muted.Outcome);
+        var newer = IngestMail("Another ask on same thread", "conv-triage-notmine");
+        Assert.Equal(IngestOutcome.Created, newer.Outcome);
 
         await vm.UndoCommand.ExecuteAsync();
         var restored = _h.Service.Get(task.Id)!;
@@ -63,7 +63,7 @@ public sealed class DismissVsNotForMeTests : IDisposable
     }
 
     [Fact]
-    public async Task Now_dismiss_drops_without_muting_while_not_mine_mutes_and_both_undo()
+    public async Task Now_dismiss_and_not_for_me_differ_only_in_not_mine_flag_and_both_undo()
     {
         var first = _h.Service.Keep(IngestMail("Review slide deck", "conv-now-dismiss").Task!.Id);
         var vm = new NowViewModel(_h.Core, _h.Clock);
@@ -82,14 +82,14 @@ public sealed class DismissVsNotForMeTests : IDisposable
         Assert.Equal((TaskState.Dropped, true, "Not for me"), (_h.Service.Get(first.Id)!.State, _h.Service.Get(first.Id)!.NotMine, vm.UndoLabel));
 
         _h.Clock.Advance(TimeSpan.FromMinutes(10));
-        Assert.Equal(IngestOutcome.NotMine, IngestMail("Ask on now-muted thread", "conv-now-dismiss").Outcome);
+        Assert.Equal(IngestOutcome.Updated, IngestMail("Follow-up on thread with open task", "conv-now-dismiss").Outcome);
 
         await vm.UndoCommand.ExecuteAsync();
         Assert.Equal((TaskState.Active, false, first.Id), (_h.Service.Get(first.Id)!.State, _h.Service.Get(first.Id)!.NotMine, vm.TopId));
     }
 
     [Fact]
-    public async Task Detail_dismiss_drops_without_muting_while_not_for_me_mutes_and_both_undo()
+    public async Task Detail_dismiss_and_not_for_me_differ_only_in_not_mine_flag_and_both_undo()
     {
         var task = _h.Service.Keep(IngestMail("Check invoice coding", "conv-detail-dismiss").Task!.Id);
         var vm = new TaskDetailViewModel(_h.Core, _h.Clock);
@@ -111,7 +111,7 @@ public sealed class DismissVsNotForMeTests : IDisposable
         Assert.Equal((TaskState.Dropped, true, "Not for me · "), (_h.Service.Get(task.Id)!.State, _h.Service.Get(task.Id)!.NotMine, vm.UndoText));
 
         _h.Clock.Advance(TimeSpan.FromMinutes(10));
-        Assert.Equal(IngestOutcome.NotMine, IngestMail("Muted ask on thread", "conv-detail-dismiss").Outcome);
+        Assert.Equal(IngestOutcome.Updated, IngestMail("Follow-up on thread with open task", "conv-detail-dismiss").Outcome);
 
         await vm.UndoCommand.ExecuteAsync();
         Assert.Equal((TaskState.Active, false, true), (_h.Service.Get(task.Id)!.State, _h.Service.Get(task.Id)!.NotMine, vm.CanNotForMe));

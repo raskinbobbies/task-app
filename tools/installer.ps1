@@ -5,7 +5,7 @@
 #   -TestBuild    names every AppId, folder and Run value for a throwaway install (TaskSetup-Test-<version>.exe)
 # Needs Inno Setup 6 or 7 (ISCC.exe). Per-user is enough: winget install JRSoftware.InnoSetup --scope user,
 # or set INNO_SETUP to the folder that holds ISCC.exe. Makes no network call.
-param([switch]$SkipPublish, [switch]$TestBuild)
+param([switch]$SkipPublish, [switch]$TestBuild, [string]$InformationalVersion = '')
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 $publish = Join-Path $root 'artifacts\publish\TaskApp-win-x64'
@@ -28,7 +28,9 @@ $iscc = $candidates | Select-Object -First 1
 if (-not $iscc) { throw 'ISCC.exe not found. Install Inno Setup per user (winget install JRSoftware.InnoSetup --scope user) or set INNO_SETUP.' }
 
 if (-not $SkipPublish) {
-    & (Join-Path $PSScriptRoot 'publish.ps1')
+    $publishArgs = @()
+    if ($InformationalVersion) { $publishArgs += "-p:InformationalVersion=$InformationalVersion" }
+    & (Join-Path $PSScriptRoot 'publish.ps1') @publishArgs
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 }
 if (-not (Test-Path (Join-Path $publish 'Task.exe'))) { throw "No folder build at $publish (run without -SkipPublish)." }

@@ -406,7 +406,7 @@
                                 AutomationProperties.Name="Done for now" AutomationProperties.AutomationId="Detail.DoneForNow"/>
                         <Button Style="{StaticResource Button.Subtle.Danger}" Content="Not for me" Margin="0,0,6,6"
                                 Command="{Binding NotForMeCommand}" Visibility="{Binding CanNotForMe, Converter={StaticResource Show}}"
-                                ToolTip="Drop this task, mute future asks on this thread, and teach Task"
+                                ToolTip="Not for me — drops this task and teaches Task to skip similar asks"
                                 AutomationProperties.Name="Not for me" AutomationProperties.AutomationId="Detail.NotForMe"/>
                         <Button Style="{StaticResource Button.Subtle.Danger}" Content="Drop" Margin="0,0,6,6" ToolTip="Stop waiting for an answer"
                                 Command="{Binding DropCommand}" Visibility="{Binding IsOpenAsk, Converter={StaticResource Show}}"

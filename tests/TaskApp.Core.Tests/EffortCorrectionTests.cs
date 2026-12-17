@@ -177,10 +177,10 @@ public class EffortCorrectionTests : IDisposable
         var first = Fx.Msg(conversation: "c1");
         var t = _svc.Ingest(first, Fx.Ask(first)).Task!;
         var corrected = _svc.SetEffort(t.Id, Effort.Quick);
-        _svc.NotMine(t.Id);
         _clock.Advance(TimeSpan.FromDays(1));
+        _svc.NotMine(t.Id);
 
-        var again = Fx.Msg(conversation: "c1", at: _clock.GetUtcNow());
+        var again = Fx.Msg(conversation: "c1", at: first.ReceivedAt.AddHours(1));
         var ask = Fx.Ask(again, "Send the revised deck", effort: asked);
         _svc.Ingest(again, new ExtractionResult(again.SourceId, ExtractionStatus.Completed, [ask]), ownerFlagged: true);
         Assert.Equal((effort, (Effort?)null), (Stored(t).Effort, Stored(t).ModelEffort));

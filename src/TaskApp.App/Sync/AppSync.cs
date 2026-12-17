@@ -22,7 +22,7 @@ namespace TaskApp.App.Sync;
 /// the status lines (open Outlook, Try again, pick a model file). With <c>--fake-mail</c> or <c>--fake-model</c>
 /// (<see cref="TestSeams"/>) the fixture source or the rule-based extractor takes the place of Outlook or the model.
 /// </summary>
-internal sealed class AppSync : IStatusActions, IMailOpener, IMailPreview, IAsyncDisposable
+internal sealed class AppSync : IStatusActions, IMailOpener, IMailPreview, IContactOrgEnricher, IAsyncDisposable
 {
     private readonly CoreGateway _core;
     private readonly OwnerPreFilter _filter;
@@ -42,6 +42,7 @@ internal sealed class AppSync : IStatusActions, IMailOpener, IMailPreview, IAsyn
     private readonly SentReplies _replies; // close on reply: the Sent Items source under its settings switch
     private volatile IReadOnlyList<SkippedFolder> _skipList = []; // the saved skip list, with paths: what a listing re-points
     private volatile MailFolderOptions _folders; // which Inbox subfolders to read; the source asks for it on each read
+    private volatile int _initialLookbackDays;
 
     public AppSync(CoreGateway core, bool storeFailed, Dispatcher ui, AppSettings settings, TestSeams seams,
         MemoryStore? learnInto = null, bool waitingStartsAtNow = false, Action? waitingStarted = null)
@@ -57,6 +58,7 @@ internal sealed class AppSync : IStatusActions, IMailOpener, IMailPreview, IAsyn
         _replies = new SentReplies(core, settings.OfferDoneOnReply, startWaitingAtNow: waitingStartsAtNow, waitingStarted: waitingStarted);
         _folders = FolderOptionsFor(settings);
         _skipList = settings.SkippedFolders;
+        _initialLookbackDays = Math.Clamp(settings.InitialLookbackDays, 1, 30);
         _extractor = new ExtractorSettings(settings);
         // findModel: null, because the status lines find and load the model (and show its state).
         // The extractor reads its options for each message, so UpdateOwner reaches a model that is already loaded.
@@ -117,6 +119,7 @@ internal sealed class AppSync : IStatusActions, IMailOpener, IMailPreview, IAsyn
     {
         _skipList = settings.SkippedFolders;
         _folders = FolderOptionsFor(settings);
+        _initialLookbackDays = Math.Clamp(settings.InitialLookbackDays, 1, 30);
     }
 
     internal static MailFolderOptions FolderOptionsFor(AppSettings settings) =>
@@ -136,6 +139,12 @@ internal sealed class AppSync : IStatusActions, IMailOpener, IMailPreview, IAsyn
     /// <exception cref="OutlookUnavailableException">When Outlook can't be read.</exception>
     public Task<string?> FindOutlookAddressAsync(CancellationToken cancellationToken) =>
         Volatile.Read(ref _outlook) is { } outlook ? OutlookAddressFinder.FindAsync(outlook, cancellationToken) : Task.FromResult<string?>(null);
+
+    /// <summary>The Contacts page's address book lookup. Never starts Outlook; throws while there is no connection.</summary>
+    public Task<ContactOrgInfo?> LookupAsync(string email, CancellationToken ct) =>
+        Volatile.Read(ref _outlook) is { } outlook
+            ? new OutlookContactEnricher(outlook).LookupAsync(email, ct)
+            : Task.FromException<ContactOrgInfo?>(new OutlookUnavailableException(OutlookStatus.NotRunning, "Outlook is not connected."));
 
     private static OwnerKeys OwnerKeysFor(AppSettings settings, OwnerKeys before) =>
         before.With(settings.OwnerAddresses, settings.OwnerAliases.Append(settings.OwnerName));
@@ -261,9 +270,10 @@ internal sealed class AppSync : IStatusActions, IMailOpener, IMailPreview, IAsyn
                 () => host?.Generator,
                 new BusyProcessGuard(),
                 () => host?.CanRunModel == true);
+            var pipelineOptions = new PipelineOptions { InitialLookback = TimeSpan.FromDays(Math.Clamp(_initialLookbackDays, 1, 30)) };
             // Never touches Outlook: no connection, no calendar source.
             if (_fakeMail is { } fake)
-                return host = new PipelineHost(_core, inbox, [fake.Source()], policy, _filter, clock: _clock, memory: _learnInto,
+                return host = new PipelineHost(_core, inbox, [fake.Source()], policy, _filter, options: pipelineOptions, clock: _clock, memory: _learnInto,
                     sent: fake.SentSource(), replies: _replies, sentUpdateClassifier: sentUpdateClassifier,
                     taskCategoryClassifier: taskCategoryClassifier);
             outlook = new OutlookConnection();
@@ -286,7 +296,7 @@ internal sealed class AppSync : IStatusActions, IMailOpener, IMailPreview, IAsyn
                 _calendar = calendar;
                 _mail = source;
             }
-            host = new PipelineHost(_core, inbox, [mail], policy, _filter, clock: _clock, memory: _learnInto,
+            host = new PipelineHost(_core, inbox, [mail], policy, _filter, options: pipelineOptions, clock: _clock, memory: _learnInto,
                 sent: sent, replies: _replies, sentUpdateClassifier: sentUpdateClassifier,
                 taskCategoryClassifier: taskCategoryClassifier);
             sentSource.SentItemAdded += host.NotifySentItemAdded;

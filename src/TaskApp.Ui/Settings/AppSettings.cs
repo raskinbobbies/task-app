@@ -119,6 +119,16 @@ public sealed record AppSettings
     /// until then, and when the saved value is damaged (it opens as on a first start).</summary>
     public WindowPlace? MainWindow { get; init; }
 
+    /// <summary>Whether the first-run onboarding guide has been completed or skipped. Defaults to <c>false</c> for
+    /// brand-new installs; existing settings files written before this field existed are treated as <c>true</c>.</summary>
+    public bool OnboardingCompleted { get; init; }
+
+    /// <summary>How many days back the initial Outlook mail scan reaches on a fresh install (3, 7, 14, or 30; default 7).</summary>
+    public int InitialLookbackDays { get; init; } = 7;
+
+    /// <summary>Quietly check GitHub Releases for newer versions of Task after startup.</summary>
+    public bool CheckForUpdates { get; init; } = true;
+
     /// <summary>
     /// The settings as read from a file that may be hand-edited: a null where a value belongs is the default, and a null in
     /// a list is dropped. In the skip list, entries with no id (which
@@ -141,6 +151,7 @@ public sealed record AppSettings
         SkippedFolders = (SkippedFolders ?? [])
             .Where(f => f is { Id.Length: > 0 }).DistinctBy(f => f.Id)
             .Select(f => string.IsNullOrWhiteSpace(f.Path) ? f with { Path = "(unnamed folder)" } : f).ToList(),
+        InitialLookbackDays = InitialLookbackDays <= 0 ? Defaults.InitialLookbackDays : Math.Clamp(InitialLookbackDays, 1, 30),
     };
 
     private static readonly AppSettings Defaults = new();
@@ -198,10 +209,14 @@ public sealed class SettingsStore(string path)
                 return new(defaults, null);
             }
 
-            var settings = JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(Path), Json);
-            return settings is null
-                ? new(defaults, "settings.json is empty (null). Using defaults.")
-                : new(settings.Cleaned(), null);
+            var text = File.ReadAllText(Path);
+            var settings = JsonSerializer.Deserialize<AppSettings>(text, Json);
+            if (settings is null)
+                return new(defaults, "settings.json is empty (null). Using defaults.");
+            // Existing users upgrading from a build before OnboardingCompleted existed skip straight to Now.
+            if (!HasProperty(text, nameof(AppSettings.OnboardingCompleted)))
+                settings = settings with { OnboardingCompleted = true };
+            return new(settings.Cleaned(), null);
         }
         catch (JsonException ex)
         {
@@ -219,5 +234,15 @@ public sealed class SettingsStore(string path)
         var temp = Path + ".tmp";
         File.WriteAllText(temp, JsonSerializer.Serialize(settings, Json));
         File.Move(temp, Path, overwrite: true);
+    }
+
+    private static bool HasProperty(string json, string name)
+    {
+        using var doc = JsonDocument.Parse(json, new JsonDocumentOptions
+        {
+            AllowTrailingCommas = true,
+            CommentHandling = JsonCommentHandling.Skip,
+        });
+        return doc.RootElement.ValueKind == JsonValueKind.Object && doc.RootElement.TryGetProperty(name, out _);
     }
 }

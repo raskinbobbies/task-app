@@ -32,6 +32,69 @@
                             ui:ButtonIcon.Data="{StaticResource Icon.Close}"/>
                 </Grid>
             </DockPanel>
+            <DockPanel Margin="0,8,0,0" LastChildFill="False">
+                <Border DockPanel.Dock="Left" Style="{StaticResource Segment.Container}" VerticalAlignment="Center"
+                        AutomationProperties.AutomationId="Contacts.FilterBar" AutomationProperties.Name="Filter contacts">
+                    <StackPanel Orientation="Horizontal">
+                        <Button Content="All" Command="{Binding SetFilterModeCommand}" CommandParameter="{x:Static vm:ContactFilterMode.All}"
+                                AutomationProperties.AutomationId="Contacts.Filter.All" AutomationProperties.Name="Show all contacts">
+                            <Button.Style>
+                                <Style TargetType="Button" BasedOn="{StaticResource Segment.Item}">
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding FilterMode}" Value="{x:Static vm:ContactFilterMode.All}">
+                                            <Setter Property="Tag" Value="Active"/>
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Button.Style>
+                        </Button>
+                        <Button Content="Top &amp; High" Command="{Binding SetFilterModeCommand}" CommandParameter="{x:Static vm:ContactFilterMode.HighPriority}"
+                                AutomationProperties.AutomationId="Contacts.Filter.HighPriority" AutomationProperties.Name="Show Top and High priority contacts">
+                            <Button.Style>
+                                <Style TargetType="Button" BasedOn="{StaticResource Segment.Item}">
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding FilterMode}" Value="{x:Static vm:ContactFilterMode.HighPriority}">
+                                            <Setter Property="Tag" Value="Active"/>
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Button.Style>
+                        </Button>
+                        <Button Content="Has tasks" Command="{Binding SetFilterModeCommand}" CommandParameter="{x:Static vm:ContactFilterMode.HasTasks}"
+                                AutomationProperties.AutomationId="Contacts.Filter.HasTasks" AutomationProperties.Name="Show contacts with tasks">
+                            <Button.Style>
+                                <Style TargetType="Button" BasedOn="{StaticResource Segment.Item}">
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding FilterMode}" Value="{x:Static vm:ContactFilterMode.HasTasks}">
+                                            <Setter Property="Tag" Value="Active"/>
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Button.Style>
+                        </Button>
+                    </StackPanel>
+                </Border>
+                <Button x:Name="GroupButton" DockPanel.Dock="Right" Style="{StaticResource Button.Ghost.Small}"
+                        Padding="10,4" VerticalAlignment="Center" Margin="4,0,0,0"
+                        Click="OnGroupClick" ToolTip="Group contacts"
+                        AutomationProperties.AutomationId="Contacts.Group"
+                        AutomationProperties.Name="{Binding GroupLabel, StringFormat='{}{0}, opens a menu'}">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Text="{Binding GroupLabel}" VerticalAlignment="Center"/>
+                        <ui:Icon Data="{StaticResource Icon.ChevronDown}" Size="16" Margin="4,0,-2,0" VerticalAlignment="Center"/>
+                    </StackPanel>
+                </Button>
+                <Button x:Name="SortButton" DockPanel.Dock="Right" Style="{StaticResource Button.Ghost.Small}"
+                        Padding="10,4" VerticalAlignment="Center" Margin="8,0,0,0"
+                        Click="OnSortClick" ToolTip="Change contact sort order"
+                        AutomationProperties.AutomationId="Contacts.Sort"
+                        AutomationProperties.Name="{Binding SortLabel, StringFormat='{}{0}, opens a menu'}">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Text="{Binding SortLabel}" VerticalAlignment="Center"/>
+                        <ui:Icon Data="{StaticResource Icon.ChevronDown}" Size="16" Margin="4,0,-2,0" VerticalAlignment="Center"/>
+                    </StackPanel>
+                </Button>
+            </DockPanel>
             <Border x:Name="AddCard" Style="{StaticResource Card}" Padding="14,12" Margin="0,10,0,0"
                     Visibility="{Binding IsAdding, Converter={StaticResource Show}}"
                     AutomationProperties.AutomationId="ContactsPage.AddCard" AutomationProperties.Name="Add contact">
@@ -84,6 +147,17 @@
                               AutomationProperties.AutomationId="Contacts.List" AutomationProperties.Name="Contacts">
                     <ItemsControl.ItemTemplate>
                         <DataTemplate DataType="{x:Type vm:ContactPageRow}">
+                            <StackPanel>
+                            <Border Style="{StaticResource Card}" Padding="12,8" Margin="0,12,0,4"
+                                    Visibility="{Binding HasHeader, Converter={StaticResource Show}}">
+                                <StackPanel>
+                                    <TextBlock Style="{StaticResource Text.Label}" Text="{Binding Header.Name}" TextWrapping="Wrap"
+                                               AutomationProperties.HeadingLevel="Level2"/>
+                                    <TextBlock Style="{StaticResource Text.Hint}" Text="{Binding Header.Detail}" TextWrapping="Wrap"/>
+                                </StackPanel>
+                            </Border>
+                            <DockPanel>
+                            <Border DockPanel.Dock="Left" Width="{Binding IndentWidth, Mode=OneWay}"/>
                             <Border Style="{StaticResource Row}" AutomationProperties.AutomationId="{Binding AutomationId}">
                                 <StackPanel KeyboardNavigation.TabNavigation="Local">
                                     <DockPanel>
@@ -95,6 +169,8 @@
                                                 AutomationProperties.AutomationId="{Binding ViewTasksAutomationId}"/>
                                         <StackPanel VerticalAlignment="Center">
                                             <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" ToolTip="{Binding FullName}"/>
+                                            <TextBlock Style="{StaticResource Text.Hint}" Text="{Binding JobTitle, Mode=OneWay}" TextWrapping="Wrap"
+                                                       Visibility="{Binding HasJobTitle, Converter={StaticResource Show}}"/>
                                             <TextBlock Style="{StaticResource Text.Hint}" Text="{Binding DetailText}" TextWrapping="Wrap"/>
                                         </StackPanel>
                                     </DockPanel>
@@ -116,6 +192,8 @@
                                     </ItemsControl>
                                 </StackPanel>
                             </Border>
+                            </DockPanel>
+                            </StackPanel>
                         </DataTemplate>
                     </ItemsControl.ItemTemplate>
                 </ItemsControl>

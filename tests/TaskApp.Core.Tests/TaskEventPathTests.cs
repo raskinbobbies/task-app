@@ -97,8 +97,7 @@ public class TaskEventPathTests : IDisposable
         var t = In(Fx.Msg(conversation: "c3", at: Fx.Wed10am.AddHours(-3)));
         _svc.NotMine(t.Id);
         var mark = Mark(t.Id);
-        _clock.Advance(TimeSpan.FromHours(1));
-        var m = Fx.Msg(conversation: "c3", at: _clock.GetUtcNow());
+        var m = Fx.Msg(conversation: "c3", at: Fx.Wed10am.AddHours(-1));
 
         In(m, Fx.Ask(m, summary: "Send the revised deck"), flagged: true);
 

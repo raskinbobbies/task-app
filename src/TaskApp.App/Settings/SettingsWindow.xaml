@@ -426,6 +426,28 @@
                                   Content="{x:Static vm:SettingsViewModel.OpenFocusOnStartLabel}"/>
                     <TextBlock Style="{StaticResource Settings.Help}" Text="{x:Static vm:SettingsViewModel.OpenFocusOnStartHelp}" TextWrapping="Wrap"/>
 
+                    <TextBlock Style="{StaticResource Settings.Heading}" Text="Setup"/>
+                    <TextBlock Style="{StaticResource Settings.Help}" Margin="0" Text="Walk through mail scan range and Focus pairing again."/>
+                    <Button Style="{StaticResource Button.Secondary}" HorizontalAlignment="Left" Margin="0,8,0,0"
+                            Content="Run setup guide" Click="OnOnboarding" AutomationProperties.AutomationId="Settings.RunSetupGuide"/>
+
+                    <TextBlock Style="{StaticResource Settings.Heading}" Text="Updates"/>
+                    <ToggleButton Style="{StaticResource Settings.Switch}" IsChecked="{Binding CheckForUpdates}"
+                                  AutomationProperties.AutomationId="Settings.CheckForUpdates"
+                                  Content="Check for updates automatically"/>
+                    <TextBlock Style="{StaticResource Settings.Help}" Text="{Binding Updates.CurrentVersionLabel}"
+                               AutomationProperties.AutomationId="Settings.Updates.Version"/>
+                    <TextBlock Style="{StaticResource Settings.Note}" Margin="0,4,0,0" Text="{Binding Updates.StatusText}"
+                               AutomationProperties.LiveSetting="Polite" AutomationProperties.AutomationId="Settings.Updates.Status"/>
+                    <WrapPanel Orientation="Horizontal" Margin="0,8,0,0">
+                        <Button Style="{StaticResource Button.Secondary}" Content="Check for updates" Margin="0,0,8,4"
+                                Command="{Binding Updates.CheckCommand}" AutomationProperties.AutomationId="Settings.Updates.Check"/>
+                        <Button Style="{StaticResource Button.Primary}" Content="Install &amp; restart" Margin="0,0,0,4"
+                                Command="{Binding Updates.InstallCommand}"
+                                Visibility="{Binding Updates.HasUpdate, Converter={StaticResource Settings.BoolVisible}}"
+                                AutomationProperties.AutomationId="Settings.Updates.Install"/>
+                    </WrapPanel>
+
                     <StackPanel Visibility="{Binding ShowCategories, Converter={StaticResource Settings.BoolVisible}}">
                         <TextBlock Style="{StaticResource Settings.Heading}" Text="Categories"/>
                         <TextBlock Style="{StaticResource Settings.Help}" Margin="0" Text="{x:Static vm:SettingsViewModel.CategoriesHelp}" TextWrapping="Wrap"/>

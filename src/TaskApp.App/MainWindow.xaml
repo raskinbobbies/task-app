@@ -7,6 +7,7 @@
         xmlns:week="clr-namespace:TaskApp.App.Week"
         xmlns:copilot="clr-namespace:TaskApp.App.Copilot"
         xmlns:contacts="clr-namespace:TaskApp.App.Contacts"
+        xmlns:onboarding="clr-namespace:TaskApp.App.Onboarding"
         AutomationProperties.AutomationId="MainWindow"
         Title="Task" Width="1160" Height="720" MinWidth="900" MinHeight="520"
         Style="{StaticResource Window.Panel}" ui:WindowFrame.CanMaximise="True" WindowStartupLocation="CenterScreen" Closing="OnClosing">
@@ -180,6 +181,10 @@
                             AutomationProperties.AutomationId="Nav.Settings" AutomationProperties.Name="Settings">
                         <DockPanel>
                             <ui:Icon DockPanel.Dock="Left" Data="{StaticResource Icon.Settings}" Size="16" Margin="0,0,10,0" VerticalAlignment="Center"/>
+                            <Border x:Name="NavSettingsUpdateBadge" DockPanel.Dock="Right" Style="{StaticResource Nav.Badge}"
+                                    AutomationProperties.AutomationId="Nav.Settings.UpdateBadge">
+                                <TextBlock Text="Update" Style="{StaticResource Nav.BadgeText}"/>
+                            </Border>
                             <TextBlock Text="Settings" VerticalAlignment="Center" TextWrapping="Wrap"/>
                         </DockPanel>
                     </Button>
@@ -201,5 +206,7 @@
                 <contacts:ContactsView x:Name="ContactsView" Visibility="Collapsed"/>
             </Grid>
         </Grid>
+        <!-- First-run (and Settings re-entry) onboarding overlay: covers sidebar and workspace while active. -->
+        <onboarding:OnboardingView x:Name="OnboardingView" Grid.ColumnSpan="2" Panel.ZIndex="10" Visibility="Collapsed"/>
     </Grid>
 </Window>

@@ -585,12 +585,16 @@ public class TaskServiceTests : IDisposable
         Assert.Null(afterDrop.Task!.FollowsTaskId);
         Assert.False(afterDrop.Task.AskedAgain);
 
-        // NotMine -> ignored as NotMine.
+        // NotMine (also Dropped, not Done) -> newer ask creates a fresh unlinked task instead of muting the thread.
         var n1 = Fx.Msg("n1", conversation: "t-nm", at: Fx.Wed10am.AddDays(-2));
         var nm = _svc.Ingest(n1, Fx.Ask(n1, "Not mine")).Task!;
+        _clock.Set(Fx.Wed10am.AddDays(-1));
         _svc.NotMine(nm.Id);
+        _clock.Set(Fx.Wed10am);
         var n2 = Fx.Msg("n2", conversation: "t-nm", at: Fx.Wed10am);
-        Assert.Equal(IngestOutcome.NotMine, _svc.Ingest(n2, Fx.Ask(n2, "Again")).Outcome);
+        var afterNotMine = _svc.Ingest(n2, Fx.Ask(n2, "Again"));
+        Assert.Equal(IngestOutcome.Created, afterNotMine.Outcome);
+        Assert.Null(afterNotMine.Task!.FollowsTaskId);
 
         // Late mail (received before close) -> AttachedToClosed; flagged mail on done -> Reopened, never linked.
         var l1 = Fx.Msg("l1", conversation: "t-done", at: Fx.Wed10am.AddDays(-3));

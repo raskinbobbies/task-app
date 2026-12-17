@@ -9,7 +9,7 @@ public enum IngestOutcome
     AlreadySeen,
     NotAnAsk,
     LowConfidence,
-    /// <summary>The owner said "not mine" to this conversation earlier.</summary>
+    /// <summary>Legacy outcome (no longer returned): marking a task "not mine" no longer mutes future replies on the conversation.</summary>
     NotMine,
     /// <summary>Sent before the conversation's task was closed, but ingested after: attached to it, no new task.</summary>
     AttachedToClosed,
@@ -222,7 +222,7 @@ public sealed partial class TaskService(TaskStore store, CoreOptions options, Ti
     /// <param name="cause">Who a new task's history says made it: <see cref="TaskEventCause.Mail"/>, or
     /// <see cref="TaskEventCause.Owner"/> for an item the owner kept from Copilot.</param>
     /// <param name="hold">An ask that must wait in triage (an empty forward): it keeps its thread but never merges into
-    /// an open task of it. The "not mine" and closed-late rules still apply.</param>
+    /// an open task of it. The closed-late rule still applies.</param>
     private IngestResult IngestCore(SourceMessage message, ExtractedAsk ask, string key, bool mergeByConversation,
         bool flagged = false, bool bodyOfSubjectTask = false, TaskEventCause cause = TaskEventCause.Mail, bool hold = false)
     {
@@ -250,14 +250,12 @@ public sealed partial class TaskService(TaskStore store, CoreOptions options, Ti
             ? message.ConversationId
             : null;
         // Each thing the owner adds at the meeting prompt is its own task: the meeting id is kept (HasMeetingTask),
-        // but actions from one meeting never merge, attach to a closed one, or inherit a "not mine".
+        // but actions from one meeting never merge or attach to a closed one.
         // Incoming mail is about tasks the owner owes: it never merges into, attaches to or is blocked by a task waiting
         // on someone else on the same thread (docs/SENT-ITEMS.md, F7 "Ingest").
         var thread = conversation is null || message.Kind == SourceKind.Meeting ? []
             : store.FindByConversation(conversation, direction: null).Where(t => t.Direction == TaskDirection.Owed).ToList();
         var open = thread.FirstOrDefault(t => t.IsOpen);
-        if (thread.FirstOrDefault(t => t.NotMine) is { } notMine && !(flagged && open is not null))
-            return flagged ? Reopen(notMine, key, message, ask) : new(IngestOutcome.NotMine, null);
 
         if (open is not null && !hold)
         {
@@ -720,6 +718,13 @@ public sealed partial class TaskService(TaskStore store, CoreOptions options, Ti
     public IReadOnlyList<ContactWithKeys> ContactsWithKeys() => store.Atomic(() =>
         (IReadOnlyList<ContactWithKeys>)_contactStore.All().Select(c => new ContactWithKeys(c, _contactStore.Keys(c.Id))).ToList());
 
+    /// <summary>Each contact's most frequent category on its open tasks, where it has one.</summary>
+    public IReadOnlyDictionary<Guid, string> PrimaryCategoriesByContact() => _contactStore.PrimaryCategories();
+
+    /// <summary>Caches what an address book lookup found for a contact (null: nothing), stamped now. False if it is gone.</summary>
+    public bool SetContactOrgInfo(Guid contactId, ContactOrgInfo? info) => _contactStore.SetOrgInfo(
+        contactId, info?.Department, info?.JobTitle, info?.Company, info?.ManagerAddress, clock.GetUtcNow());
+
     /// <summary>The weights the owner can give a contact.</summary>
     public static IReadOnlyList<double> ContactWeights { get; } = [0.5, 1, 1.5, 2, 3];
 
@@ -984,7 +989,7 @@ public sealed partial class TaskService(TaskStore store, CoreOptions options, Ti
         State = TaskState.Dropped, SnoozedUntil = null, ClosedAt = UtcNow, CarriedOverTo = null, Progress = TaskProgress.None, NotMine = false,
     });
 
-    /// <summary>Drops the task and ignores later asks in the same conversation.</summary>
+    /// <summary>Drops the task and marks it not mine so Reflect can learn to skip similar asks.</summary>
     public TaskItem NotMine(Guid id) =>
         Act(id, t => t with
         {

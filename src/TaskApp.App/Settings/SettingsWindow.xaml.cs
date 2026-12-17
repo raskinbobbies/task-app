@@ -44,7 +44,12 @@ public partial class SettingsWindow : Window
 
     public event Action? ContactsRequested;
 
+    /// <summary>The "Run setup guide" button on General.</summary>
+    public event Action? OnboardingRequested;
+
     private void OnContacts(object sender, RoutedEventArgs e) => ContactsRequested?.Invoke();
+
+    private void OnOnboarding(object sender, RoutedEventArgs e) => OnboardingRequested?.Invoke();
 
     /// <summary>Opens the You tab and puts the cursor on the name. Posted, so a window just opened has loaded and the
     /// tab's page has been built.</summary>

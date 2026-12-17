@@ -21,6 +21,7 @@ public partial class MainWindow
         PreviewKeyDown += OnWideKey; // after HeldKeys
         PreviewTextInput += (_, e) => // as in the list: "/" by what it types
         {
+            if (IsOnboardingOpen) return;
             if (IsGoing)
             {
                 e.Handled = true; // meant for the update that is still loading, not for the list
@@ -51,6 +52,7 @@ public partial class MainWindow
 
     private void OnWideKey(object sender, KeyEventArgs e)
     {
+        if (IsOnboardingOpen) return;
         if (!e.IsRepeat) _escape = _side && e.Key == Key.Escape;
         else if (e.Key == Key.Escape && (_side || _escape)) // one press, one step; held, it would also close the window from Now. A menu keeps its own first Esc
         {

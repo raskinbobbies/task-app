@@ -309,6 +309,14 @@ public sealed partial class TaskStore : IDisposable
         ALTER TABLE tasks ADD COLUMN category_manual INTEGER NOT NULL DEFAULT 0;
         UPDATE tasks SET category_manual = 1 WHERE category_id IS NOT NULL;
         """,
+        // v19: org details of a contact, read lazily from Outlook's address book; org_checked_at null = not looked up.
+        """
+        ALTER TABLE contacts ADD COLUMN department TEXT;
+        ALTER TABLE contacts ADD COLUMN job_title TEXT;
+        ALTER TABLE contacts ADD COLUMN company TEXT;
+        ALTER TABLE contacts ADD COLUMN manager_address TEXT;
+        ALTER TABLE contacts ADD COLUMN org_checked_at TEXT;
+        """,
     ];
 
     public static int LatestVersion => Migrations.Length;

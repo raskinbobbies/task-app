@@ -5,6 +5,7 @@ using System.Windows.Input;
 using TaskApp.Extraction;
 using TaskApp.Ui.Rituals;
 using TaskApp.Ui.Sync;
+using TaskApp.Ui.Updates;
 
 namespace TaskApp.Ui.Settings;
 
@@ -120,10 +121,11 @@ public sealed class SettingsViewModel : Observable, IDisposable
         string? logPath = null, Func<CancellationToken, Task<string?>>? findOutlookAddress = null,
         Action? resumeReading = null, StatusViewModel? modelInstall = null, Func<SubfolderView?>? subfolders = null,
         OlderMailReader? olderMail = null, bool? showTrackWaiting = null, IWorkspaceOpener? workspaceOpener = null,
-        CoreGateway? core = null)
+        CoreGateway? core = null, UpdateViewModel? updates = null)
     {
         _workspaceOpener = workspaceOpener;
         _core = core;
+        Updates = updates ?? new UpdateViewModel(new NoOpUpdateClient(), _ => false, AppVersion.CurrentTag, post);
         ShowTrackWaiting = showTrackWaiting ?? WaitingSwitch.Shown;
         // The app's reader outlives this window; without one (tests) the window has a reader of its own.
         ReadOlder = olderMail is not null ? new ReadOlderMailViewModel(olderMail) : new ReadOlderMailViewModel(readOlderMail, post);
@@ -263,6 +265,21 @@ public sealed class SettingsViewModel : Observable, IDisposable
 
     /// <summary>"Start Task in the tray when I sign in": reads and writes the Run value, not settings.json.</summary>
     public SignInStartViewModel SignIn { get; }
+
+    /// <summary>In-app GitHub Releases updater state and actions.</summary>
+    public UpdateViewModel Updates { get; }
+
+    /// <summary>Quietly check GitHub Releases for updates after startup.</summary>
+    public bool CheckForUpdates
+    {
+        get => _current.CheckForUpdates;
+        set
+        {
+            if (value == _current.CheckForUpdates) return;
+            Change(_current with { CheckForUpdates = value });
+            Raise();
+        }
+    }
 
     /// <summary>The app lost a saved shortcut outside this window's own changes (another app took it while a
     /// field was recording): show why on its field.</summary>
@@ -890,6 +907,7 @@ public sealed class SettingsViewModel : Observable, IDisposable
         if (was.OfferTriageOnFirstOpen != merged.OfferTriageOnFirstOpen) Raise(nameof(OfferTriageOnFirstOpen));
         if (was.MeetingPrompt != merged.MeetingPrompt) Raise(nameof(AskAfterMeetings));
         if (was.OpenFocusOnStart != merged.OpenFocusOnStart) Raise(nameof(OpenFocusOnStart));
+        if (was.CheckForUpdates != merged.CheckForUpdates) Raise(nameof(CheckForUpdates));
         if (was.OfferDoneOnReply != merged.OfferDoneOnReply) Raise(nameof(OfferDoneOnReply));
         if (was.TrackWaiting != merged.TrackWaiting) { Raise(nameof(TrackWaiting)); Raise(nameof(TrackWaitingNote)); }
         if (was.ReadSubfolders != merged.ReadSubfolders) { Raise(nameof(ReadSubfolders)); Subfolders.RaiseNote(); }
@@ -948,6 +966,7 @@ public sealed class SettingsViewModel : Observable, IDisposable
         Workdays = Workweek.Same(mine.Workdays, baseline.Workdays) ? disk.Workdays : mine.Workdays,
         MeetingPrompt = Pick(baseline.MeetingPrompt, mine.MeetingPrompt, disk.MeetingPrompt),
         OpenFocusOnStart = Pick(baseline.OpenFocusOnStart, mine.OpenFocusOnStart, disk.OpenFocusOnStart),
+        CheckForUpdates = Pick(baseline.CheckForUpdates, mine.CheckForUpdates, disk.CheckForUpdates),
         OfferDoneOnReply = Pick(baseline.OfferDoneOnReply, mine.OfferDoneOnReply, disk.OfferDoneOnReply),
         TrackWaiting = Pick(baseline.TrackWaiting, mine.TrackWaiting, disk.TrackWaiting),
         OfferDoneOnReplySince = Pick(baseline.OfferDoneOnReplySince, mine.OfferDoneOnReplySince, disk.OfferDoneOnReplySince),

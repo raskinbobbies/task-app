@@ -62,8 +62,10 @@ jobs:
 
       - name: Build Windows installer
         shell: pwsh
+        env:
+          TAG: ${{ github.event.inputs.tag || github.ref_name }}
         run: |
-          powershell -ExecutionPolicy Bypass -File tools\installer.ps1
+          powershell -ExecutionPolicy Bypass -File tools\installer.ps1 -InformationalVersion $env:TAG
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Package release assets

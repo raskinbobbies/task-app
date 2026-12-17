@@ -95,7 +95,7 @@ public class ViewLoadTests
         });
     }
 
-    public static TheoryData<string> Views() => new() { "Now", "AllTasks", "Plan", "EndOfDay", "Triage", "Status", "Week", "TaskDetail", "Copilot" };
+    public static TheoryData<string> Views() => new() { "Now", "AllTasks", "Plan", "EndOfDay", "Triage", "Status", "Week", "TaskDetail", "Copilot", "Onboarding" };
 
     [Theory, MemberData(nameof(Views))]
     public void A_view_loads_and_applies_its_templates(string name) => Build(() => name switch
@@ -109,6 +109,7 @@ public class ViewLoadTests
         "Week" => new TaskApp.App.Week.WeekView(),
         "TaskDetail" => new TaskApp.App.Now.TaskDetailView(),
         "Copilot" => new TaskApp.App.Copilot.CopilotView(),
+        "Onboarding" => new TaskApp.App.Onboarding.OnboardingView(),
         _ => throw new ArgumentException(name),
     });
 

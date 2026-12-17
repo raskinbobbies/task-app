@@ -546,11 +546,11 @@ public partial class NowView : UserControl
             menu.Items.Add(reply);
         }
         menu.Items.Add(new Separator());
-        var dismiss = new MenuItem { Header = "Dismiss", ToolTip = "Drop just this task (keeps watching this thread)" };
+        var dismiss = new MenuItem { Header = "Dismiss", ToolTip = "Dismiss — drops this task without changing what Task learns" };
         AutomationProperties.SetAutomationId(dismiss, "MoreMenu.Dismiss");
         dismiss.Click += (_, _) => vm.DismissCommand.Execute(null);
         menu.Items.Add(dismiss);
-        var notMine = new MenuItem { Header = "Not for me", InputGestureText = "N", ToolTip = "Drop this task, mute future asks on this thread, and teach Task" };
+        var notMine = new MenuItem { Header = "Not for me", InputGestureText = "N", ToolTip = "Not for me — drops this task and teaches Task to skip similar asks" };
         AutomationProperties.SetAutomationId(notMine, "MoreMenu.NotForMe");
         notMine.Click += (_, _) => vm.NotMineCommand.Execute(null);
         menu.Items.Add(notMine);

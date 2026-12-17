@@ -477,12 +477,27 @@ public class IngestTests : IDisposable
     }
 
     [Fact]
-    public void Not_mine_silences_the_conversation()
+    public void Not_mine_keeps_flag_attaches_backlog_and_ingests_newer_asks_on_same_thread()
     {
-        var id = In(Fx.Msg(conversation: "c1")).Task!.Id;
-        _svc.NotMine(id);
-        Assert.Equal(IngestOutcome.NotMine, In(Fx.Msg(conversation: "c1")).Outcome);
+        var first = Fx.Msg(conversation: "c1", at: _clock.GetUtcNow().AddMinutes(-10));
+        var id = In(first).Task!.Id;
+        var closed = _svc.NotMine(id);
+        Assert.Equal((TaskState.Dropped, true), (closed.State, closed.NotMine));
+        Assert.NotNull(closed.ClosedAt);
+
+        // Older backlog email (ReceivedAt <= ClosedAt) attaches cleanly without creating a duplicate task.
+        var backlog = Fx.Msg(conversation: "c1", at: closed.ClosedAt.Value.AddMinutes(-5));
+        var attached = In(backlog);
+        Assert.Equal((IngestOutcome.AttachedToClosed, id), (attached.Outcome, attached.Task!.Id));
         Assert.Single(_store.All(TaskDirection.Owed));
+
+        // Newer email (ReceivedAt > ClosedAt) with a fresh ask for the owner ingests normally.
+        var newer = Fx.Msg(conversation: "c1", at: closed.ClosedAt.Value.AddMinutes(5));
+        var created = In(newer, Fx.Ask(newer, "Please send the updated numbers"));
+        Assert.Equal(IngestOutcome.Created, created.Outcome);
+        Assert.NotEqual(id, created.Task!.Id);
+        Assert.Equal((TaskState.New, false, (Guid?)null), (created.Task.State, created.Task.NotMine, created.Task.FollowsTaskId));
+        Assert.Equal(2, _store.All(TaskDirection.Owed).Count);
     }
 
     [Fact]
@@ -590,26 +605,26 @@ public class IngestTests : IDisposable
     private IngestResult Flagged(SourceMessage m) => Assert.Single(_svc.Ingest(m, Result(m, Fx.Ask(m)), ownerFlagged: true));
 
     [Fact]
-    public void A_flag_on_a_new_message_in_a_not_mine_conversation_reopens_that_task()
+    public void A_flag_on_a_late_message_in_a_not_mine_conversation_reopens_that_task()
     {
         var id = In(Fx.Msg(conversation: "c1")).Task!.Id;
         _svc.NotMine(id);
-        var later = Fx.Msg(conversation: "c1", at: _clock.GetUtcNow().AddMinutes(1));
-        Assert.Equal(IngestOutcome.NotMine, In(Fx.Msg(conversation: "c1", at: later.ReceivedAt)).Outcome); // unflagged: ignored
+        var late = Fx.Msg(conversation: "c1", at: _clock.GetUtcNow().AddMinutes(-1));
+        Assert.Equal(IngestOutcome.AttachedToClosed, In(Fx.Msg(conversation: "c1", at: late.ReceivedAt)).Outcome); // unflagged backlog: attaches
 
         _clock.Advance(TimeSpan.FromMinutes(2));
-        var r = Flagged(later);
+        var r = Flagged(late);
 
         Assert.Equal(IngestOutcome.Reopened, r.Outcome);
         var t = _store.Get(id)!;
         Assert.Equal((TaskState.Active, false, null), (t.State, t.NotMine, t.ClosedAt));
         Assert.Equal(_clock.GetUtcNow(), t.FlaggedAt);
-        Assert.Contains(later.SourceId, t.SourceIds);
-        Assert.Equal(IngestOutcome.Updated, In(Fx.Msg(conversation: "c1", at: later.ReceivedAt)).Outcome); // no longer "not mine"
+        Assert.Contains(late.SourceId, t.SourceIds);
+        Assert.Equal(IngestOutcome.Updated, In(Fx.Msg(conversation: "c1", at: _clock.GetUtcNow())).Outcome);
     }
 
     [Fact]
-    public void A_flag_on_a_new_message_in_a_not_mine_conversation_gives_a_task_for_that_message()
+    public void A_flag_on_a_newer_message_in_a_not_mine_conversation_creates_a_task_for_that_message()
     {
         var first = Fx.Msg(conversation: "c2", subject: "Design doc");
         var id = Assert.Single(_svc.Ingest(first, Result(first, Fx.Ask(first, "Review the doc")))).Task!.Id;
@@ -620,11 +635,12 @@ public class IngestTests : IDisposable
         var r = Assert.Single(_svc.Ingest(second,
             Result(second, Fx.Ask(second, "Book the room by Friday", due: friday, effort: Effort.Quick)), ownerFlagged: true));
 
-        Assert.Equal((IngestOutcome.Reopened, id), (r.Outcome, r.Task!.Id));
-        var t = _store.Get(id)!;
+        Assert.Equal(IngestOutcome.Created, r.Outcome);
+        Assert.NotEqual(id, r.Task!.Id);
+        var t = _store.Get(r.Task.Id)!;
         Assert.Equal(("Book the room by Friday", "Dana Okoye", friday, Effort.Quick, second.ReceivedAt),
             (t.Summary, t.Requester, t.DueAt, t.Effort, t.AskedAt));
-        Assert.Equal([first.SourceId, second.SourceId], t.SourceIds);
+        Assert.Equal([second.SourceId], t.SourceIds);
     }
 
     [Fact]

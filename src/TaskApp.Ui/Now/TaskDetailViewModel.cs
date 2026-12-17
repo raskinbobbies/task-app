@@ -175,10 +175,10 @@ public sealed class TaskDetailViewModel : Observable
     /// <summary>Inline "Done for now" progress/shift strip for open owed tasks.</summary>
     public DoneForNowViewModel DoneForNow { get; }
 
-    /// <summary>"Dismiss": drops just this open owed task without muting future asks on the conversation, with Undo.</summary>
+    /// <summary>"Dismiss": drops this open owed task without changing what Task learns, with Undo.</summary>
     public AsyncCommand DismissCommand { get; }
 
-    /// <summary>"Not for me": drops an open owed task and ignores later asks in the same conversation, with Undo.</summary>
+    /// <summary>"Not for me": drops an open owed task and marks it not-mine so Task learns to skip similar asks, with Undo.</summary>
     public AsyncCommand NotForMeCommand { get; }
 
     /// <summary>Snoozes an open owed task until the chosen <see cref="SnoozeChoice"/>, with Undo.</summary>

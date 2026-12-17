@@ -20,6 +20,15 @@ public sealed record Contact
 
     public required DateTimeOffset CreatedAt { get; init; }
     public required DateTimeOffset UpdatedAt { get; init; }
+
+    // Org details from Outlook's address book, written only by ContactStore.SetOrgInfo.
+    public string? Department { get; init; }
+    public string? JobTitle { get; init; }
+    public string? Company { get; init; }
+    public string? ManagerAddress { get; init; }
+
+    /// <summary>When the org details were last looked up. Null means never.</summary>
+    public DateTimeOffset? OrgCheckedAt { get; init; }
 }
 
 public enum ContactKeyKind

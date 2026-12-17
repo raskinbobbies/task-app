@@ -51,12 +51,16 @@ public class EmptyForwardTests : IDisposable
     }
 
     [Fact]
-    public void A_thread_the_owner_marked_not_mine_still_stops_it()
+    public void A_forward_after_not_mine_ingests_while_an_older_backlog_forward_attaches_to_closed()
     {
         var first = Fx.Msg(conversation: "c1");
         _svc.NotMine(_svc.Ingest(first, Result(first, Fx.Ask(first))).Single().Task!.Id);
-        var m = Forward();
-        Assert.Equal(IngestOutcome.NotMine, _svc.Ingest(m, Result(m, Fx.Ask(m))).Single().Outcome);
+        // Received at or before ClosedAt: attaches without reopening or duplicating.
+        var backlog = Forward();
+        Assert.Equal(IngestOutcome.AttachedToClosed, _svc.Ingest(backlog, Result(backlog, Fx.Ask(backlog))).Single().Outcome);
+        // Received after ClosedAt: a fresh ask on the thread ingests normally into triage.
+        var newer = Forward() with { ReceivedAt = Fx.Wed10am.AddHours(2) };
+        Assert.Equal(IngestOutcome.Created, _svc.Ingest(newer, Result(newer, Fx.Ask(newer))).Single().Outcome);
     }
 
     [Fact]

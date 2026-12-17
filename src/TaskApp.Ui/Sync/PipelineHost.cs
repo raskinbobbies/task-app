@@ -50,7 +50,7 @@ public sealed class PipelineHost : IAsyncDisposable
         if (sent is not null && replies is not null)
         {
             if (sentUpdateClassifier is not null)
-                _sentUpdates = new SentUpdateRunner(core, sentUpdateClassifier, policy, canRun: () => CanRunModel);
+                _sentUpdates = new SentUpdateRunner(core, sentUpdateClassifier, policy, canRun: () => !IsDisposed && Pipeline?.ReadingPaused != true);
             sources = sources.Append(replies.Register(sent, _sentUpdates is { } runner ? m => runner.Enqueue(m) : null));
         }
         Pipeline = new IngestPipeline(inbox, core.Service, _model, new ModelGate(_model, policy), sources, options, filter, clock,
