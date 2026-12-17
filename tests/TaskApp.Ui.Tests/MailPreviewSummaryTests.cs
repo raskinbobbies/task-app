@@ -29,12 +29,14 @@ public sealed class MailPreviewSummaryTests : IDisposable
         await Until(() => vm.HasPreview);
 
         Assert.Equal(LongBody, vm.PreviewText);
+        Assert.True(vm.IsSummarizing);
         Assert.False(vm.HasSummary);
         Assert.Equal(string.Empty, vm.SummaryText);
 
         gate.SetResult("Jordan needs sign-off on the Q3 budget by Friday.");
         await Until(() => vm.HasSummary);
 
+        Assert.False(vm.IsSummarizing);
         Assert.Equal("Jordan needs sign-off on the Q3 budget by Friday.", vm.SummaryText);
         Assert.Equal("Q3 Budget", summarizer.Calls.Single().Subject);
     }
@@ -161,6 +163,117 @@ public sealed class MailPreviewSummaryTests : IDisposable
 
         Assert.Equal("Jordan asks for Q3 budget approval.", detail.Preview.SummaryText);
         Assert.Equal("Approve Q3 budget", summarizer.Calls.Single().Subject);
+    }
+
+    [Fact]
+    public async Task IsSummarizing_clears_on_Clear_Dispose_and_failure_and_stays_false_on_cache_hit_and_short_body()
+    {
+        var gate1 = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var gate2 = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var summarizer = new FakeSummarizer((subj, _, _, _) => subj switch
+        {
+            "ClearMe" => gate1.Task,
+            "DisposeMe" => gate2.Task,
+            "Cached" => Task.FromResult<string?>("Cached summary."),
+            "Fail" => throw new InvalidOperationException("model error"),
+            _ => Task.FromResult<string?>(null),
+        });
+
+        _preview.Answers["M1"] = Mail("Jordan Lee", LongBody);
+        _preview.Answers["M2"] = Mail("Priya Nair", LongBody);
+        _preview.Answers["M3"] = Mail("Sam Rivers", LongBody);
+        _preview.Answers["M4"] = Mail("Alex Chen", LongBody);
+        _preview.Answers["SHORT"] = Mail("Morgan West", "Short note.");
+
+        var events = new List<bool>();
+        using var vm = new MailPreviewViewModel("test", _h.Clock);
+        vm.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(MailPreviewViewModel.IsSummarizing)) events.Add(vm.IsSummarizing); };
+        vm.UsePreview(_preview);
+        vm.UseSummarizer(summarizer);
+
+        // Short body never sets IsSummarizing.
+        vm.Load(Guid.NewGuid(), "SHORT", "Short");
+        await Until(() => vm.HasPreview);
+        await Task.Delay(50);
+        Assert.False(vm.IsSummarizing);
+        Assert.DoesNotContain(true, events);
+
+        // Clear() flips IsSummarizing to false while in flight.
+        vm.Load(Guid.NewGuid(), "M1", "ClearMe");
+        await Until(() => vm.IsSummarizing);
+        vm.Clear();
+        Assert.False(vm.IsSummarizing);
+        gate1.SetResult("Late result");
+        await Task.Delay(50);
+        Assert.False(vm.IsSummarizing);
+
+        // Cache hit keeps IsSummarizing false.
+        var cachedTask = Guid.NewGuid();
+        vm.Load(cachedTask, "M3", "Cached");
+        await Until(() => vm.HasSummary && !vm.IsSummarizing);
+        events.Clear();
+        vm.Load(Guid.NewGuid(), "SHORT", "Short");
+        await Until(() => vm.HasPreview && !vm.HasSummary);
+        vm.Load(cachedTask, "M3", "Cached");
+        await Until(() => vm.HasSummary);
+        Assert.False(vm.IsSummarizing);
+        Assert.DoesNotContain(true, events);
+
+        // Throwing summarizer flips IsSummarizing back to false.
+        vm.Load(Guid.NewGuid(), "M4", "Fail");
+        await Until(() => vm.HasPreview && summarizer.Calls.Any(c => c.Subject == "Fail"));
+        await Until(() => !vm.IsSummarizing);
+        Assert.False(vm.HasSummary);
+
+        // Dispose() flips IsSummarizing to false while in flight.
+        vm.Load(Guid.NewGuid(), "M2", "DisposeMe");
+        await Until(() => vm.IsSummarizing);
+        vm.Dispose();
+        Assert.False(vm.IsSummarizing);
+        gate2.SetResult("Late result after dispose");
+    }
+
+    [Fact]
+    public async Task Stale_cancelled_summary_never_clears_a_newer_active_summarys_IsSummarizing()
+    {
+        var firstGate = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var secondGate = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var firstStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var secondStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        var summarizer = new FakeSummarizer((subj, _, _, _) =>
+        {
+            if (subj == "First") { firstStarted.TrySetResult(); return firstGate.Task; }
+            secondStarted.TrySetResult();
+            return secondGate.Task;
+        });
+
+        _preview.Answers["M1"] = Mail("Jordan Lee", LongBody);
+        _preview.Answers["M2"] = Mail("Priya Nair", LongBody);
+
+        using var vm = new MailPreviewViewModel("test", _h.Clock);
+        vm.UsePreview(_preview);
+        vm.UseSummarizer(summarizer);
+
+        vm.Load(Guid.NewGuid(), "M1", "First");
+        await firstStarted.Task.WaitAsync(TimeSpan.FromSeconds(2));
+        Assert.True(vm.IsSummarizing);
+
+        // Switch to M2, whose summary stays in flight.
+        vm.Load(Guid.NewGuid(), "M2", "Second");
+        await secondStarted.Task.WaitAsync(TimeSpan.FromSeconds(2));
+        Assert.True(vm.IsSummarizing);
+
+        // Now complete/cancel the stale M1 summary — it must NOT clear M2's IsSummarizing!
+        firstGate.SetCanceled();
+        await Task.Delay(50);
+        Assert.True(vm.IsSummarizing);
+        Assert.False(vm.HasSummary);
+
+        // Completing M2 flips IsSummarizing to false and shows M2's summary.
+        secondGate.SetResult("Second summary.");
+        await Until(() => vm.HasSummary && !vm.IsSummarizing);
+        Assert.Equal("Second summary.", vm.SummaryText);
     }
 
     private sealed class FakeSummarizer(Func<string, string, string, CancellationToken, Task<string?>> handler) : IMailSummarizer

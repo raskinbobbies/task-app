@@ -22,7 +22,36 @@
         <StackPanel>
             <TextBlock x:Name="PreviewHeader" Style="{StaticResource Text.Hint}" Text="{Binding PreviewHeader}" TextTrimming="CharacterEllipsis"
                        AutomationProperties.AutomationId="MailPreview.Header" Visibility="{Binding HasPreview, Converter={StaticResource PreviewShow}}"/>
-            <!-- Optional local AI summary (in-memory only, never persisted): hidden until available. -->
+            <!-- Optional local AI summary (in-memory only, never persisted): quiet loading row while in flight, then summary block. -->
+            <Border x:Name="PreviewSummarizingBlock" Margin="0,6,0,4" Padding="8,5" CornerRadius="{StaticResource Radius.Small}"
+                    Background="{DynamicResource Brush.Card}" BorderThickness="1" HorizontalAlignment="Left"
+                    AutomationProperties.Name="Summarizing this email"
+                    AutomationProperties.AutomationId="MailPreview.Summarizing">
+                <Border.Style>
+                    <Style TargetType="Border">
+                        <Setter Property="Visibility" Value="Collapsed"/>
+                        <Setter Property="BorderBrush" Value="Transparent"/>
+                        <Style.Triggers>
+                            <MultiDataTrigger>
+                                <MultiDataTrigger.Conditions>
+                                    <Condition Binding="{Binding IsSummarizing}" Value="True"/>
+                                    <Condition Binding="{Binding HasSummary}" Value="False"/>
+                                </MultiDataTrigger.Conditions>
+                                <Setter Property="Visibility" Value="Visible"/>
+                            </MultiDataTrigger>
+                            <DataTrigger Binding="{Binding Path=(SystemParameters.HighContrast)}" Value="True">
+                                <Setter Property="BorderBrush" Value="{DynamicResource Brush.Stroke}"/>
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </Border.Style>
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <ui:Icon Data="{StaticResource Icon.Sparkles}" Size="12"
+                             Foreground="{DynamicResource Brush.Muted}" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                    <TextBlock Text="Summarizing…" FontSize="{DynamicResource Font.Caption}" LineHeight="{DynamicResource Line.Caption}"
+                               Foreground="{DynamicResource Brush.Muted}" VerticalAlignment="Center"/>
+                </StackPanel>
+            </Border>
             <Border x:Name="PreviewSummaryBlock" Margin="0,6,0,4" Padding="10,7" CornerRadius="{StaticResource Radius.Small}"
                     Background="{DynamicResource Brush.AccentSoft}" BorderThickness="1"
                     Visibility="{Binding HasSummary, Converter={StaticResource PreviewShow}}"

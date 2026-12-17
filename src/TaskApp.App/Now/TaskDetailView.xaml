@@ -345,28 +345,25 @@
                                        AutomationProperties.Name="{Binding ClosedLabel, StringFormat='Task is {0}'}"/>
                         </Border>
                         <!-- Compact clickable Category selector pill: immediately visible above the title & email preview. -->
-                        <Button x:Name="CategoryButton" Style="{StaticResource Button.Ghost.Small}" Padding="8,2,6,2" Margin="0,0,0,2"
+                        <Button x:Name="CategoryButton" Style="{StaticResource Button.Ghost.Small}" Padding="8,2" Margin="0,0,0,2"
                                 VerticalAlignment="Center" Click="OnCategoryClick"
                                 ToolTip="Set or clear this task's category"
                                 AutomationProperties.AutomationId="Detail.Category"
                                 AutomationProperties.Name="{Binding CategoryLabel, StringFormat='Category: {0}. Opens a menu'}">
-                            <StackPanel Orientation="Horizontal">
-                                <TextBlock FontSize="{DynamicResource Font.Caption}" LineHeight="{DynamicResource Line.Caption}"
-                                           FontWeight="Medium" Text="{Binding CategoryPillText}"
-                                           MaxWidth="180" TextTrimming="CharacterEllipsis" VerticalAlignment="Center">
-                                    <TextBlock.Style>
-                                        <Style TargetType="TextBlock">
-                                            <Setter Property="Foreground" Value="{DynamicResource Brush.Muted}"/>
-                                            <Style.Triggers>
-                                                <DataTrigger Binding="{Binding HasCategory}" Value="True">
-                                                    <Setter Property="Foreground" Value="{DynamicResource Brush.Ink}"/>
-                                                </DataTrigger>
-                                            </Style.Triggers>
-                                        </Style>
-                                    </TextBlock.Style>
-                                </TextBlock>
-                                <ui:Icon Data="{StaticResource Icon.ChevronDown}" Size="14" Margin="4,0,-1,0" VerticalAlignment="Center"/>
-                            </StackPanel>
+                            <TextBlock FontSize="{DynamicResource Font.Caption}" LineHeight="{DynamicResource Line.Caption}"
+                                       FontWeight="Medium" Text="{Binding CategoryPillText}"
+                                       MaxWidth="180" TextTrimming="CharacterEllipsis" VerticalAlignment="Center">
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock">
+                                        <Setter Property="Foreground" Value="{DynamicResource Brush.Muted}"/>
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding HasCategory}" Value="True">
+                                                <Setter Property="Foreground" Value="{DynamicResource Brush.Ink}"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
+                            </TextBlock>
                         </Button>
                     </WrapPanel>
                 </DockPanel>

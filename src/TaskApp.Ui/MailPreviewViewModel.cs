@@ -35,6 +35,7 @@ public sealed class MailPreviewViewModel : Observable, IDisposable
     private bool _isSent;
     private MailPreview? _preview;
     private string? _summary;
+    private bool _summarizing;
     private bool _missed;          // asked and got nothing: the quiet line shows
     private CancellationTokenSource? _limit;
     private CancellationTokenSource? _summaryLimit;
@@ -102,6 +103,16 @@ public sealed class MailPreviewViewModel : Observable, IDisposable
     public bool HasPreview => PreviewHeader.Length > 0 || PreviewText.Length > 0;
     public string SummaryText => _summary ?? string.Empty;
     public bool HasSummary => SummaryText.Length > 0;
+    public bool IsSummarizing
+    {
+        get => _summarizing;
+        private set
+        {
+            if (_summarizing == value) return;
+            _summarizing = value;
+            Raise(nameof(IsSummarizing));
+        }
+    }
 
     /// <summary>Quiet line when the mail couldn't be read from Outlook (not running, moved, busy, slow); never an error dialog.</summary>
     public string PreviewNote => _missed && _for is not null ? "Couldn't show this mail here" : string.Empty;
@@ -175,6 +186,7 @@ public sealed class MailPreviewViewModel : Observable, IDisposable
     {
         var summaryLimit = _summaryLimit = new CancellationTokenSource(SummaryLimit);
         var summaryToken = summaryLimit.Token;
+        IsSummarizing = true;
         _ = FetchSummary();
 
         async Task FetchSummary()
@@ -194,11 +206,14 @@ public sealed class MailPreviewViewModel : Observable, IDisposable
             finally { summaryLimit.Dispose(); }
 
             if (_disposed || !ReferenceEquals(_summaryLimit, summaryLimit) || _for != taskId || _mailId != mailId) return;
-            if (string.IsNullOrWhiteSpace(raw)) return;
-            var clean = raw.Trim();
-            CacheSummary(mailId, clean);
-            _summary = clean;
-            RaiseSummary();
+            if (!string.IsNullOrWhiteSpace(raw))
+            {
+                var clean = raw.Trim();
+                CacheSummary(mailId, clean);
+                _summary = clean;
+                RaiseSummary();
+            }
+            IsSummarizing = false;
         }
     }
 
@@ -227,6 +242,7 @@ public sealed class MailPreviewViewModel : Observable, IDisposable
         _summaryLimit = null;
         try { old?.Cancel(); }
         catch (ObjectDisposedException) { }
+        IsSummarizing = false;
     }
 
     private bool TryGetCachedSummary(string entryId, out string summary)
@@ -272,7 +288,7 @@ public sealed class MailPreviewViewModel : Observable, IDisposable
 
     private void RaiseAll()
     {
-        foreach (var name in new[] { nameof(PreviewHeader), nameof(PreviewText), nameof(HasPreview), nameof(SummaryText), nameof(HasSummary), nameof(PreviewNote), nameof(HasPreviewNote), nameof(IsShown), nameof(For) })
+        foreach (var name in new[] { nameof(PreviewHeader), nameof(PreviewText), nameof(HasPreview), nameof(SummaryText), nameof(HasSummary), nameof(IsSummarizing), nameof(PreviewNote), nameof(HasPreviewNote), nameof(IsShown), nameof(For) })
             Raise(name);
         RetryCommand.RaiseCanExecuteChanged();
     }
