@@ -45,6 +45,12 @@ public sealed record TaskStateUpdate(
 public interface IWorkspaceOpener
 {
     /// <summary>
+    /// Fast, non-blocking check for whether Focus is currently listening on its local named pipe.
+    /// Never connects to the pipe, never blocks, and never starts Focus.
+    /// </summary>
+    bool IsAvailable => false;
+
+    /// <summary>
     /// Asks Focus to open or create a view for <paramref name="taskId"/>. Never throws except for the caller's own
     /// cancellation: every failure maps to a <see cref="WorkspaceOpenResult"/>.
     /// </summary>

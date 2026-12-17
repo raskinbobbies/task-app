@@ -276,6 +276,7 @@ public partial class App : Application
         // The task page: from a Now menu item or an All tasks row. A change elsewhere refreshes it while it shows.
         var detail = _detailVm = new TaskDetailViewModel(core, Clock);
         detail.ManageCategoriesRequested += () => { ShowSettings(); _settings?.ShowCategories(); };
+        detail.UseWorkspaceOpener(focusOpener);
         detail.UseMailOpener(mailOpener);
         detail.UsePreview(_sync.CanOpenMail ? _sync : null);
         detail.UseSummarizer(_sync.CanOpenMail ? _sync.MailSummarizer : null, subjectOf);
@@ -873,6 +874,7 @@ public partial class App : Application
         var focusOpener = settings.OpenFocusOnStart ? _focusOpener : null;
         _core?.UseWorkspaceOpener(focusOpener);
         _now?.UseWorkspaceOpener(focusOpener);
+        _detailVm?.UseWorkspaceOpener(focusOpener);
         SyncFocusPipeServer(settings.OpenFocusOnStart);
         _ = _core?.RunAsync(s => s.Options = CoreSettings.OptionsFor(settings, s.Options));
         UpdateCaptureHint(); // off or refused: no hint

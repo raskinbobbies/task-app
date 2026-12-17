@@ -41,6 +41,33 @@ public sealed class FocusPipeOpener : IWorkspaceOpener
 
     internal static string PipeNameFor(int sessionId) => $"FocusApp.Tasks.v1.{sessionId}";
 
+    private const uint NmpwaitNowait = 1;
+    private const int ErrorSemTimeout = 121;
+    private const int ErrorPipeBusy = 231;
+
+    /// <summary>
+    /// Fast, non-blocking, zero-connection check for whether Focus's named pipe exists on this machine.
+    /// Uses <c>WaitNamedPipeW(..., NMPWAIT_NOWAIT)</c> so it never opens a pipe connection, never blocks the UI thread,
+    /// never launches Focus, and returns <c>false</c> on any error.
+    /// </summary>
+    public bool IsAvailable
+    {
+        get
+        {
+            if (string.IsNullOrEmpty(_pipeName)) return false;
+            try
+            {
+                if (WaitNamedPipeW(@"\\.\pipe\" + _pipeName, NmpwaitNowait)) return true;
+                var error = Marshal.GetLastWin32Error();
+                return error is ErrorSemTimeout or ErrorPipeBusy;
+            }
+            catch (Exception)
+            {
+                return false;
+            }
+        }
+    }
+
     public async Task<WorkspaceOpenResult> OpenTaskAsync(Guid taskId, string title, string? mailId, CancellationToken cancellationToken)
     {
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
@@ -271,6 +298,9 @@ public sealed class FocusPipeOpener : IWorkspaceOpener
         [property: JsonPropertyName("v")] int Version,
         [property: JsonPropertyName("op")] string Op,
         [property: JsonPropertyName("theme")] string Theme);
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, EntryPoint = "WaitNamedPipeW", SetLastError = true)]
+    private static extern bool WaitNamedPipeW(string lpNamedPipeName, uint nTimeOut);
 
     [DllImport("kernel32.dll", SetLastError = true)]
     private static extern bool GetNamedPipeServerProcessId(SafePipeHandle pipe, out uint processId);

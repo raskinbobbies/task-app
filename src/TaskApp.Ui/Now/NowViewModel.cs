@@ -76,6 +76,7 @@ public sealed class NowViewModel : Observable
     private IMailOpener? _replyOpener;
     private string? _openMessage;
     private IWorkspaceOpener? _workspaceOpener;
+    private bool _focusAvailable;
     private string? _focusMessage;
     private int _focusAttempt;
     private Task _statePush = Task.CompletedTask;
@@ -300,7 +301,26 @@ public sealed class NowViewModel : Observable
     }
 
     /// <summary>Wires Focus ("Open the task's view in Focus when I press Start"). Null when the setting is off or in tests.</summary>
-    public void UseWorkspaceOpener(IWorkspaceOpener? opener) => _workspaceOpener = opener;
+    public void UseWorkspaceOpener(IWorkspaceOpener? opener)
+    {
+        _workspaceOpener = opener;
+        RefreshFocusAvailability();
+    }
+
+    /// <summary>Primary Start button label: "Launch in Focus" when Focus is available, "Start" otherwise.</summary>
+    public string StartButtonText => _focusAvailable ? "Launch in Focus" : "Start";
+
+    /// <summary>Primary Start button tooltip on Now.</summary>
+    public string StartButtonToolTip => _focusAvailable ? "Launch in Focus (F)" : "Start working (F)";
+
+    private void RefreshFocusAvailability()
+    {
+        var available = _workspaceOpener?.IsAvailable == true;
+        if (_focusAvailable == available) return;
+        _focusAvailable = available;
+        Raise(nameof(StartButtonText));
+        Raise(nameof(StartButtonToolTip));
+    }
 
     /// <summary>Wires the live mail preview on the idle card (the task's mail, or the ask a waiting task sent). Null (a
     /// fake-mail run) shows none.</summary>
@@ -792,6 +812,7 @@ public sealed class NowViewModel : Observable
 
     private async Task RefreshOnceAsync(int seq)
     {
+        RefreshFocusAvailability();
         var energyLow = _energyLow;
         var keep = _top?.Item.Id;
         // Waiting tasks join the ranking only for a window someone can see, and not under a running focus (Now's three
@@ -1084,7 +1105,8 @@ public sealed class NowViewModel : Observable
         SetRemaining(FocusLength);
         SetFocus(FocusState.Running, pushState: false, force: force);
         var attempt = ++_focusAttempt;
-        if (_workspaceOpener is { } opener)
+        RefreshFocusAvailability();
+        if (_focusAvailable && _workspaceOpener is { } opener)
             _ = PushStartedAsync(opener, top.Item, _focusEnds, openWorkspace, attempt);
         // Starting is an owner action: it clears "Asked again". The timer starts at once; the command returns once Core has it.
         try { await _core.ActAsync(s => s.Touch(top.Item.Id)); }

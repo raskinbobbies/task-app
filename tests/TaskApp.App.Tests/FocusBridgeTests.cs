@@ -85,6 +85,33 @@ public sealed class FocusBridgeTests
     }
 
     [Fact]
+    public async Task Pipe_IsAvailable_tracks_listening_and_busy_server_without_connecting()
+    {
+        var pipe = UniquePipe();
+        var opener = new FocusPipeOpener(pipe);
+        Assert.False(opener.IsAvailable);
+
+        using var cts = new CancellationTokenSource();
+        await using (var server = CreateServer(pipe))
+        {
+            var waitTask = server.WaitForConnectionAsync(cts.Token);
+
+            // Listening server: available, and checking never triggers a connection.
+            Assert.True(opener.IsAvailable);
+            Assert.False(waitTask.IsCompleted);
+
+            // Single-instance server currently connected (busy): still reports available.
+            await using var client = new NamedPipeClientStream(".", pipe, PipeDirection.InOut, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
+            await client.ConnectAsync(2000);
+            await waitTask.WaitAsync(TimeSpan.FromSeconds(2));
+            Assert.True(opener.IsAvailable);
+        }
+
+        // Server closed: no longer available.
+        Assert.False(opener.IsAvailable);
+    }
+
+    [Fact]
     public async Task Pipe_returns_NotRunning_when_no_server_listens()
     {
         var opener = new FocusPipeOpener(UniquePipe(), connectTimeout: TimeSpan.FromMilliseconds(100));
@@ -177,6 +204,7 @@ public sealed class FocusBridgeTests
 
     private sealed class DeferredOpener(Task<WorkspaceOpenResult> task) : IWorkspaceOpener
     {
+        public bool IsAvailable => true;
         public Task<WorkspaceOpenResult> OpenTaskAsync(Guid taskId, string title, string? mailId, CancellationToken cancellationToken) => task;
         public Task SendTaskStateAsync(TaskStateUpdate update, CancellationToken cancellationToken) => Task.CompletedTask;
         public Task SendTaskDoneAsync(Guid taskId, CancellationToken cancellationToken) => Task.CompletedTask;

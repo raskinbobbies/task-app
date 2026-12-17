@@ -31,6 +31,8 @@ public sealed class TaskDetailViewModel : Observable
     private readonly CoreGateway _core;
     private readonly TimeProvider _clock;
     private IMailOpener? _opener;
+    private IWorkspaceOpener? _workspaceOpener;
+    private bool _focusAvailable;
     private TaskItem? _task;
     private AllTasksViewModel? _list;
     private bool _beside;
@@ -102,6 +104,28 @@ public sealed class TaskDetailViewModel : Observable
 
     /// <summary>Wires "Open in Outlook" on mail lines (null: no buttons). Set before <see cref="OpenAsync"/>.</summary>
     public void UseMailOpener(IMailOpener? opener) => _opener = opener;
+
+    /// <summary>Wires Focus so the Start button label reflects whether Focus is currently running.</summary>
+    public void UseWorkspaceOpener(IWorkspaceOpener? opener)
+    {
+        _workspaceOpener = opener;
+        RefreshFocusAvailability();
+    }
+
+    /// <summary>Primary Start button label: "Launch in Focus" when Focus is available, "Start" otherwise.</summary>
+    public string StartButtonText => _focusAvailable ? "Launch in Focus" : "Start";
+
+    /// <summary>Primary Start button tooltip on Task detail.</summary>
+    public string StartButtonToolTip => _focusAvailable ? "Launch in Focus" : "Start working";
+
+    private void RefreshFocusAvailability()
+    {
+        var available = _workspaceOpener?.IsAvailable == true;
+        if (_focusAvailable == available) return;
+        _focusAvailable = available;
+        Raise(nameof(StartButtonText));
+        Raise(nameof(StartButtonToolTip));
+    }
 
     /// <summary>Wires the live mail preview (the task's mail, or the ask a waiting task sent). Null (a fake-mail run) shows none.
     /// Set before <see cref="OpenAsync"/>.</summary>
@@ -493,10 +517,15 @@ public sealed class TaskDetailViewModel : Observable
     public bool ShowOwedMailIcons => !IsAsk && HasMail;
 
     /// <summary>Reloads the page (the task or its history changed elsewhere). The latest call wins.</summary>
-    public Task RefreshAsync() => _openId is { } id ? RefreshAsync(id) : Task.CompletedTask;
+    public Task RefreshAsync()
+    {
+        RefreshFocusAvailability();
+        return _openId is { } id ? RefreshAsync(id) : Task.CompletedTask;
+    }
 
     private async Task RefreshAsync(Guid id)
     {
+        RefreshFocusAvailability();
         var seq = ++_refresh;
         try
         {

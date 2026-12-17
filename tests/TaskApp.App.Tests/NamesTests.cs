@@ -24,11 +24,11 @@ public class NamesTests
         // The card's and the ended timer's More: one id, two buttons.
         Assert.Equal(["More actions", "More actions"], Buttons(t, "Now.More").Concat(Buttons(t, "Now.EndedMore"))
             .Select(AutomationProperties.GetName));
-        Assert.Equal("Launch in Focus", One(t, "Now.Start").Content);
-        Assert.Equal("Launch in Focus", One(t, "Now.Start.WithReply").Content);
+        Assert.Equal("Start", One(t, "Now.Start").Content);
+        Assert.Equal("Start", One(t, "Now.Start.WithReply").Content);
         Assert.Equal("Keep going", One(t, "Now.KeepGoing").Content);
-        Assert.Equal("Launch in Focus", One(t, "Detail.Start").Content);
-        Assert.Equal("Launch in Focus", AutomationProperties.GetName(One(t, "Detail.Start")));
+        Assert.Equal("Start", One(t, "Detail.Start").Content);
+        Assert.Equal("Start", AutomationProperties.GetName(One(t, "Detail.Start")));
         Assert.Null(One(t, "Detail.Ask").Content);
         Assert.Equal("Ask Copilot about this", One(t, "Detail.Ask").ToolTip);
         Assert.Null(One(t, "Detail.More").Content);
@@ -62,8 +62,8 @@ public class NamesTests
 
         foreach (var (id, tip) in new[]
         {
-            ("Now.Start", "Launch in Focus (F or Enter)"), ("Now.Start.WithReply", "Launch in Focus (F)"),
-            ("Now.KeepGoing", "Keep going (F or Enter)"), ("Detail.Start", "Launch this task in Focus"),
+            ("Now.Start", "Start working (F)"), ("Now.Start.WithReply", "Start working (F)"),
+            ("Now.KeepGoing", "Keep going (F or Enter)"), ("Detail.Start", "Start working"),
             ("Now.NotForMe", "Not for me — drops task, mutes thread, teaches Qwen"),
             ("Detail.NotForMe", "Drop this task, mute future asks on this thread, and teach Task"),
             ("Triage.Undo", "Undo (U)"), ("Triage.OpenInOutlook", "Open in Outlook (O)"), ("Triage.Keep", "Keep (K or Enter)"),

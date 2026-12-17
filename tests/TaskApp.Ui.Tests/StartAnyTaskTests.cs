@@ -13,6 +13,7 @@ public sealed class StartAnyTaskTests : IDisposable
 
     private sealed class FakeOpener : IWorkspaceOpener
     {
+        public bool IsAvailable { get; set; } = true;
         public ConcurrentQueue<(Guid Id, string Title, string? MailId)> Calls { get; } = new();
         public ConcurrentQueue<TaskStateUpdate> States { get; } = new();
         private readonly Func<int, Task<WorkspaceOpenResult>> _reply;

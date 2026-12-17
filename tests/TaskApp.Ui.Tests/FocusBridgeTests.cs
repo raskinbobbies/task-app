@@ -14,6 +14,7 @@ public sealed class FocusBridgeTests : IDisposable
 
     private sealed class FakeOpener : IWorkspaceOpener
     {
+        public bool IsAvailable { get; set; } = true;
         public ConcurrentQueue<(Guid Id, string Title, string? MailId)> Calls { get; } = new();
         public ConcurrentQueue<TaskStateUpdate> States { get; } = new();
         public ConcurrentQueue<(string Op, Guid Id)> Lifecycle { get; } = new();
@@ -555,6 +556,103 @@ public sealed class FocusBridgeTests : IDisposable
         {
             Directory.Delete(dir, recursive: true);
         }
+    }
+
+    [Fact]
+    public async Task Start_button_shows_Launch_in_Focus_when_available_and_calls_opener()
+    {
+        _h.Add("Prepare quarterly review");
+        var opener = new FakeOpener(WorkspaceOpenResult.Opened) { IsAvailable = true };
+        var vm = Vm();
+        vm.UseWorkspaceOpener(opener);
+        await vm.RefreshAsync();
+
+        Assert.Equal("Launch in Focus", vm.StartButtonText);
+        Assert.Equal("Launch in Focus (F)", vm.StartButtonToolTip);
+
+        await vm.StartFocusCommand.ExecuteAsync();
+        await WaitUntilAsync(() => opener.Calls.Count == 1);
+        Assert.True(vm.IsRunning);
+        Assert.Single(opener.Calls);
+    }
+
+    [Fact]
+    public async Task Start_button_shows_Start_when_Focus_unavailable_and_starts_without_calling_opener()
+    {
+        _h.Add("Prepare quarterly review");
+        var opener = new FakeOpener(WorkspaceOpenResult.NotRunning) { IsAvailable = false };
+        var vm = Vm();
+        vm.UseWorkspaceOpener(opener);
+        await vm.RefreshAsync();
+
+        Assert.Equal("Start", vm.StartButtonText);
+        Assert.Equal("Start working (F)", vm.StartButtonToolTip);
+
+        await vm.StartFocusCommand.ExecuteAsync();
+        await Task.Delay(50);
+
+        Assert.True(vm.IsRunning);
+        Assert.Empty(opener.Calls);
+        Assert.Null(vm.FocusMessage);
+        Assert.False(vm.HasFocusMessage);
+    }
+
+    [Fact]
+    public async Task Start_button_shows_Start_when_opener_is_null_and_updates_on_refresh()
+    {
+        _h.Add("Prepare quarterly review");
+        var vm = Vm();
+        Assert.Equal("Start", vm.StartButtonText);
+        Assert.Equal("Start working (F)", vm.StartButtonToolTip);
+
+        var opener = new FakeOpener(WorkspaceOpenResult.Opened) { IsAvailable = false };
+        vm.UseWorkspaceOpener(opener);
+        Assert.Equal("Start", vm.StartButtonText);
+
+        var changed = new List<string?>();
+        vm.PropertyChanged += (_, e) => changed.Add(e.PropertyName);
+
+        opener.IsAvailable = true;
+        await vm.RefreshAsync();
+        Assert.Equal("Launch in Focus", vm.StartButtonText);
+        Assert.Equal("Launch in Focus (F)", vm.StartButtonToolTip);
+        Assert.Contains(nameof(NowViewModel.StartButtonText), changed);
+        Assert.Contains(nameof(NowViewModel.StartButtonToolTip), changed);
+
+        changed.Clear();
+        opener.IsAvailable = false;
+        await vm.RefreshAsync();
+        Assert.Equal("Start", vm.StartButtonText);
+        Assert.Equal("Start working (F)", vm.StartButtonToolTip);
+        Assert.Contains(nameof(NowViewModel.StartButtonText), changed);
+        Assert.Contains(nameof(NowViewModel.StartButtonToolTip), changed);
+    }
+
+    [Fact]
+    public async Task Detail_start_button_tracks_Focus_availability_on_wire_and_refresh()
+    {
+        var task = _h.Add("Prepare quarterly review");
+        var detail = new TaskDetailViewModel(_h.Core, _h.Clock);
+        Assert.Equal("Start", detail.StartButtonText);
+        Assert.Equal("Start working", detail.StartButtonToolTip);
+
+        var opener = new FakeOpener(WorkspaceOpenResult.Opened) { IsAvailable = true };
+        detail.UseWorkspaceOpener(opener);
+        Assert.Equal("Launch in Focus", detail.StartButtonText);
+        Assert.Equal("Launch in Focus", detail.StartButtonToolTip);
+
+        await detail.OpenAsync(task.Id);
+        Assert.Equal("Launch in Focus", detail.StartButtonText);
+
+        opener.IsAvailable = false;
+        await detail.RefreshAsync();
+        Assert.Equal("Start", detail.StartButtonText);
+        Assert.Equal("Start working", detail.StartButtonToolTip);
+
+        opener.IsAvailable = true;
+        await detail.RefreshAsync();
+        Assert.Equal("Launch in Focus", detail.StartButtonText);
+        Assert.Equal("Launch in Focus", detail.StartButtonToolTip);
     }
 
     private sealed class DummyRegistrar : IHotkeyRegistrar

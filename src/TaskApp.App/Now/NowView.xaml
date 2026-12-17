@@ -258,9 +258,9 @@
                         <local:MailPreviewCard x:Name="PreviewCard" DataContext="{Binding Preview}" Margin="0,12,0,0"/>
                         <WrapPanel Margin="0,20,0,-6" Style="{StaticResource OwedActions}">
                             <Grid Margin="0,0,6,6">
-                                <Button x:Name="StartButton" AutomationProperties.AutomationId="Now.Start" Style="{StaticResource Start.Primary}" Content="Launch in Focus" ui:ButtonIcon.Data="{StaticResource Icon.Play}" ToolTip="Launch in Focus (F or Enter)"
+                                <Button x:Name="StartButton" AutomationProperties.AutomationId="Now.Start" Style="{StaticResource Start.Primary}" Content="{Binding StartButtonText}" ui:ButtonIcon.Data="{StaticResource Icon.Play}" ToolTip="{Binding StartButtonToolTip}"
                                         Command="{Binding StartFocusCommand}"/><!-- IsDefault: set by the view (StartIsDefault, held while the card is unseen) -->
-                                <Button AutomationProperties.AutomationId="Now.Start.WithReply" Style="{StaticResource Start.Secondary}" Content="Launch in Focus" ToolTip="Launch in Focus (F)"
+                                <Button AutomationProperties.AutomationId="Now.Start.WithReply" Style="{StaticResource Start.Secondary}" Content="{Binding StartButtonText}" ToolTip="{Binding StartButtonToolTip}"
                                         Command="{Binding StartFocusCommand}"/>
                             </Grid>
                             <Button Style="{StaticResource Button.Ghost}" AutomationProperties.AutomationId="Now.Done" Content="Done" ToolTip="Done (D)" Command="{Binding DoneCommand}" Margin="0,0,6,6"/>

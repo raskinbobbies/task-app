@@ -387,15 +387,15 @@
                         <Button Style="{StaticResource Button.Ghost}" Content="Still waiting" Margin="0,0,6,6" ToolTip="Ask again in two working days" Click="OnRowActionClick"
                                 Command="{Binding StillWaitingCommand}" Visibility="{Binding IsOpenAsk, Converter={StaticResource Show}}"
                                 AutomationProperties.Name="{Binding Row.StillWaitingName}" AutomationProperties.AutomationId="Detail.StillWaiting"/>
-                        <!-- Open owed task: Launch in Focus (Primary), Done (Ghost), Done for now (Subtle), Not for me (Subtle.Danger). -->
-                        <Button x:Name="StartButton" Style="{StaticResource Start.Primary}" Content="Launch in Focus" Margin="0,0,6,6"
-                                ui:ButtonIcon.Data="{StaticResource Icon.Play}" ToolTip="Launch this task in Focus"
+                        <!-- Open owed task: Start / Launch in Focus (Primary), Done (Ghost), Done for now (Subtle), Not for me (Subtle.Danger). -->
+                        <Button x:Name="StartButton" Style="{StaticResource Start.Primary}" Content="{Binding StartButtonText}" Margin="0,0,6,6"
+                                ui:ButtonIcon.Data="{StaticResource Icon.Play}" ToolTip="{Binding StartButtonToolTip}"
                                 Command="{Binding StartCommand}"
-                                AutomationProperties.Name="Launch in Focus" AutomationProperties.AutomationId="Detail.Start"/>
-                        <Button Style="{StaticResource Start.Secondary}" Content="Launch in Focus" Margin="0,0,6,6"
-                                ui:ButtonIcon.Data="{StaticResource Icon.Play}" ToolTip="Launch this task in Focus"
+                                AutomationProperties.Name="{Binding StartButtonText}" AutomationProperties.AutomationId="Detail.Start"/>
+                        <Button Style="{StaticResource Start.Secondary}" Content="{Binding StartButtonText}" Margin="0,0,6,6"
+                                ui:ButtonIcon.Data="{StaticResource Icon.Play}" ToolTip="{Binding StartButtonToolTip}"
                                 Command="{Binding StartCommand}"
-                                AutomationProperties.Name="Launch in Focus" AutomationProperties.AutomationId="Detail.Start.WithProposal"/>
+                                AutomationProperties.Name="{Binding StartButtonText}" AutomationProperties.AutomationId="Detail.Start.WithProposal"/>
                         <Button Style="{StaticResource Button.Ghost}" Content="Done" Margin="0,0,6,6" PreviewMouseLeftButtonDown="OnDoneMouseDown"
                                 Command="{Binding DoneCommand}" Visibility="{Binding CanDone, Converter={StaticResource Show}}"
                                 ToolTip="Mark this task done" AutomationProperties.Name="{Binding DoneName}"
