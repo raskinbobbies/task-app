@@ -701,4 +701,53 @@ public sealed class CopilotImportTests : IDisposable
         MailTask("Review the Northgate pricing proposal"); // from Sam Rivers, a contact
         Assert.Equal((1, 0), (Paste(Line("Review pricing proposal for Northgate", from: "Sam")) is var s ? s.New : 0, s.LikeTasks));
     }
+
+    [Fact]
+    public void Keep_from_eight_column_line_saves_requester_address_and_links_contact_with_email_key()
+    {
+        Paste("TASK | 2025-12-12 | Priya Nair | priya.nair@acme.example | teams | 2025-12-08 | Send the Q1 forecast | none");
+        var card = Assert.Single(_svc.PendingProposals());
+        Assert.Equal("priya.nair@acme.example", card.Item!.FromAddress);
+
+        var task = _svc.KeepProposal(card.Key);
+
+        Assert.Equal("Priya Nair", task.Requester);
+        Assert.Equal("priya.nair@acme.example", task.RequesterAddress);
+        Assert.NotNull(task.ContactId);
+        var contacts = new ContactStore(_store);
+        var contact = contacts.Get(task.ContactId!.Value);
+        Assert.NotNull(contact);
+        Assert.Equal("Priya Nair", contact.DisplayName);
+        var keys = contacts.Keys(contact.Id);
+        Assert.Contains(keys, k => k.Kind == ContactKeyKind.Address && k.Value == "priya.nair@acme.example");
+        Assert.Equal("Acme", ContactDomainCompany.FromAddress(task.RequesterAddress));
+    }
+
+    [Fact]
+    public void Keep_from_eight_column_line_with_dash_email_leaves_requester_address_null()
+    {
+        Paste("TASK | none | Priya Nair | - | meeting | 2025-12-08 | Share the meeting notes | none");
+        var task = _svc.KeepProposal(_svc.PendingProposals().Single().Key);
+
+        Assert.Equal("Priya Nair", task.Requester);
+        Assert.Null(task.RequesterAddress);
+        Assert.NotNull(task.ContactId);
+        Assert.DoesNotContain(new ContactStore(_store).Keys(task.ContactId!.Value), k => k.Kind == ContactKeyKind.Address);
+    }
+
+    [Fact]
+    public void Keep_from_eight_column_line_enriches_existing_name_only_contact_with_email_key()
+    {
+        Paste(Line("First ask without email", from: "Priya Nair"));
+        var first = _svc.KeepProposal(_svc.PendingProposals().Single().Key);
+        Assert.Null(first.RequesterAddress);
+
+        Paste("TASK | none | Priya Nair | priya.nair@acme.example | teams | 2025-12-09 | Second ask with email | none");
+        var second = _svc.KeepProposal(_svc.PendingProposals().Single().Key);
+
+        Assert.Equal(first.ContactId, second.ContactId);
+        Assert.Equal("priya.nair@acme.example", second.RequesterAddress);
+        Assert.Contains(new ContactStore(_store).Keys(second.ContactId!.Value),
+            k => k.Kind == ContactKeyKind.Address && k.Value == "priya.nair@acme.example");
+    }
 }

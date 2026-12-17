@@ -258,15 +258,15 @@ public class ContactResolverTests : IDisposable
     }
 
     [Fact]
-    public void Rule7_a_copilot_item_resolves_by_name_only_and_a_promise_gets_no_contact()
+    public void Rule7_a_copilot_item_with_address_links_the_contact_and_a_promise_gets_no_contact()
     {
         var copilot = In(Mail("Olivia Brandt", "olivia@contoso.example", SourceKind.Copilot), "Olivia Brandt"); // Keep sets requester = from
         var mail = In(Mail("Olivia Brandt", null));
         var promise = In(Mail(ContactResolver.Self, null, SourceKind.Copilot), ContactResolver.Self);
 
-        Assert.Equal(mail.ContactId, copilot.ContactId); // the same name, whatever address Copilot printed
-        Assert.Null(copilot.RequesterAddress);
-        Assert.Empty(Keys(copilot, ContactKeyKind.Address));
+        Assert.Equal(mail.ContactId, copilot.ContactId);
+        Assert.Equal("olivia@contoso.example", copilot.RequesterAddress);
+        Assert.Equal(["olivia@contoso.example"], Keys(copilot, ContactKeyKind.Address));
         Assert.Null(promise.ContactId);
         Assert.Equal(SourceKind.Copilot, promise.SourceKind);
     }

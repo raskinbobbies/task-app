@@ -227,7 +227,7 @@ public sealed partial record CopilotAnswer(
     }
 
     private static readonly HashSet<string> HeaderWords =
-        ["task", "due", "from", "source", "asked", "what", "link", "action", "deadline", "requester", "asked by", "date", "url", "item"];
+        ["task", "due", "from", "email", "e-mail", "address", "email address", "source", "asked", "what", "link", "action", "deadline", "requester", "asked by", "date", "url", "item"];
 
     // A header row names at least two columns after the first; Copilot's own headers may add columns we don't know
     // ("Notes"). A field that is a date or "none" is never a column name: a real TASK line whose from or what happens
@@ -240,29 +240,76 @@ public sealed partial record CopilotAnswer(
         return known >= 2 || (known == 1 && fields.Length == 2);
     }
 
-    // Steps 5 and 6 for a TASK line read by position.
+    // Steps 5 and 6 for a TASK line read by position. Supports both the 8-column format
+    // (TASK | due | from | email | source | asked | what | link) and the legacy 7-column format
+    // (TASK | due | from | source | asked | what | link).
     private static object ReadLine(string[] f, Dictionary<string, string> refs, string[] owner)
     {
         if (f.Length < 6) return CopilotUnreadableReason.TooFewParts;
-        var source = Source(f[3]);
-        var asked = Day(f[4]);
-        // A non-date asked means a field is missing or extra: everything after it would be the wrong text.
-        if (asked is null && (!IsNone(f[4]) || source == CopilotSource.Other)) return CopilotUnreadableReason.PartsOutOfPlace;
 
-        // With 7 or more fields the link starts at the first field from the 7th on that is a link (a link may hold
+        var legacyOk = ValidSourceAndAsked(f, 3, out var legacySource, out var legacyAsked);
+        var emailSource = CopilotSource.Other;
+        DateOnly? emailAsked = null;
+        var emailOk = f.Length >= 7 && ValidSourceAndAsked(f, 4, out emailSource, out emailAsked);
+        bool hasEmail;
+        if (emailOk && !legacyOk) hasEmail = true;
+        else if (legacyOk && !emailOk) hasEmail = false;
+        else if (emailOk && legacyOk)
+            hasEmail = ParseEmail(f[3]) is not null || (emailSource != CopilotSource.Other && legacySource == CopilotSource.Other);
+        else
+            return CopilotUnreadableReason.PartsOutOfPlace;
+
+        var emailField = hasEmail ? f[3] : null;
+        var source = hasEmail ? emailSource : legacySource;
+        var asked = hasEmail ? emailAsked : legacyAsked;
+        var whatStart = hasEmail ? 6 : 5;
+
+        // With a link field or more, the link starts at the first field after `what` that is a link (a link may hold
         // "|"), else it is the last field. It never joins `what`: Link drops what isn't a usable link. A field with
         // words after a URL ("https://x docs") is text, so it stays in `what`. A second link ends the first.
         var whatEnd = f.Length;
         string? link = null;
-        if (f.Length > 6)
+        if (f.Length > whatStart + 1)
         {
-            var start = Enumerable.Range(6, f.Length - 6).FirstOrDefault(i => IsLinkField(f[i]));
+            var linkSearchStart = whatStart + 1;
+            var start = Enumerable.Range(linkSearchStart, f.Length - linkSearchStart).FirstOrDefault(i => IsLinkField(f[i]));
             whatEnd = start > 0 ? start : f.Length - 1;
             var linkEnd = Enumerable.Range(whatEnd + 1, f.Length - whatEnd - 1).FirstOrDefault(i => IsLinkField(f[i]));
             // Another link after it: the first is that one field ("link | notes | link" must not glue "|notes" onto it).
             link = Link(string.Join("|", f[whatEnd..(linkEnd > 0 ? whatEnd + 1 : f.Length)]), refs);
         }
-        return Item(f[1], f[2], source, asked, string.Join(" | ", f[5..whatEnd]), link, owner);
+        return Item(f[1], f[2], emailField, source, asked, string.Join(" | ", f[whatStart..whatEnd]), link, owner);
+    }
+
+    private static bool ValidSourceAndAsked(string[] f, int sourceIdx, out CopilotSource source, out DateOnly? asked)
+    {
+        source = Source(f[sourceIdx]);
+        asked = Day(f[sourceIdx + 1]);
+        // A non-date asked means a field is missing or extra: everything after it would be the wrong text.
+        return asked is not null || (IsNone(f[sourceIdx + 1]) && source != CopilotSource.Other);
+    }
+
+    /// <summary>Validates an optional email token (plain, angle-bracketed, or Markdown mailto link). Returns null for
+    /// `-`, `none`, empty, or anything without a non-empty local part and a domain containing `.`.</summary>
+    internal static string? ParseEmail(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw)) return null;
+        var text = raw.Trim();
+        if (text.Length > 320 || IsNone(text)) return null;
+        if (MarkdownLink().Match(text) is { Success: true } md)
+            text = md.Groups[2].Value.StartsWith("mailto:", StringComparison.OrdinalIgnoreCase)
+                ? md.Groups[2].Value[7..].Trim()
+                : md.Groups[1].Value.Trim();
+        if (text.Length > 2 && text[0] == '<' && text[^1] == '>') text = text[1..^1].Trim();
+        if (text.StartsWith("mailto:", StringComparison.OrdinalIgnoreCase)) text = text[7..].Trim();
+        var plain = ContactKeys.PlainAddress(text);
+        if (plain is null) return null;
+        var at = plain.IndexOf('@');
+        if (at <= 0 || at == plain.Length - 1) return null;
+        var domain = plain[(at + 1)..];
+        if (!domain.Contains('.') || domain[0] == '.' || domain[^1] == '.' || domain.Contains("..", StringComparison.Ordinal))
+            return null;
+        return plain;
     }
 
     private static bool IsLinkField(string field)
@@ -276,7 +323,7 @@ public sealed partial record CopilotAnswer(
     internal static string Sentence(string text, int max) =>
         Cut(Spaces().Replace(CitationInText().Replace(MarkdownLink().Replace(Cut(text, 2 * max), "$1"), ""), " ").Trim(), max);
 
-    private static object Item(string due, string from, CopilotSource source, DateOnly? asked, string what, string? link, string[] owner)
+    private static object Item(string due, string from, string? email, CopilotSource source, DateOnly? asked, string what, string? link, string[] owner)
     {
         // Bounded before any regex: the regexes are linear, but a 200 KB field still has no business going through them.
         what = Sentence(what, WhatLength);
@@ -284,12 +331,13 @@ public sealed partial record CopilotAnswer(
         var dueDay = Day(due);
         var dueText = dueDay is null && !IsNone(due) ? Cut(due, 40) : null;
         from = Cut(from.Trim(), 3 * FromLength);
-        string? address = null;
+        string? fromBracketAddress = null;
         if (Address().Match(from) is { Success: true } m)
         {
-            address = m.Groups[1].Value.Trim();
+            fromBracketAddress = ParseEmail(m.Groups[1].Value);
             from = from[..m.Index].Trim().Trim('"');
         }
+        var address = ParseEmail(email) ?? fromBracketAddress;
         from = Cut(from, FromLength);
         var self = owner.Contains(TaskSearch.Fold(from));
         return new CopilotItem(dueDay, dueText, from, address, self, source, asked, what, link);
@@ -353,6 +401,7 @@ public sealed partial record CopilotAnswer(
     {
         "deadline" => "due",
         "requester" or "asked by" => "from",
+        "e-mail" or "address" or "email address" => "email",
         "date" => "asked",
         "url" => "link",
         _ => head,
@@ -361,7 +410,7 @@ public sealed partial record CopilotAnswer(
     private static object ReadRow(Dictionary<string, string> row, string[] owner)
     {
         string Get(string k) => row.TryGetValue(k, out var v) ? v : "";
-        return Item(Get("due"), Get("from"), Source(Get("source")), Day(Get("asked")), Get("what"),
+        return Item(Get("due"), Get("from"), Get("email"), Source(Get("source")), Day(Get("asked")), Get("what"),
             Link(Get("link"), []), owner);
     }
 

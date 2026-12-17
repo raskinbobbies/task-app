@@ -50,8 +50,11 @@ public partial class MainWindow : Window
         NowView.AddTaskRequested += () => AddTaskRequested?.Invoke();
         NowView.CopilotRequested += () => CopilotRequested?.Invoke();
         NowView.SettingsRequested += () => SettingsRequested?.Invoke();
-        TriageView.CopilotRequested += () => { if (Screen != Screen.Copilot) _ = SwitchTo(Screen.Copilot); };
-        CopilotView.EmailRequested += () => { if (Screen != Screen.Triage) _ = SwitchTo(Screen.Triage); };
+        triage.PropertyChanged += (_, e) =>
+        {
+            if (Screen == Screen.Triage && e.PropertyName is nameof(TriageViewModel.ShowEmptyState) or "" or null)
+                Arrange();
+        };
         SetCaptureHint(captureHotkey);
         InitSidebar();
         // Waiting tasks (F7) join the Now card only for a window someone can see: a hidden or minimised refresh never calls Now().
@@ -154,17 +157,19 @@ public partial class MainWindow : Window
         WeekView.Margin = Screen == Screen.Week ? new Thickness(0, 12, 0, 0) : default;
 
         // Top-level sidebar screens hide their redundant ← Back button in wide mode (Esc still returns to Now).
-        // Triage, Ask Copilot and TaskDetailView are subviews under Now, so they keep ← Back visible.
+        // TaskDetailView is a subview, so it keeps ← Back visible when standalone.
         AllTasksView.BackButton.Visibility = Visibility.Collapsed;
         WeekView.BackButton.Visibility = Visibility.Collapsed;
         ContactsView.BackButton.Visibility = Visibility.Collapsed;
-        TriageView.BackButton.Visibility = Visibility.Visible;
-        CopilotView.BackButton.Visibility = Visibility.Visible;
+        TriageView.BackButton.Visibility = Visibility.Collapsed;
+        CopilotView.BackButton.Visibility = Visibility.Collapsed;
 
-        // Triage and From Copilot start 8 % down; From Copilot ends with its content.
+        // Triage with items starts 8 % down; empty Triage and Ask Copilot fill the workspace so their centered layouts balance vertically.
         var top = Math.Round(ActualHeight * 0.08);
-        CopilotView.VerticalAlignment = VerticalAlignment.Top;
-        TriageView.Margin = CopilotView.Margin = new Thickness(0, top, 0, 0);
+        TriageView.VerticalAlignment = VerticalAlignment.Stretch;
+        TriageView.Margin = _triage.ShowEmptyState ? default : new Thickness(0, top, 0, 0);
+        CopilotView.VerticalAlignment = VerticalAlignment.Stretch;
+        CopilotView.Margin = default;
 
         // Back stays at the workspace's top left while the column under it is centred.
         var left = Math.Max(0, Math.Floor((workspace - Column.Margin.Left - Column.Margin.Right - column) / 2));

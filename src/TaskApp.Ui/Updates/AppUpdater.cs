@@ -151,7 +151,7 @@ public interface IUpdateClient
 /// <summary>GitHub Releases client for <c>raskinbobbies/task-app</c> using Inno Setup + <c>SHA256SUMS.txt</c>.</summary>
 public sealed class GitHubReleaseUpdater : IUpdateClient, IDisposable
 {
-    public const string ReleasesApiUrl = "https://api.github.com/repos/raskinbobbies/task-app/releases?per_page=1";
+    public const string ReleasesApiUrl = "https://api.github.com/repos/raskinbobbies/task-app/releases?per_page=30";
     public const string UserAgent = "TaskApp";
     public static readonly TimeSpan CheckTimeout = TimeSpan.FromSeconds(10);
     public static readonly TimeSpan DownloadTimeout = TimeSpan.FromMinutes(5);
@@ -204,12 +204,29 @@ public sealed class GitHubReleaseUpdater : IUpdateClient, IDisposable
             if (doc.RootElement.ValueKind != JsonValueKind.Array || doc.RootElement.GetArrayLength() == 0)
                 return new(UpdateCheckStatus.UpToDate);
 
-            var release = doc.RootElement[0];
-            if (release.TryGetProperty("draft", out var draft) && draft.ValueKind == JsonValueKind.True)
+            JsonElement? bestRelease = null;
+            string? bestTag = null;
+            ReleaseVersion? bestVersion = null;
+            foreach (var candidate in doc.RootElement.EnumerateArray())
+            {
+                if (candidate.ValueKind != JsonValueKind.Object) continue;
+                if (candidate.TryGetProperty("draft", out var draft) && draft.ValueKind == JsonValueKind.True) continue;
+                var candidateTag = candidate.TryGetProperty("tag_name", out var tagProp) && tagProp.ValueKind == JsonValueKind.String ? tagProp.GetString() : null;
+                if (!ReleaseVersion.TryParse(candidateTag, out var candidateVersion)) continue;
+                if (bestVersion is null || candidateVersion > bestVersion)
+                {
+                    bestRelease = candidate;
+                    bestTag = candidateTag;
+                    bestVersion = candidateVersion;
+                }
+            }
+
+            if (bestRelease is null || bestVersion is null || bestVersion <= currentVersion)
                 return new(UpdateCheckStatus.UpToDate);
-            var tag = release.TryGetProperty("tag_name", out var tagProp) ? tagProp.GetString() : null;
-            if (!ReleaseVersion.TryParse(tag, out var latest)) return new(UpdateCheckStatus.Failed, Error: "Couldn't check for updates");
-            if (latest <= currentVersion) return new(UpdateCheckStatus.UpToDate);
+
+            var release = bestRelease.Value;
+            var tag = bestTag!;
+            var latest = bestVersion;
 
             string? setupName = null;
             Uri? setupUrl = null, sumsUrl = null;

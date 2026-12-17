@@ -41,40 +41,32 @@ public class WideSidebarTests
 
         Assert.Equal("Active", t.Nav("Nav.Now").Tag);
 
-        // Six primary nav items (Ask Copilot directly below Now; no divider between Contacts and This week),
+        // Seven primary nav items (Now, Triage, Ask Copilot, All tasks, Waiting on, Contacts, This week),
         // plus bottom utility stack (Add task and Settings only).
-        Assert.DoesNotContain(Descendants(t.Window).OfType<Button>(), b => AutomationProperties.GetAutomationId(b) is "Nav.Triage" or "Nav.AskedAgain" or "Nav.Plan");
-        Assert.Equal(["Nav.Now", "Nav.Copilot", "Nav.AllTasks", "Nav.Waiting", "Nav.Contacts", "Nav.Week", "Nav.AddTask", "Nav.Settings"],
+        Assert.DoesNotContain(Descendants(t.Window).OfType<Button>(), b => AutomationProperties.GetAutomationId(b) is "Nav.AskedAgain" or "Nav.Plan");
+        Assert.Equal(["Nav.Now", "Nav.Triage", "Nav.Copilot", "Nav.AllTasks", "Nav.Waiting", "Nav.Contacts", "Nav.Week", "Nav.AddTask", "Nav.Settings"],
             Descendants((DependencyObject)t.Window.FindName("Sidebar")).OfType<Button>()
                 .Select(AutomationProperties.GetAutomationId).Where(id => id.StartsWith("Nav.")));
         var navStack = (StackPanel)t.Nav("Nav.Now").Parent;
+        Assert.Same(navStack, t.Nav("Nav.Triage").Parent);
         Assert.Same(navStack, t.Nav("Nav.Copilot").Parent);
-        Assert.Equal(6, navStack.Children.OfType<Button>().Count());
+        Assert.Equal(7, navStack.Children.OfType<Button>().Count());
         Assert.DoesNotContain(navStack.Children.OfType<Border>(), _ => true);
         var utilityStack = (StackPanel)t.Nav("Nav.AddTask").Parent;
         Assert.Equal(["Nav.AddTask", "Nav.Settings"],
             utilityStack.Children.OfType<Button>().Select(AutomationProperties.GetAutomationId));
 
-        // While on Triage, Now stays Active; while on Ask Copilot, Nav.Copilot is Active.
-        await t.Window.SwitchTo(Screen.Triage);
-        await t.Settle();
+        // Triage and Ask Copilot are independent top-level sidebar destinations.
+        await t.Click("Nav.Triage");
         Assert.Equal(Screen.Triage, t.Window.Screen);
-        Assert.Equal("Active", t.Nav("Nav.Now").Tag);
-        Assert.Null(t.Nav("Nav.Copilot").Tag);
-
-        await t.Click("Triage.Tab.Copilot");
-        Assert.Equal(Screen.Copilot, t.Window.Screen);
-        Assert.Equal("Active", t.Nav("Nav.Copilot").Tag);
+        Assert.Equal("Active", t.Nav("Nav.Triage").Tag);
         Assert.Null(t.Nav("Nav.Now").Tag);
-
-        await t.Click("Triage.Tab.Email");
-        Assert.Equal(Screen.Triage, t.Window.Screen);
-        Assert.Equal("Active", t.Nav("Nav.Now").Tag);
         Assert.Null(t.Nav("Nav.Copilot").Tag);
 
         await t.Click("Nav.Copilot");
         Assert.Equal(Screen.Copilot, t.Window.Screen);
         Assert.Equal("Active", t.Nav("Nav.Copilot").Tag);
+        Assert.Null(t.Nav("Nav.Triage").Tag);
         Assert.Null(t.Nav("Nav.Now").Tag);
 
         await t.Click("Nav.Waiting");
@@ -120,10 +112,11 @@ public class WideSidebarTests
         await t.Now.RefreshAsync();
         await t.Settle();
 
-        Assert.Equal(Visibility.Collapsed, t.Badge("Nav.Now.Badge").Visibility);
+        Assert.DoesNotContain(Descendants(t.Window).OfType<Border>(), b => AutomationProperties.GetAutomationId(b) == "Nav.Now.Badge");
+        Assert.Equal(Visibility.Collapsed, t.Badge("Nav.Triage.Badge").Visibility);
         Assert.Equal(Visibility.Collapsed, t.Badge("Nav.Waiting.Badge").Visibility);
         Assert.Equal("Now", AutomationProperties.GetName(t.Nav("Nav.Now")));
-        Assert.Null(t.Nav("Nav.Now").ToolTip);
+        Assert.Equal("Triage", AutomationProperties.GetName(t.Nav("Nav.Triage")));
 
         var triage = t.AddTriage("Check invoice");
         t.AddTriage("Review memo");
@@ -133,22 +126,20 @@ public class WideSidebarTests
         await t.Now.RefreshAsync();
         await t.Settle();
 
-        Assert.Equal(Visibility.Visible, t.Badge("Nav.Now.Badge").Visibility);
-        Assert.Equal("2", ((TextBlock)t.Window.FindName("NavNowCount")).Text);
-        Assert.Equal("Now, 2 to triage", AutomationProperties.GetName(t.Nav("Nav.Now")));
-        Assert.Equal("Now, 2 to triage", t.Nav("Nav.Now").ToolTip);
+        Assert.Equal(Visibility.Visible, t.Badge("Nav.Triage.Badge").Visibility);
+        Assert.Equal("2", ((TextBlock)t.Window.FindName("NavTriageCount")).Text);
+        Assert.Equal("Triage, 2 items", AutomationProperties.GetName(t.Nav("Nav.Triage")));
 
         Assert.Equal(Visibility.Visible, t.Badge("Nav.Waiting.Badge").Visibility);
         Assert.Equal("1", ((TextBlock)t.Window.FindName("NavWaitingCount")).Text);
         Assert.Equal("Waiting on, 1 item", AutomationProperties.GetName(t.Nav("Nav.Waiting")));
 
-        // Resolving a triage item lowers the Now badge live without stealing focus.
+        // Resolving a triage item lowers the Triage badge live without stealing focus.
         t.Service.Keep(triage.Id);
         await t.Now.RefreshAsync();
         await t.Settle();
-        Assert.Equal("1", ((TextBlock)t.Window.FindName("NavNowCount")).Text);
-        Assert.Equal("Now, 1 to triage", AutomationProperties.GetName(t.Nav("Nav.Now")));
-        Assert.Equal("Now, 1 to triage", t.Nav("Nav.Now").ToolTip);
+        Assert.Equal("1", ((TextBlock)t.Window.FindName("NavTriageCount")).Text);
+        Assert.Equal("Triage, 1 item", AutomationProperties.GetName(t.Nav("Nav.Triage")));
 
         // Bottom actions raise the window's events and expose the shortcut tooltip.
         var (added, copilot, settings) = (0, 0, 0);
@@ -167,23 +158,16 @@ public class WideSidebarTests
     });
 
     [Fact]
-    public void Top_level_sidebar_screens_hide_Back_and_Now_subviews_keep_it() => Run(async t =>
+    public void Top_level_sidebar_screens_hide_Back_and_never_focus_hidden_elements() => Run(async t =>
     {
         await t.Resize(1280);
-        foreach (var screen in new[] { Screen.AllTasks, Screen.Plan, Screen.Week, Screen.EndOfDay, Screen.Contacts })
+        foreach (var screen in new[] { Screen.Triage, Screen.Copilot, Screen.AllTasks, Screen.Plan, Screen.Week, Screen.EndOfDay, Screen.Contacts })
         {
             await t.Window.SwitchTo(screen);
             await t.Settle();
             Assert.DoesNotContain(Descendants(t.Window).OfType<Button>(), b => b.IsVisible && b.Name == "BackButton");
             var focused = Keyboard.FocusedElement as UIElement;
             if (focused is not null) Assert.True(focused.IsVisible, $"Focus landed on hidden element on {screen}");
-        }
-        foreach (var screen in new[] { Screen.Triage, Screen.Copilot })
-        {
-            await t.Window.SwitchTo(screen);
-            await t.Settle();
-            Assert.Contains(Descendants(t.Window).OfType<Button>(), b => b.IsVisible && b.Name == "BackButton");
-            Assert.Equal("Active", t.Nav(screen == Screen.Copilot ? "Nav.Copilot" : "Nav.Now").Tag);
         }
     });
 
@@ -232,28 +216,37 @@ public class WideSidebarTests
     });
 
     [Fact]
-    public void Switching_between_Email_triage_and_Ask_Copilot_keeps_switcher_and_card_left_aligned() => Run(async t =>
+    public void Triage_empty_state_and_Ask_Copilot_ready_state_are_centered_with_aligned_widths() => Run(async t =>
     {
-        t.AddTriage("Review draft");
+        t.AddActive("Review quarterly forecast");
         await t.Resize(1280);
 
-        await t.Window.SwitchTo(Screen.Triage);
-        await t.Settle();
-        var triageSwitcher = (FrameworkElement)t.Window.TriageView.FindName("Switcher");
-        var triageX = triageSwitcher.TransformToAncestor(t.Window).Transform(default).X;
-        var triageBackX = t.Window.TriageView.BackButton.TransformToAncestor(t.Window).Transform(default).X;
+        var root = (Grid)t.Window.FindName("Root");
+        var rootLeft = root.TransformToAncestor(t.Window).Transform(default).X;
+        var rootCenterX = rootLeft + root.ActualWidth / 2.0;
 
-        await t.Click("Triage.Tab.Copilot");
-        var copilotSwitcher = (FrameworkElement)t.Window.CopilotView.FindName("Switcher");
-        var copilotCardCol = (FrameworkElement)t.Window.CopilotView.FindName("CardColumn");
-        var copilotX = copilotSwitcher.TransformToAncestor(t.Window).Transform(default).X;
-        var copilotCardX = copilotCardCol.TransformToAncestor(t.Window).Transform(default).X;
-        var copilotBackX = t.Window.CopilotView.BackButton.TransformToAncestor(t.Window).Transform(default).X;
+        await t.Click("Nav.Triage");
+        Assert.Equal(Screen.Triage, t.Window.Screen);
+        var emptyActions = (FrameworkElement)t.Window.TriageView.FindName("EmptyActions");
+        var emptyStatus = (FrameworkElement)t.Window.TriageView.FindName("EmptyStatusBox");
+        Assert.Equal(Visibility.Visible, ((FrameworkElement)t.Window.TriageView.FindName("EmptyState")).Visibility);
+        Assert.Equal(440, emptyActions.ActualWidth, 0.5);
+        Assert.Equal(440, emptyStatus.ActualWidth, 0.5);
+        var actionsX = emptyActions.TransformToAncestor(t.Window).Transform(default).X;
+        var statusX = emptyStatus.TransformToAncestor(t.Window).Transform(default).X;
+        Assert.Equal(actionsX, statusX, 0.5);
+        Assert.Equal(rootCenterX, actionsX + emptyActions.ActualWidth / 2.0, 2.0);
 
-        Assert.Equal(triageX, copilotX, 1.0);
-        Assert.Equal(triageX, copilotCardX, 1.0);
-        Assert.Equal(triageBackX, copilotBackX, 1.0);
-        Assert.InRange(copilotCardCol.ActualWidth, 400, 562);
+        await t.Click("Nav.Copilot");
+        Assert.Equal(Screen.Copilot, t.Window.Screen);
+        var importCard = (FrameworkElement)t.Window.CopilotView.FindName("ImportCard");
+        var stepStrip = (FrameworkElement)t.Window.CopilotView.FindName("StepStrip");
+        Assert.Equal(540, importCard.ActualWidth, 0.5);
+        Assert.Equal(540, stepStrip.ActualWidth, 0.5);
+        var cardX = importCard.TransformToAncestor(t.Window).Transform(default).X;
+        var stripX = stepStrip.TransformToAncestor(t.Window).Transform(default).X;
+        Assert.Equal(cardX, stripX, 0.5);
+        Assert.Equal(rootCenterX, cardX + importCard.ActualWidth / 2.0, 2.0);
     });
 
     private sealed class Stage : IDisposable

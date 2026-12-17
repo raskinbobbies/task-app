@@ -319,7 +319,8 @@ public sealed partial class TaskService
     private Who WhoOf(CopilotItem item, Guid? ownerId)
     {
         if (item.FromOwner) return new(true, null, "", []);
-        var contact = _contacts.Find(item.From, Options);
+        var contact = (item.FromAddress is { } a ? _contactStore.FindByKey(ContactKeyKind.Address, a).FirstOrDefault(c => !c.Shared)?.Id : null)
+            ?? _contacts.Find(item.From, Options);
         return new(contact is not null && contact == ownerId, contact, Name(item.From), NameWords(item.From));
     }
 

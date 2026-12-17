@@ -170,6 +170,12 @@ public sealed class CopilotImportViewModel : Observable
         : _since == Today.AddDays(-1) ? "Yesterday"
         : _since.ToString(_since.Year == Today.Year ? "ddd d MMM" : "ddd d MMM yyyy", CultureInfo.InvariantCulture);
 
+    /// <summary>Quiet last-imported status shown on the import card's top row.</summary>
+    public string LastImportText => _host.LastImportOn is not { } day ? "Not imported yet"
+        : day == Today ? "Last imported today"
+        : day == Today.AddDays(-1) ? "Last imported yesterday"
+        : $"Last imported {day.ToString(day.Year == Today.Year ? "ddd d MMM" : "ddd d MMM yyyy", CultureInfo.InvariantCulture)}";
+
     /// <summary>Earliest day the "Since" calendar allows (14 days back).</summary>
     public DateOnly EarliestSince => Today.AddDays(-MaxDays);
 
@@ -337,6 +343,7 @@ public sealed class CopilotImportViewModel : Observable
         Raise(nameof(LatestSince));
         Raise(nameof(Since));
         Raise(nameof(SinceLabel));
+        Raise(nameof(LastImportText));
         Raise(nameof(Prompt));
         await LoadAsync();
     }
@@ -522,6 +529,7 @@ public sealed class CopilotImportViewModel : Observable
     {
         try { _host.RecordImport(Today); }
         catch (Exception ex) { UiLog.Error("copilot record import", ex); }
+        Raise(nameof(LastImportText));
     }
 
     /// <summary>"today", "yesterday" or "Wed 3 Dec", for the middle of a sentence.</summary>

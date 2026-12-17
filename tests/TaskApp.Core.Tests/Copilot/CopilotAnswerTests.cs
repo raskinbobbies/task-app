@@ -342,4 +342,58 @@ public class CopilotAnswerTests
         var item = Assert.Single(answer.Items);
         Assert.Equal(("Send the deck", "Avery Quinn", new DateOnly(2026, 12, 18)), (item.What, item.From, item.Due));
     }
+
+    [Fact]
+    public void Eight_column_line_parses_valid_email_and_angle_brackets()
+    {
+        var plain = One("TASK | 2026-12-18 | Priya Nair | priya.nair@acme.example | teams | 2026-12-08 | Send the Q1 forecast | https://teams.microsoft.com/l/message/1");
+        Assert.Equal((new DateOnly(2026, 12, 18), "Priya Nair", "priya.nair@acme.example", CopilotSource.Teams,
+            new DateOnly(2026, 12, 8), "Send the Q1 forecast", "https://teams.microsoft.com/l/message/1"),
+            (plain.Due, plain.From, plain.FromAddress, plain.Source, plain.Asked, plain.What, plain.Link));
+
+        var bracketed = One("TASK | none | Priya Nair | <priya.nair@acme.example> | meeting | 2026-12-09 | Share the recap | none");
+        Assert.Equal(("Priya Nair", "priya.nair@acme.example", CopilotSource.Meeting, "Share the recap"),
+            (bracketed.From, bracketed.FromAddress, bracketed.Source, bracketed.What));
+    }
+
+    [Theory]
+    [InlineData("-")]
+    [InlineData("none")]
+    [InlineData("")]
+    [InlineData("not-an-email")]
+    [InlineData("priya@localhost")]
+    [InlineData("@acme.example")]
+    [InlineData("priya@")]
+    [InlineData("priya@.acme.example")]
+    [InlineData("priya@acme..example")]
+    public void Eight_column_line_with_missing_or_invalid_email_falls_back_to_null_without_dropping_task(string emailToken)
+    {
+        var item = One($"TASK | 2026-12-18 | Priya Nair | {emailToken} | teams | 2026-12-08 | Send the Q1 forecast | none");
+        Assert.Equal(("Priya Nair", (string?)null, CopilotSource.Teams, new DateOnly(2026, 12, 8), "Send the Q1 forecast"),
+            (item.From, item.FromAddress, item.Source, item.Asked, item.What));
+    }
+
+    [Fact]
+    public void Eight_column_header_and_mixed_seven_and_eight_column_lines_parse_together()
+    {
+        var answer = Parse("""
+            TASK | due | from | email | source | asked | what | link
+            TASK | 2026-12-18 | Priya Nair | priya.nair@acme.example | teams | 2026-12-08 | Send the Q1 forecast | none
+            TASK | none | Avery Quinn | teams | 2026-12-09 | Book the budget room | none
+            END TASKS 2
+            """);
+        Assert.Empty(answer.Unreadable);
+        Assert.Equal(2, answer.Items.Count);
+        Assert.Equal(("Priya Nair", "priya.nair@acme.example"), (answer.Items[0].From, answer.Items[0].FromAddress));
+        Assert.Equal(("Avery Quinn", (string?)null), (answer.Items[1].From, answer.Items[1].FromAddress));
+    }
+
+    [Fact]
+    public void Table_fallback_reads_email_column()
+    {
+        var answer = Parse("| Task | From | Email | Due |\n|---|---|---|---|\n| Send the deck | Priya Nair | priya.nair@acme.example | 2026-12-18 |");
+        Assert.True(answer.ReadAsTable);
+        var item = Assert.Single(answer.Items);
+        Assert.Equal(("Priya Nair", "priya.nair@acme.example", "Send the deck"), (item.From, item.FromAddress, item.What));
+    }
 }

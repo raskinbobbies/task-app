@@ -17,7 +17,6 @@ public partial class TriageView : UserControl
     public TriageView()
     {
         InitializeComponent();
-        Switcher.CopilotRequested += () => CopilotRequested?.Invoke();
         ShowPreview(wide: false);
         Pair.SizeChanged += (_, _) => SizeCardColumn();
         PreviewKeyDown += OnKey;
@@ -44,13 +43,13 @@ public partial class TriageView : UserControl
         };
     }
 
-    /// <summary>The segmented switcher's "Ask Copilot" tab was clicked.</summary>
-    public event Action? CopilotRequested;
-
-    /// <summary>Updates the "Email (N)" count on the segmented switcher.</summary>
-    public void SetEmailCount(int count) => Switcher.SetEmailCount(count);
-
     private TriageViewModel? Vm => DataContext as TriageViewModel;
+
+    private void OnCheckOutlookNow(object sender, RoutedEventArgs e)
+    {
+        if (CheckOutlookButton.Command is null && Vm is { } vm && vm.RefreshCommand.CanExecute(null))
+            vm.RefreshCommand.Execute(null);
+    }
 
     /// <summary>The card's width in the wide layout (capped at 58 % of the pair so the mail sheet always keeps room).</summary>
     private const double WideCard = 460;
@@ -129,10 +128,11 @@ public partial class TriageView : UserControl
         if (MainAction is { } target) Shell.DeferredFocus.InActiveWindow(this, target);
     }
 
-    // Paused: the card offers Keep going, so a stray Enter or Space doesn't leave the sitting; finished and empty have Back.
+    // Empty: Go to Now; Paused: Keep going; Finished: Back if shown; otherwise Keep.
     public IInputElement? MainAction => Vm is not { } vm ? null
+        : vm.ShowEmptyState ? GoToNowButton
         : vm.IsPaused ? KeepGoingButton
-        : vm.CanGoBack ? BackButton
+        : vm.CanGoBack ? (BackButton.IsVisible ? BackButton : null)
         : KeepButton;
 
     // No focus move after "Open in Outlook": focus stays on the link, so a held or double Enter on coming back can only
@@ -143,7 +143,7 @@ public partial class TriageView : UserControl
         // In a short window the line under "Open in Outlook" can be below what shows.
         if (e.PropertyName == nameof(TriageViewModel.OpenMessage) && Vm is { HasOpenMessage: true })
             Dispatcher.BeginInvoke(() => OpenLine.BringIntoView(), DispatcherPriority.Loaded);
-        if (e.PropertyName is not (nameof(TriageViewModel.HasCurrent) or nameof(TriageViewModel.IsFinished))) return;
+        if (e.PropertyName is not (nameof(TriageViewModel.HasCurrent) or nameof(TriageViewModel.IsFinished) or nameof(TriageViewModel.ShowEmptyState))) return;
         if (Vm?.Current?.Id != _scrolledFor) CardScroll.ScrollToTop(); // the next card starts at its title; a refresh stays put
         _scrolledFor = Vm?.Current?.Id;
         FocusMainAction();

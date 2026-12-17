@@ -25,9 +25,54 @@
     <DockPanel>
         <Button x:Name="BackButton" Style="{StaticResource Button.Back}" AutomationProperties.AutomationId="Triage.Back"
                 Command="{Binding CloseCommand}" IsDefault="{Binding CanGoBack, Mode=OneWay}"/>
+        <!-- Status lines (sync, manual Refresh feedback): above the card or empty state, sharing Now's StatusViewModel. -->
+        <status:StatusView x:Name="StatusLines" DockPanel.Dock="Top"/>
+        <Grid>
+        <!-- Centered empty state when triage has 0 items and no error. -->
+        <StackPanel x:Name="EmptyState" MaxWidth="460" HorizontalAlignment="Center" VerticalAlignment="Center"
+                    Visibility="{Binding ShowEmptyState, Converter={StaticResource Show}}"
+                    AutomationProperties.AutomationId="Triage.Empty">
+            <Border Width="52" Height="52" CornerRadius="26" HorizontalAlignment="Center" Margin="0,0,0,18"
+                    Background="{DynamicResource Brush.AccentSoft}" BorderBrush="{DynamicResource Brush.AccentBorder}" BorderThickness="1">
+                <ui:Icon Data="{StaticResource Icon.Check}" Size="22" Foreground="{DynamicResource Brush.Accent}"
+                         HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            </Border>
+            <TextBlock Style="{StaticResource Text.Title}" Text="All caught up" TextAlignment="Center" HorizontalAlignment="Center"
+                       AutomationProperties.HeadingLevel="Level1" AutomationProperties.AutomationId="Triage.Empty.Title"/>
+            <TextBlock Style="{StaticResource Text.Muted}"
+                       Text="No new email asks waiting for triage. Task checks Outlook quietly in the background."
+                       TextAlignment="Center" HorizontalAlignment="Center" MaxWidth="400" Margin="0,8,0,22"
+                       AutomationProperties.AutomationId="Triage.Empty.Subtitle"/>
+            <Grid x:Name="EmptyActions" Width="440" HorizontalAlignment="Center">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="12"/>
+                    <ColumnDefinition Width="*"/>
+                </Grid.ColumnDefinitions>
+                <Button x:Name="GoToNowButton" Grid.Column="0" Style="{StaticResource Button.Primary}"
+                        Content="Go to Now →" Command="{Binding CloseCommand}"
+                        AutomationProperties.AutomationId="Triage.Empty.GoToNow"
+                        AutomationProperties.Name="Go to Now"/>
+                <Button x:Name="CheckOutlookButton" Grid.Column="2" Style="{StaticResource Button.Secondary}"
+                        Content="Check Outlook now" ui:ButtonIcon.Data="{StaticResource Icon.Refresh}"
+                        DataContext="{Binding DataContext, ElementName=StatusLines}"
+                        Command="{Binding CheckNowCommand}" Click="OnCheckOutlookNow"
+                        ToolTip="{Binding CheckNowTip}" ToolTipService.ShowOnDisabled="True"
+                        AutomationProperties.AutomationId="Triage.Empty.CheckNow"
+                        AutomationProperties.Name="Check Outlook now"/>
+            </Grid>
+            <Border x:Name="EmptyStatusBox" Width="440" HorizontalAlignment="Center" Margin="0,14,0,0"
+                    Background="{DynamicResource Brush.Bg}" BorderBrush="{DynamicResource Brush.Line}"
+                    BorderThickness="1" CornerRadius="10" Padding="14,10"
+                    AutomationProperties.AutomationId="Triage.Empty.Status">
+                <TextBlock Style="{StaticResource Text.Hint}" Text="{Binding EmptyStatusText}"
+                           TextAlignment="Center" TextWrapping="Wrap"
+                           AutomationProperties.AutomationId="Triage.Empty.StatusText"/>
+            </Border>
+        </StackPanel>
         <!-- One column below the breakpoint. Wide: the card's column on the left, 440 or more, and the mail on the right with
              no card of its own. Each side is as tall as what it holds, so nothing in the mail moves the card's buttons. -->
-        <Grid x:Name="Pair">
+        <Grid x:Name="Pair" Visibility="{Binding ShowPair, Converter={StaticResource Show}}">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition x:Name="CardColumn" Width="*"/>
                 <ColumnDefinition x:Name="GapColumn" Width="0"/>
@@ -35,7 +80,6 @@
             </Grid.ColumnDefinitions>
         <DockPanel x:Name="CardSide">
             <Grid x:Name="TriageHeader" DockPanel.Dock="Top" Margin="0,0,0,12" MinHeight="32">
-                <ui:TriageSwitcher x:Name="Switcher" IsCopilotActive="False" HorizontalAlignment="Left" VerticalAlignment="Center"/>
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,-6,0">
                     <TextBlock Style="{StaticResource Text.Hint}" Text="{Binding ProgressText}" VerticalAlignment="Center"
                                Margin="0,0,6,0" AutomationProperties.LiveSetting="Polite"
@@ -65,9 +109,6 @@
                         Command="{Binding UndoCommand}" Visibility="{Binding CanUndo, Converter={StaticResource Show}}"
                         AutomationProperties.Name="Undo the last decision"/>
             </Grid>
-
-            <!-- Status lines (sync, manual Refresh feedback): above the card, sharing Now's StatusViewModel. -->
-            <status:StatusView x:Name="StatusLines" DockPanel.Dock="Top"/>
 
             <!-- The card sits at the top and is as tall as what it holds. In a window too short for that, only what is above its
                  buttons scrolls, so the buttons stay in view. -->
@@ -228,16 +269,6 @@
                     </StackPanel>
                 </Border>
                 </Grid>
-
-                <!-- Empty: only reachable by hand; triage is never offered with nothing to sort -->
-                <Grid Grid.Row="1" VerticalAlignment="Top" Visibility="{Binding IsEmpty, Converter={StaticResource Show}}">
-                <Border Style="{StaticResource Card.Shadow}"/>
-                <Border Style="{StaticResource Card}">
-                    <StackPanel>
-                        <TextBlock Style="{StaticResource Text.Heading}" Text="Nothing new to sort."/>
-                    </StackPanel>
-                </Border>
-                </Grid>
             </Grid>
         </DockPanel>
         <!-- Down to the window's bottom: a long mail scrolls in its text, with Open in Outlook under it. -->
@@ -276,6 +307,7 @@
                 </Grid>
                 </Border>
             </ScrollViewer>
+        </Grid>
         </Grid>
         </Grid>
     </DockPanel>

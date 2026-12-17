@@ -17,10 +17,11 @@ public static partial class CopilotPrompts
         List everything I was asked to do, or said I would do, since {SINCE}, that date included. Look only in my Teams chats and channel messages, and in my meetings: transcripts, recaps and meeting chats. Leave out my email, things that are already done, things only other people were asked to do, and automated messages.
 
         Answer with one line per item, in this exact format:
-        TASK | due | from | source | asked | what | link
+        TASK | due | from | email | source | asked | what | link
 
         due: the deadline as YYYY-MM-DD, or none
         from: the full name of the person who asked, or me if I offered it myself
+        email: the person's work email address if known, or -
         source: teams or meeting
         asked: the date it was asked or promised, as YYYY-MM-DD
         what: what I need to do, in one short sentence that starts with a verb, without the | character

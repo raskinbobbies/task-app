@@ -37,6 +37,19 @@ public class CopilotViewXamlTests
 
         Assert.DoesNotContain(texts, t => (string?)t.Attribute("AutomationProperties.AutomationId") == "Copilot.ClipboardNote");
         Assert.DoesNotContain(buttons, b => (string?)b.Attribute("AutomationProperties.AutomationId") == "Copilot.Card.DoneForNow");
+        Assert.DoesNotContain(doc.Descendants(), e => e.Name.LocalName == "TriageSwitcher");
+
+        var readyTitle = texts.Single(t => (string?)t.Attribute("AutomationProperties.AutomationId") == "Copilot.Ready.Title");
+        Assert.Equal("Pull asks from Teams & meetings", (string?)readyTitle.Attribute("Text"));
+        var readySubtitle = texts.Single(t => (string?)t.Attribute("AutomationProperties.AutomationId") == "Copilot.Ready.Subtitle");
+        Assert.Equal("Copy today's prompt into M365 Copilot, then paste its answer back here.", (string?)readySubtitle.Attribute("Text"));
+        Assert.Contains(texts, t => (string?)t.Attribute("AutomationProperties.AutomationId") == "Copilot.LastImport");
+
+        var borders = doc.Descendants(XName.Get("Border", P)).ToList();
+        var importCard = borders.Single(b => (string?)b.Attribute("AutomationProperties.AutomationId") == "Copilot.ImportCard");
+        var stepStrip = borders.Single(b => (string?)b.Attribute("AutomationProperties.AutomationId") == "Copilot.Steps");
+        Assert.Equal("540", (string?)importCard.Attribute("Width"));
+        Assert.Equal("540", (string?)stepStrip.Attribute("Width"));
 
         var copy = buttons.Single(b => (string?)b.Attribute("AutomationProperties.AutomationId") == "Copilot.Copy");
         Assert.Equal("{StaticResource CopyActionButton}", (string?)copy.Attribute("Style"));

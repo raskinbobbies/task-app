@@ -17,7 +17,6 @@ public partial class CopilotView : UserControl
     public CopilotView()
     {
         InitializeComponent();
-        Switcher.EmailRequested += () => EmailRequested?.Invoke();
         PreviewKeyDown += OnKey;
         DataContextChanged += (_, e) =>
         {
@@ -66,22 +65,20 @@ public partial class CopilotView : UserControl
         return vm.ShowUnreadable && _onUnreadable ? UnreadableToggle : MainAction;
     });
 
-    /// <summary>The segmented switcher's "Email (N)" tab was clicked.</summary>
-    public event Action? EmailRequested;
-
-    /// <summary>Updates the "Email (N)" count on the segmented switcher.</summary>
-    public void SetEmailCount(int count) => Switcher.SetEmailCount(count);
-
     private CopilotImportViewModel? Vm => DataContext as CopilotImportViewModel;
 
-    public void FocusMainAction() => Shell.DeferredFocus.InActiveWindow(this, MainAction);
+    public void FocusMainAction()
+    {
+        if (MainAction is { } target) Shell.DeferredFocus.InActiveWindow(this, target);
+    }
 
-    public IInputElement MainAction =>
+    public IInputElement? MainAction =>
         Vm is { ShowImport: true, HasCopied: true } ? PasteButton
         : Vm is { ShowImport: true } ? CopyButton
         : Vm is { ShowCard: true, Current.IsClosedMatch: true } ? SkipButton
         : Vm is { ShowCard: true } ? KeepButton
-        : BackButton;
+        : BackButton.IsVisible ? BackButton
+        : null;
 
     private void OnKey(object sender, KeyEventArgs e)
     {

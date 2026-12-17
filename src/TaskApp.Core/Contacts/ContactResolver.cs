@@ -47,9 +47,10 @@ public sealed class ContactResolver(TaskStore store, TimeProvider clock, Action<
         if (name is null || (IsCapture(message.Kind) && name.Equals(Self, StringComparison.OrdinalIgnoreCase)))
             return (null, null);
 
-        // Rule 2 needs the requester to be the sender of a mail (rule 5: someone else named; rule 6: digests).
+        // Rule 2 needs the requester to be the sender of a mail (rule 5: someone else named; rule 6: digests),
+        // or a Copilot import whose requester email Copilot supplied.
         var isSender = Clean(ask.Requester) is not { } asked || SameName(asked, message.From);
-        var address = message.Kind == SourceKind.Email && isSender && message.FromAddress is { } a
+        var address = message.Kind is SourceKind.Email or SourceKind.Copilot && isSender && message.FromAddress is { } a
             ? ContactKeys.PlainAddress(a)
             : null;
         return (Safely(() =>

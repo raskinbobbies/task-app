@@ -68,20 +68,17 @@
     <DockPanel KeyboardNavigation.TabNavigation="Local">
         <Button x:Name="BackButton" Style="{StaticResource Button.Back}" KeyboardNavigation.TabIndex="0"
                 AutomationProperties.AutomationId="Copilot.Back" Command="{Binding CloseCommand}"/>
-        <!-- Left-aligned column inside the WideLayout.Triage container so switching between Email (N) and Ask Copilot
-             keeps the segmented switcher and card locked in the same horizontal position with zero jump. -->
-        <Grid x:Name="ContentGrid">
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="*" MaxWidth="560"/>
-            </Grid.ColumnDefinitions>
-            <DockPanel x:Name="CardColumn" Grid.Column="0">
-                <Grid DockPanel.Dock="Top" Margin="0,0,0,12" MinHeight="32">
-                    <ui:TriageSwitcher x:Name="Switcher" IsCopilotActive="True" HorizontalAlignment="Left" VerticalAlignment="Center"/>
+        <!-- Centered column inside the white workspace so both the ready state and pasted cards sit in balanced alignment. -->
+        <Grid x:Name="ContentGrid" MaxWidth="560" HorizontalAlignment="Center" VerticalAlignment="Center">
+            <DockPanel x:Name="CardColumn">
+                <Grid DockPanel.Dock="Top" Margin="0,0,0,12" MinHeight="24"
+                      Visibility="{Binding ShowCard, Converter={StaticResource Show}}">
                     <TextBlock Style="{StaticResource Text.Hint}" Text="{Binding ProgressText}" HorizontalAlignment="Right"
                                VerticalAlignment="Center" AutomationProperties.AutomationId="Copilot.Progress"/>
                 </Grid>
 
-                <DockPanel DockPanel.Dock="Bottom" Margin="0,12,0,0" LastChildFill="False" KeyboardNavigation.TabIndex="2">
+                <DockPanel DockPanel.Dock="Bottom" Margin="0,12,0,0" LastChildFill="False" KeyboardNavigation.TabIndex="2"
+                           Visibility="{Binding ShowCard, Converter={StaticResource Show}}">
                     <Button DockPanel.Dock="Left" Style="{StaticResource Button.Link}" Margin="-8,0,0,0" Content="Paste another"
                             ui:ButtonIcon.Data="{StaticResource Icon.ClipboardPaste}" ToolTip="Paste another answer from Copilot"
                             Command="{Binding PasteAnotherCommand}" AutomationProperties.AutomationId="Copilot.Card.PasteAnother"
@@ -114,15 +111,36 @@
                                AutomationProperties.LiveSetting="Assertive" AutomationProperties.AutomationId="Copilot.Error"/>
                 </DockPanel>
                 <TextBlock Style="{StaticResource Text.Muted}" Text="{Binding Notice}" TextWrapping="Wrap" Margin="0,0,0,8"
+                           TextAlignment="Center"
                            AutomationProperties.LiveSetting="Polite" AutomationProperties.AutomationId="Copilot.Notice"
                            Visibility="{Binding HasNotice, Converter={StaticResource Show}}"/>
 
-                <!-- Before a paste (or "Paste another"): compact 2-step bar (Since + 1. Copy prompt + 2. Paste reply) with a collapsible prompt preview. -->
-                <StackPanel Visibility="{Binding ShowImport, Converter={StaticResource Show}}">
-                    <Border Style="{StaticResource Card}" Padding="16,14">
+                <!-- Before a paste (or "Paste another"): calm centered ready state with structured import card and aligned 3-step strip. -->
+                <StackPanel x:Name="ReadyState" Visibility="{Binding ShowImport, Converter={StaticResource Show}}"
+                            HorizontalAlignment="Center" AutomationProperties.AutomationId="Copilot.Ready">
+                    <Border Width="52" Height="52" CornerRadius="26" HorizontalAlignment="Center" Margin="0,0,0,18"
+                            Background="{DynamicResource Brush.AccentSoft}" BorderBrush="{DynamicResource Brush.AccentBorder}" BorderThickness="1">
+                        <ui:Icon Data="{StaticResource Icon.Sparkles}" Size="22" Foreground="{DynamicResource Brush.Accent}"
+                                 HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    </Border>
+                    <TextBlock Style="{StaticResource Text.Title}" Text="Pull asks from Teams &amp; meetings"
+                               TextAlignment="Center" HorizontalAlignment="Center"
+                               AutomationProperties.HeadingLevel="Level1" AutomationProperties.AutomationId="Copilot.Ready.Title"/>
+                    <TextBlock Style="{StaticResource Text.Muted}"
+                               Text="Copy today's prompt into M365 Copilot, then paste its answer back here."
+                               TextAlignment="Center" HorizontalAlignment="Center" Margin="0,8,0,22"
+                               AutomationProperties.AutomationId="Copilot.Ready.Subtitle"/>
+                    <Border x:Name="ImportCard" Width="540" HorizontalAlignment="Center"
+                            Background="{DynamicResource Brush.Bg}" BorderBrush="{DynamicResource Brush.Line}"
+                            BorderThickness="1" CornerRadius="12" Padding="22"
+                            AutomationProperties.AutomationId="Copilot.ImportCard">
                         <StackPanel>
-                            <WrapPanel Margin="0,0,0,-6">
-                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,10,6">
+                            <!-- Row 1: Since + date picker on the left, last-imported status right-aligned on the same baseline. -->
+                            <DockPanel Margin="0,0,0,16">
+                                <TextBlock DockPanel.Dock="Right" Style="{StaticResource Text.Hint}" Text="{Binding LastImportText}"
+                                           VerticalAlignment="Center" Margin="12,0,0,0"
+                                           AutomationProperties.AutomationId="Copilot.LastImport"/>
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                                     <TextBlock Style="{StaticResource Text.Muted}" Text="Since" VerticalAlignment="Center" Margin="0,0,8,0"/>
                                     <Button x:Name="SinceButton" Style="{StaticResource Button.Secondary}"
                                             ui:ButtonIcon.Data="{StaticResource Icon.Calendar}"
@@ -132,26 +150,46 @@
                                             AutomationProperties.Name="Since: the first day Copilot looks at"
                                             ToolTip="Pick the first day Copilot looks at"/>
                                 </StackPanel>
-                                <Button x:Name="CopyButton" Style="{StaticResource CopyActionButton}" Content="{Binding CopyButtonLabel}" Margin="0,0,8,6"
+                            </DockPanel>
+                            <!-- Row 2: 1. Copy prompt + 2. Paste reply side by side on the left (10 px gap), Show prompt right-aligned to Row 1. -->
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="10"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <Button x:Name="CopyButton" Grid.Column="0" Style="{StaticResource CopyActionButton}" Content="{Binding CopyButtonLabel}"
                                         ui:ButtonIcon.Data="{StaticResource Icon.Copy}"
                                         Command="{Binding CopyCommand}" AutomationProperties.AutomationId="Copilot.Copy"/>
-                                <Button x:Name="PasteButton" Style="{StaticResource PasteActionButton}" Content="2. Paste reply" Margin="0,0,0,6"
+                                <Button x:Name="PasteButton" Grid.Column="2" Style="{StaticResource PasteActionButton}" Content="2. Paste reply"
                                         ui:ButtonIcon.Data="{StaticResource Icon.ClipboardPaste}"
                                         Command="{Binding PasteCommand}" AutomationProperties.AutomationId="Copilot.Paste"
                                         ToolTip="Paste reply (Ctrl+V)"/>
-                            </WrapPanel>
-                            <ToggleButton x:Name="PromptToggle" Style="{StaticResource Button.Link}" HorizontalAlignment="Left" Margin="-8,8,0,0"
-                                          IsChecked="{Binding ShowPromptText, Mode=TwoWay}"
-                                          Content="{Binding PromptToggleLabel}"
-                                          ToolTip="Show or hide the prompt text"
-                                          AutomationProperties.AutomationId="Copilot.TogglePrompt"/>
-                            <TextBox x:Name="PromptBox" Text="{Binding Prompt, Mode=OneWay}" IsReadOnly="True" TextWrapping="Wrap" AcceptsReturn="True" Margin="0,8,0,0"
+                                <ToggleButton x:Name="PromptToggle" Grid.Column="4" Style="{StaticResource Button.Link}"
+                                              HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,-8,0"
+                                              IsChecked="{Binding ShowPromptText, Mode=TwoWay}"
+                                              Content="{Binding PromptToggleLabel}"
+                                              ToolTip="Show or hide the prompt text"
+                                              AutomationProperties.AutomationId="Copilot.TogglePrompt"/>
+                            </Grid>
+                            <!-- Row 3 (collapsed by default): read-only prompt preview. -->
+                            <TextBox x:Name="PromptBox" Text="{Binding Prompt, Mode=OneWay}" IsReadOnly="True" TextWrapping="Wrap" AcceptsReturn="True" Margin="0,14,0,0"
                                      MaxHeight="150" MinHeight="72" Padding="10,8" VerticalScrollBarVisibility="Auto" VerticalContentAlignment="Top"
                                      Visibility="{Binding ShowPromptText, Converter={StaticResource Show}}"
                                      AutomationProperties.Name="The prompt for Copilot" AutomationProperties.AutomationId="Copilot.Prompt"/>
                         </StackPanel>
                     </Border>
-                    <Button Style="{StaticResource Button.Link}" Content="Back to tasks" HorizontalAlignment="Left" Margin="-8,8,0,0"
+                    <!-- 3-step strip aligned to the exact same 540 px width as the import card. -->
+                    <Border x:Name="StepStrip" Width="540" HorizontalAlignment="Center" Margin="0,12,0,0"
+                            Background="{DynamicResource Brush.Bg}" BorderBrush="{DynamicResource Brush.Line}"
+                            BorderThickness="1" CornerRadius="10" Padding="16,10"
+                            AutomationProperties.AutomationId="Copilot.Steps">
+                        <TextBlock Style="{StaticResource Text.Hint}" TextAlignment="Center" TextWrapping="Wrap"
+                                   Text="1 Copy prompt  →  2 Paste into M365 Copilot  →  3 Click Paste reply here"/>
+                    </Border>
+                    <Button Style="{StaticResource Button.Link}" Content="Back to tasks" HorizontalAlignment="Left" Margin="-8,10,0,0"
                             Command="{Binding BackToProposalsCommand}" AutomationProperties.AutomationId="Copilot.BackToProposals"
                             Visibility="{Binding HasProposals, Converter={StaticResource Show}}"/>
                 </StackPanel>
@@ -166,8 +204,8 @@
                     </ItemsControl.ItemTemplate>
                 </ItemsControl>
 
-                <!-- One proposal -->
-                <Grid Visibility="{Binding ShowCard, Converter={StaticResource Show}}">
+                <!-- One item -->
+                <Grid Width="540" HorizontalAlignment="Center" Visibility="{Binding ShowCard, Converter={StaticResource Show}}">
                     <Border Style="{StaticResource Card.Shadow}"/>
                     <Border Style="{StaticResource Card}" AutomationProperties.Name="Copilot task" DataContext="{Binding Current}">
                         <StackPanel>

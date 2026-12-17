@@ -41,6 +41,8 @@ public sealed class TriageViewModel : Observable
     private int _refreshGeneration;
     private readonly MailPreviewViewModel _mail; // the card's live preview (kept in memory only, never stored)
     private bool _previewSlot;             // the card on show has a mail to preview
+    private int _openTaskCount;
+    private int _waitingTaskCount;
 
     public TriageViewModel(CoreGateway core, TimeProvider? clock = null)
     {
@@ -60,6 +62,7 @@ public sealed class TriageViewModel : Observable
         OpenInOutlookCommand = new AsyncCommand(OpenInOutlook, () => !_busy && CanOpenInOutlook);
         OpenLatestInThreadCommand = new AsyncCommand(OpenLatestInThread, () => !_busy && CanOpenInOutlook);
         DoneCommand = new AsyncCommand(() => Gated(() => Decide(TriageDecision.Done)), () => !_busy && HasCurrent);
+        RefreshCommand = new AsyncCommand(() => Gated(RefreshAsync), () => !_busy);
     }
 
     /// <summary>
@@ -116,6 +119,9 @@ public sealed class TriageViewModel : Observable
     /// Same action as Done elsewhere (<see cref="TriageDecision.Done"/>); Undo brings it back.</summary>
     public AsyncCommand DoneCommand { get; }
 
+    /// <summary>Reloads the triage queue.</summary>
+    public AsyncCommand RefreshCommand { get; }
+
     private bool Remaining => _pos < _items.Count;
 
     /// <summary>Items still waiting in the triage queue.</summary>
@@ -131,6 +137,27 @@ public sealed class TriageViewModel : Observable
 
     /// <summary>The queue loaded without error and has nothing in it. A failed load shows the error, not this.</summary>
     public bool IsEmpty => _loaded && _items.Count == 0;
+
+    /// <summary>True when triage has 0 items and no error: shows the centered empty state.</summary>
+    public bool ShowEmptyState => IsEmpty && !HasStatus;
+
+    /// <summary>True when the triage pair (card + mail, paused, finished, or error) should show.</summary>
+    public bool ShowPair => !ShowEmptyState;
+
+    /// <summary>Live count of open tasks in Now, for the empty state's quiet status box.</summary>
+    public int OpenTaskCount => _openTaskCount;
+
+    /// <summary>Live count of waiting tasks, for the empty state's quiet status box.</summary>
+    public int WaitingTaskCount => _waitingTaskCount;
+
+    /// <summary>Truthful live summary shown inside the empty state's quiet status box.</summary>
+    public string EmptyStatusText => (_openTaskCount, _waitingTaskCount) switch
+    {
+        (> 0, > 0) => $"{_openTaskCount} {(_openTaskCount == 1 ? "open task" : "open tasks")} · {_waitingTaskCount} waiting on others",
+        (> 0, 0) => $"{_openTaskCount} {(_openTaskCount == 1 ? "open task" : "open tasks")} ready in Now",
+        (0, > 0) => $"{_waitingTaskCount} waiting on others",
+        _ => "No open tasks right now. New email asks will show up here.",
+    };
 
     /// <summary>The top-left Back is the way out (paused, finished, or loaded and empty): Enter and the B key act on it. Not while loading
     /// or after a failed load.</summary>
@@ -202,7 +229,17 @@ public sealed class TriageViewModel : Observable
     public bool CanUndo => _undo.Count > 0;
 
     /// <summary>A short error line when Core refused something; empty otherwise.</summary>
-    public string? Status { get => _status; private set { if (Set(ref _status, value)) Raise(nameof(HasStatus)); } }
+    public string? Status
+    {
+        get => _status;
+        private set
+        {
+            if (!Set(ref _status, value)) return;
+            Raise(nameof(HasStatus));
+            Raise(nameof(ShowEmptyState));
+            Raise(nameof(ShowPair));
+        }
+    }
     public bool HasStatus => _status is not null;
     public bool CanRetry => _retry is not null;
 
@@ -224,10 +261,18 @@ public sealed class TriageViewModel : Observable
         var generation = Interlocked.Increment(ref _refreshGeneration);
         try
         {
-            var queue = await _core.RunAsync(s => s.TriageQueue());
+            var (queue, openCount, waitingCount) = await _core.RunAsync(s =>
+            {
+                var q = s.TriageQueue();
+                var active = s.RankActive(false);
+                var waiting = s.RankWaiting().Count + active.Count(r => r.Item.Progress == TaskProgress.Waiting);
+                return (q, active.Count, waiting);
+            });
             if (generation != _refreshGeneration) return;
             var known = _items.Select(i => i.Id).ToHashSet();
             _items.AddRange(queue.Where(i => !known.Contains(i.Id)));
+            _openTaskCount = openCount;
+            _waitingTaskCount = waitingCount;
             _loaded = true;
             if (_retry == RefreshAsync) Fail(null, null);
         }
@@ -366,7 +411,7 @@ public sealed class TriageViewModel : Observable
 
     private void RaiseCommands()
     {
-        foreach (var c in new[] { KeepCommand, SnoozeCommand, DismissCommand, NotForMeCommand, UndoCommand, KeepGoingCommand, RetryCommand, OpenInOutlookCommand, OpenLatestInThreadCommand, DoneCommand })
+        foreach (var c in new[] { KeepCommand, SnoozeCommand, DismissCommand, NotForMeCommand, UndoCommand, KeepGoingCommand, RetryCommand, OpenInOutlookCommand, OpenLatestInThreadCommand, DoneCommand, RefreshCommand })
             c.RaiseCanExecuteChanged();
     }
 
@@ -428,7 +473,8 @@ public sealed class TriageViewModel : Observable
         foreach (var name in new[] { nameof(MailSubject), nameof(HasMailSubject), nameof(CanOpenInOutlook), nameof(ReplyText), nameof(HasReply),
                      nameof(IsAskedAgain), nameof(AskedAgainSpoken), nameof(Current),
                      nameof(HasCurrent), nameof(RemainingCount), nameof(IsPaused), nameof(IsFinished),
-                     nameof(IsEmpty), nameof(ShowsStopHint), nameof(KeyHint), nameof(Summary), nameof(Meta), nameof(ProgressText),
+                     nameof(IsEmpty), nameof(ShowEmptyState), nameof(ShowPair), nameof(OpenTaskCount), nameof(WaitingTaskCount), nameof(EmptyStatusText),
+                     nameof(ShowsStopHint), nameof(KeyHint), nameof(Summary), nameof(Meta), nameof(ProgressText),
                      nameof(PausedText), nameof(CanUndo), nameof(CanGoBack), nameof(HasPreviewSlot), nameof(PreviewHeader), nameof(PreviewText), nameof(HasPreview),
                      nameof(PreviewNote), nameof(HasPreviewNote) })
             Raise(name);

@@ -23,11 +23,6 @@ public partial class MainWindow
             if (e.PropertyName is nameof(NowViewModel.TriageCount) or nameof(NowViewModel.WaitingCount) or "" or null)
                 UpdateSidebarCounts();
         };
-        _triage.PropertyChanged += (_, e) =>
-        {
-            if (e.PropertyName is nameof(TaskApp.Ui.Rituals.TriageViewModel.RemainingCount) or "" or null)
-                UpdateTriageSwitcherCount(_triage.RemainingCount);
-        };
         _allTasks.PropertyChanged += (_, _) => UpdateSidebarActive();
         UpdateSidebarCounts();
         UpdateSidebarActive();
@@ -35,25 +30,9 @@ public partial class MainWindow
 
     private void UpdateSidebarCounts()
     {
-        UpdateNowBadge(_now.TriageCount);
+        SetBadge(NavTriage, NavTriageBadge, NavTriageCount, "Triage", _now.TriageCount);
         SetBadge(NavWaiting, NavWaitingBadge, NavWaitingCount, "Waiting on", _now.WaitingCount);
         SetTriageBadge(_now.TriageCount);
-        UpdateTriageSwitcherCount(_now.TriageCount);
-    }
-
-    private void UpdateNowBadge(int triageCount)
-    {
-        NavNowBadge.Visibility = triageCount > 0 ? Visibility.Visible : Visibility.Collapsed;
-        NavNowCount.Text = triageCount > 0 ? triageCount.ToString(CultureInfo.InvariantCulture) : string.Empty;
-        var label = triageCount > 0 ? $"Now, {triageCount} to triage" : "Now";
-        AutomationProperties.SetName(NavNow, label);
-        NavNow.ToolTip = triageCount > 0 ? label : null;
-    }
-
-    private void UpdateTriageSwitcherCount(int count)
-    {
-        TriageView.SetEmailCount(count);
-        CopilotView.SetEmailCount(count);
     }
 
     private static void SetBadge(Button button, Border badge, TextBlock text, string label, int count)
@@ -69,7 +48,8 @@ public partial class MainWindow
     {
         var active = Screen switch
         {
-            Screen.Now or Screen.Triage or Screen.Plan or Screen.EndOfDay => NavNow,
+            Screen.Now or Screen.Plan or Screen.EndOfDay => NavNow,
+            Screen.Triage => NavTriage,
             Screen.Copilot => NavCopilot,
             Screen.AllTasks => AllTasksNavButton(),
             Screen.Detail => _detailFrom switch
@@ -82,7 +62,7 @@ public partial class MainWindow
             Screen.Contacts => NavContacts,
             _ => null,
         };
-        foreach (var item in new[] { NavNow, NavCopilot, NavAllTasks, NavWaiting, NavContacts, NavWeek })
+        foreach (var item in new[] { NavNow, NavTriage, NavCopilot, NavAllTasks, NavWaiting, NavContacts, NavWeek })
             item.Tag = ReferenceEquals(item, active) ? "Active" : null;
     }
 
@@ -111,6 +91,11 @@ public partial class MainWindow
     private void OnNavNow(object sender, RoutedEventArgs e)
     {
         if (Screen != Screen.Now) _ = SwitchTo(Screen.Now);
+    }
+
+    private void OnNavTriage(object sender, RoutedEventArgs e)
+    {
+        if (Screen != Screen.Triage) _ = SwitchTo(Screen.Triage);
     }
 
     private void OnNavAllTasks(object sender, RoutedEventArgs e) => _ = OpenAllTasksTabAsync(AllTasksTab.Tasks);

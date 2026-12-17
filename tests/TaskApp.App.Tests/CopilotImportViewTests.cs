@@ -40,25 +40,36 @@ public class CopilotImportViewTests
     }
 
     [Fact]
-    public void Switcher_replaces_duplicate_heading_and_prompt_is_collapsed_behind_toggle_without_clipboard_note() => WpfHost.Run(() =>
+    public void Ready_state_is_centered_with_aligned_import_card_and_steps_and_prompt_is_collapsed_behind_toggle() => WpfHost.Run(() =>
     {
         WpfHost.AppResources();
         var clock = new FixedClock(new DateTimeOffset(2026, 12, 16, 9, 0, 0, TimeSpan.Zero));
         var (gateway, cleanup) = CreateGateway(clock);
         using var _ = cleanup;
-        var vm = new CopilotImportViewModel(gateway, new StubHost(), clock);
+        var host = new StubHost();
+        var vm = new CopilotImportViewModel(gateway, host, clock);
         var view = new CopilotView { DataContext = vm };
-        view.SetEmailCount(3);
         void Bind()
         {
-            view.Measure(new Size(600, 600));
+            view.Measure(new Size(800, 700));
+            view.Arrange(new Rect(0, 0, 800, 700));
+            view.UpdateLayout();
             view.Dispatcher.Invoke(() => { }, DispatcherPriority.Loaded);
         }
         Bind();
 
-        Assert.Equal("Email (3)", view.Switcher.EmailTab.Content);
-        Assert.Equal("Ask Copilot", view.Switcher.CopilotTab.Content);
-        Assert.Equal("Active", view.Switcher.CopilotTab.Tag);
+        Assert.Null(view.FindName("Switcher"));
+        var title = All<TextBlock>(view).Single(t => AutomationProperties.GetAutomationId(t) == "Copilot.Ready.Title");
+        var subtitle = All<TextBlock>(view).Single(t => AutomationProperties.GetAutomationId(t) == "Copilot.Ready.Subtitle");
+        var lastImport = All<TextBlock>(view).Single(t => AutomationProperties.GetAutomationId(t) == "Copilot.LastImport");
+        var importCard = All<Border>(view).Single(b => AutomationProperties.GetAutomationId(b) == "Copilot.ImportCard");
+        var stepStrip = All<Border>(view).Single(b => AutomationProperties.GetAutomationId(b) == "Copilot.Steps");
+
+        Assert.Equal("Pull asks from Teams & meetings", title.Text);
+        Assert.Equal("Copy today's prompt into M365 Copilot, then paste its answer back here.", subtitle.Text);
+        Assert.Equal("Not imported yet", lastImport.Text);
+        Assert.Equal(540, importCard.Width);
+        Assert.Equal(540, stepStrip.Width);
         Assert.DoesNotContain(All<TextBlock>(view), t => AutomationProperties.GetAutomationId(t) is "Copilot.Title" or "Copilot.Summary" or "Copilot.ClipboardNote");
 
         Assert.Equal(Visibility.Collapsed, view.PromptBox.Visibility);

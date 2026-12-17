@@ -27,6 +27,8 @@ public class CopilotPromptsTests
     {
         var prompt = CopilotPrompts.Import(new DateOnly(2026, 12, 7));
         Assert.Contains("since Monday 7 December 2026 (2026-12-07), that date included", prompt);
+        Assert.Contains("TASK | due | from | email | source | asked | what | link", prompt);
+        Assert.Contains("email: the person's work email address if known, or -", prompt);
         Assert.DoesNotContain("{", prompt);
         Assert.DoesNotContain("email,", prompt.Split('\n').Single(l => l.StartsWith("source:", StringComparison.Ordinal)));
     }

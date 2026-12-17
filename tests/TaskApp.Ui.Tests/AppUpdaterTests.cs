@@ -72,6 +72,42 @@ public sealed class AppUpdaterTests : IDisposable
     }
 
     [Fact]
+    public async Task CheckLatestAsync_selects_highest_semver_release_and_skips_drafts()
+    {
+        static string Entry(string tag, bool draft = false) =>
+            $"{{ \"tag_name\": \"{tag}\", \"draft\": {(draft ? "true" : "false")}, \"assets\": [{{ \"name\": \"TaskSetup-0.1.0.exe\", \"browser_download_url\": \"https://github.com/raskinbobbies/task-app/releases/download/{tag}/TaskSetup-0.1.0.exe\" }}, {{ \"name\": \"SHA256SUMS.txt\", \"browser_download_url\": \"https://github.com/raskinbobbies/task-app/releases/download/{tag}/SHA256SUMS.txt\" }}] }}";
+
+        var body = "[" + string.Join(", ",
+            Entry("v0.1.0-preview.9"),
+            Entry("v0.1.0-preview.8"),
+            Entry("not-a-semver"),
+            Entry("v0.1.0-preview.10"),
+            Entry("v0.1.0-preview.99", draft: true)) + "]";
+
+        Uri? requestedUri = null;
+        using var http = new HttpClient(new StubHandler(req =>
+        {
+            requestedUri = req.RequestUri;
+            return req.RequestUri!.AbsoluteUri == GitHubReleaseUpdater.ReleasesApiUrl
+                ? Json(body)
+                : new(HttpStatusCode.NotFound);
+        }));
+        using var updater = new GitHubReleaseUpdater(http, _tempRoot);
+        Assert.True(ReleaseVersion.TryParse("v0.1.0-preview.9", out var current));
+
+        var check = await updater.CheckLatestAsync(current);
+
+        Assert.Equal(GitHubReleaseUpdater.ReleasesApiUrl, requestedUri?.AbsoluteUri);
+        Assert.Equal(UpdateCheckStatus.UpdateAvailable, check.Status);
+        Assert.NotNull(check.Release);
+        Assert.Equal("v0.1.0-preview.10", check.Release!.Tag);
+        Assert.Equal(new ReleaseVersion(0, 1, 0, ["preview", "10"]), check.Release.Version);
+        Assert.Equal(
+            "https://github.com/raskinbobbies/task-app/releases/download/v0.1.0-preview.10/TaskSetup-0.1.0.exe",
+            check.Release.SetupDownloadUrl.AbsoluteUri);
+    }
+
+    [Fact]
     public async Task Hash_mismatch_fails_closed_and_deletes_downloaded_file()
     {
         var payload = Encoding.UTF8.GetBytes("tampered-installer-bytes");

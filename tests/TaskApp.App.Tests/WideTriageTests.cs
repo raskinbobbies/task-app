@@ -39,10 +39,10 @@ public class WideTriageTests
         Assert.Equal(WideLayout.Sidebar + (workspace - column) / 2.0, t.At(side).X, 1.5); // centred in the workspace, within a pixel of its edge
         Assert.Equal(column, t.At(mail).X + mail.ActualWidth - 12 - t.At(side).X, 1.5);
         Assert.Equal(40 - 12, t.At(mail).X - t.At(side).X - side.ActualWidth, 1.5);
-        Assert.Contains(t.Visible<Button>(), b => AutomationProperties.GetAutomationId(b) == "Triage.Back");
+        Assert.DoesNotContain(t.Visible<Button>(), b => AutomationProperties.GetAutomationId(b) == "Triage.Back");
         var eight = Math.Round(t.Window.ActualHeight * 0.08);
         var columnTop = t.At((FrameworkElement)t.Window.FindName("Column")).Y;
-        Assert.Equal(columnTop + eight, t.At(t.Find<Button>("Triage.Back")).Y, 1.5);
+        Assert.Equal(columnTop + eight, t.At(side).Y, 1.5);
         var done = t.Find<Button>("Triage.Done");
         Assert.InRange(t.At(t.Find<Button>("Triage.Undo")).Y - (t.At(done).Y + done.ActualHeight), 12, 50); // under the card
         var link = t.Find<Button>("Triage.OpenInOutlook");
@@ -185,7 +185,7 @@ public class WideTriageTests
 
         await t.Resize(1000);
         Assert.Equal(["Triage.Snooze", "Triage.Done", "Triage.Dismiss", "Triage.NotForMe", "Triage.Undo", "Triage.OpenInOutlook", "Triage.OpenLatest", "Triage.PreviewText",
-            "Triage.Tab.Email", "Triage.Tab.Copilot", "Triage.Refresh", "Triage.Back", "Nav.Now", "Triage.Keep"], t.Tabs());
+            "Triage.Refresh", "Nav.Now", "Triage.Keep"], t.Tabs());
 
         await t.Resize(440);
         Assert.Equal(narrow, t.Tabs());
@@ -242,6 +242,37 @@ public class WideTriageTests
         double Gap() => t.At(t.Find<Button>("Copilot.DismissRest")).Y - (t.At(t.Find<Button>("Copilot.Card.Keep")).Y + t.Find<Button>("Copilot.Card.Keep").ActualHeight);
         Assert.InRange(Gap(), 0, 60);
         Assert.Equal(t.At(t.Find<Button>("Copilot.Card.PasteAnother")).Y, t.At(t.Find<Button>("Copilot.DismissRest")).Y, 0.5);
+    });
+
+    [Fact]
+    public void Empty_triage_shows_centered_all_caught_up_state_with_live_context_and_actions() => Run(1, async t =>
+    {
+        await t.Show(1280, 720);
+        await t.Until(() => t.Vm.ShowEmptyState);
+
+        var title = t.Find<TextBlock>("Triage.Empty.Title");
+        var subtitle = t.Find<TextBlock>("Triage.Empty.Subtitle");
+        var goToNow = t.Find<Button>("Triage.Empty.GoToNow");
+        var checkNow = t.Find<Button>("Triage.Empty.CheckNow");
+        var statusBox = t.Find<Border>("Triage.Empty.Status");
+        var statusText = t.Find<TextBlock>("Triage.Empty.StatusText");
+        var actions = t.Find<FrameworkElement>(null, "EmptyActions");
+
+        Assert.Equal("All caught up", title.Text);
+        Assert.Equal("No new email asks waiting for triage. Task checks Outlook quietly in the background.", subtitle.Text);
+        Assert.Equal("Go to Now →", goToNow.Content);
+        Assert.Equal("Check Outlook now", checkNow.Content);
+        Assert.Equal(440, actions.ActualWidth, 0.5);
+        Assert.Equal(440, statusBox.ActualWidth, 0.5);
+        Assert.Equal(t.At(actions).X, t.At(statusBox).X, 0.5);
+        Assert.False(string.IsNullOrWhiteSpace(statusText.Text));
+
+        var invoke = (System.Windows.Automation.Provider.IInvokeProvider)UIElementAutomationPeer.CreatePeerForElement(checkNow).GetPattern(PatternInterface.Invoke);
+        invoke.Invoke();
+        await t.Settle();
+        Assert.Equal(1, t.Actions.Checks);
+        t.Actions.Running.SetResult();
+        await t.Settle();
     });
 
     [Fact]

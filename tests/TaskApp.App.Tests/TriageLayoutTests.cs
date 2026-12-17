@@ -118,6 +118,20 @@ public class TriageLayoutTests
         Assert.True(t.Top(keep) < 600, $"Keep is pinned to the bottom: {t.Top(keep)}");
     });
 
+    [Fact]
+    public void Empty_triage_renders_centered_state_with_aligned_actions_and_status_box() => Run(1, async t =>
+    {
+        await t.StartEmpty();
+
+        Assert.True(t.Vm.ShowEmptyState);
+        var actions = t.ViewElement<FrameworkElement>("EmptyActions");
+        var status = t.ViewElement<Border>("EmptyStatusBox");
+        Assert.Equal(440, actions.ActualWidth, 0.5);
+        Assert.Equal(440, status.ActualWidth, 0.5);
+        Assert.Equal(t.ViewLeft(actions), t.ViewLeft(status), 0.5);
+        Assert.False(string.IsNullOrWhiteSpace(t.Vm.EmptyStatusText));
+    });
+
     internal sealed class Gated : IMailPreview
     {
         public int Asked;
@@ -165,6 +179,19 @@ public class TriageLayoutTests
             await Vm.StartAsync();
             await Until(() => Vm.HasCurrent);
         }
+
+        public async Task StartEmpty()
+        {
+            _view.DataContext = Vm;
+            await Vm.StartAsync();
+            await Until(() => Vm.ShowEmptyState);
+            _view.Measure(new Size(800, 700));
+            _view.Arrange(new Rect(0, 0, 800, 700));
+            _view.UpdateLayout();
+        }
+
+        public T ViewElement<T>(string name) where T : FrameworkElement => (T)_view.FindName(name)!;
+        public double ViewLeft(FrameworkElement element) => element.TransformToAncestor(_view).Transform(default).X;
 
         /// <summary>The real window at 440 wide on triage, with a long summary, a subject line and a full or missed preview.</summary>
         public async Task Show(int height, bool closed)

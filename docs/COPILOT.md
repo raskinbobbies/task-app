@@ -93,10 +93,11 @@ Copilot can't misread it.
 List everything I was asked to do, or said I would do, since {SINCE}, that date included. Look only in my Teams chats and channel messages, and in my meetings: transcripts, recaps and meeting chats. Leave out my email, things that are already done, things only other people were asked to do, and automated messages.
 
 Answer with one line per item, in this exact format:
-TASK | due | from | source | asked | what | link
+TASK | due | from | email | source | asked | what | link
 
 due: the deadline as YYYY-MM-DD, or none
 from: the full name of the person who asked, or me if I offered it myself
+email: the person's work email address if known, or -
 source: teams or meeting
 asked: the date it was asked or promised, as YYYY-MM-DD
 what: what I need to do, in one short sentence that starts with a verb, without the | character
@@ -154,10 +155,14 @@ Input: the pasted text. Output: items, unreadable lines, the `END TASKS` count (
    least `what` (or `task`, `action`) and one of `from`/`due` (or `requester`, `asked by`, `deadline`), its rows are read by header name, and the page says
    "Copilot answered with a table; Task read it by its column names." The separator row (`|---|`) is skipped, and
    `\|` in a cell is a literal `|`.
-5. **Fields.** Split on `|`, trim. Fields 1 to 5 are `TASK`, due, from, source, asked. With 6 fields the 6th is
-   `what` and there is no link. With 7 or more, the link starts at the first field from the 7th on that is a URL (with
-   no spaces) or a Markdown link (a link may hold `|`), else it is the last field, and it ends before the next such
-   field (two links: the first is kept); `what` is everything between, joined with ` | `.
+5. **Fields.** Split on `|`, trim. Both the 8-column format (`TASK | due | from | email | source | asked | what | link`)
+   and the legacy 7-column format (`TASK | due | from | source | asked | what | link`) are read: when fields 5 and 6
+   are a valid `source` and `asked` date (or `none` with a known source), field 4 is `email`, fields 5 and 6 are
+   `source` and `asked`, and `what` starts at field 7; otherwise fields 4 and 5 are `source` and `asked` and `what`
+   starts at field 6. When there is no link field (`what` is the last field), `link` is null. With a link field or
+   more, the link starts at the first field after `what` that is a URL (with no spaces) or a Markdown link (a link may
+   hold `|`), else it is the last field, and it ends before the next such field (two links: the first is kept); `what`
+   is everything between, joined with ` | `.
    The link part never joins `what`: what isn't a usable link (`javascript:`, plain words) is dropped.
    Fewer than 6 fields: unreadable ("too few parts").
 6. **Field rules.**
@@ -170,6 +175,9 @@ Input: the pasted text. Output: items, unreadable lines, the `END TASKS` count (
    - `from`: `me`, `myself`, `I`, or one of the owner's names or aliases (`CoreOptions.OwnerName`, `OwnerAliases`):
      the owner (`ContactResolver.Self`), so the item is a promise. Else a name, cut to 100 characters; an address in
      `<…>` is kept as `FromAddress`.
+   - `email` (optional 8-column format): plain or `<…>` email address (`name@acme.example` with non-empty local part
+     and domain containing `.`) is kept as `FromAddress`; `-`, `none`, empty, or any non-email token becomes null
+     without failing the line.
    - `source`: `email`/`mail`/`outlook`, `teams`/`chat`/`channel`, `meeting`/`transcript`/`recap`; anything else is
      `other`, still readable unless `asked` isn't a date either (below). `email` is read (see the prompt above).
    - `asked`: `YYYY-MM-DD`; empty or `none` gives null (F11c uses the paste time), and the card shows no "asked"
@@ -207,10 +215,11 @@ me) gets the owner as requester, like a quick capture.
   `WithContact`). A kept Copilot item is the owner's act, so F11c's Core call (`KeepProposal`) passes the cause
   through: `IngestCore` gets an optional `cause` parameter (default `Mail`, so mail is unchanged) and Keep passes
   `Owner`. The history then reads "added by you" with the source "via Copilot".
-- **Contact.** `ContactResolver.Resolve` uses an address only for `SourceKind.Email` (the `address` line in
-  `Resolve`), so a Copilot item resolves **by name only**, like a capture; the address Copilot may print is shown on
-  the card and never becomes a contact key (it came from text Copilot read, which anyone could have written). On Keep
-  that name may make a new contact (`ByName` makes one when none fits), as a capture does; that is the owner's choice.
+- **Contact.** `ContactResolver.Resolve` uses `FromAddress` for `SourceKind.Copilot` as well as `SourceKind.Email`,
+  so when Copilot returns a valid email address and the owner keeps the proposal, the task stores `RequesterAddress`
+  and `ContactStore` creates or links the contact with both its name and `ContactKeyKind.Address` key (enabling
+  email-domain company grouping in Contacts). When no email is given, it resolves by name only as before; a promise
+  (`me`) gets no contact.
 
 **Item key** (the stored source id): `copilot:` + a SHA-256 (first 16 hex) of folded `from` + `|` + folded `what`, plus
 `|` + the asked date only when `asked` parsed (never the paste time, which would make every paste a new key). With a
