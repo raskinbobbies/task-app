@@ -845,7 +845,7 @@ public sealed partial class TaskService(TaskStore store, CoreOptions options, Ti
     public bool TryAssignAutoCategory(Guid taskId, Guid categoryId) => store.Atomic(() =>
     {
         var task = store.Get(taskId);
-        if (task is null || !task.IsOpen || task.CategoryId is not null) return false;
+        if (task is null || !task.IsOpen || task.CategoryId is not null || task.CategoryManual) return false;
         if (store.GetCategory(categoryId) is null) return false;
         Save(task with { CategoryId = categoryId }, TaskEventCause.Mail);
         return true;
@@ -871,7 +871,7 @@ public sealed partial class TaskService(TaskStore store, CoreOptions options, Ti
     {
         // Keeping a chased (or Mail-after-Done) task in triage is not acting on the chase: the mark stays until Start, a reply or another action.
         var t = Require(id);
-        var kept = t with { State = TaskState.Active, SnoozedUntil = null, CarriedOverTo = null };
+        var kept = t with { State = TaskState.Active, SnoozedUntil = null, CarriedOverTo = null, NotMine = false, ClosedAt = null };
         if (!(t.State == TaskState.New && t.AskedAgain)) kept = kept with { LastTouchedAt = UtcNow };
         Save(kept, TaskEventCause.Owner);
         return kept;
@@ -945,7 +945,7 @@ public sealed partial class TaskService(TaskStore store, CoreOptions options, Ti
         if (until <= UtcNow) throw new ArgumentOutOfRangeException(nameof(until), "Snooze time must be in the future.");
         return Act(id, t => t with
         {
-            State = TaskState.Snoozed, SnoozedUntil = until, CarriedOverTo = null, OwnerSnoozes = t.OwnerSnoozes + 1,
+            State = TaskState.Snoozed, SnoozedUntil = until, CarriedOverTo = null, NotMine = false, ClosedAt = null, OwnerSnoozes = t.OwnerSnoozes + 1,
         });
     }
 
@@ -976,12 +976,12 @@ public sealed partial class TaskService(TaskStore store, CoreOptions options, Ti
 
     public TaskItem Done(Guid id) => Act(id, t => t with
     {
-        State = TaskState.Done, SnoozedUntil = null, ClosedAt = UtcNow, CarriedOverTo = null, Progress = TaskProgress.None,
+        State = TaskState.Done, SnoozedUntil = null, ClosedAt = UtcNow, CarriedOverTo = null, Progress = TaskProgress.None, NotMine = false,
     });
 
     public TaskItem Drop(Guid id) => Act(id, t => t with
     {
-        State = TaskState.Dropped, SnoozedUntil = null, ClosedAt = UtcNow, CarriedOverTo = null, Progress = TaskProgress.None,
+        State = TaskState.Dropped, SnoozedUntil = null, ClosedAt = UtcNow, CarriedOverTo = null, Progress = TaskProgress.None, NotMine = false,
     });
 
     /// <summary>Drops the task and ignores later asks in the same conversation.</summary>

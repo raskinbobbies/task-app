@@ -19,6 +19,7 @@ public sealed class SentUpdateClassifierTests
 
         Assert.Equal(SentUpdatePrompt.MaxTokens, req.MaxTokens);
         Assert.Equal(140, req.MaxTokens);
+        Assert.Equal(SentUpdatePrompt.DefaultTimeout, req.Timeout);
         Assert.False(string.IsNullOrWhiteSpace(req.Grammar));
         Assert.StartsWith(SentUpdatePrompt.FenceOpen + "\n", req.User);
         Assert.EndsWith("\n" + SentUpdatePrompt.FenceClose, req.User);

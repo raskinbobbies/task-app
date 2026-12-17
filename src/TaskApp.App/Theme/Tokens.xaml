@@ -33,6 +33,7 @@
     <Color x:Key="Light.Accent">#2563EB</Color>
     <Color x:Key="Light.AccentInk">#FFFFFF</Color>
     <Color x:Key="Light.AccentSoft">#EBF2FF</Color>
+    <Color x:Key="Light.AccentBorder">#BFDBFE</Color>
     <Color x:Key="Light.Nudge">#8A5A12</Color>
     <Color x:Key="Light.NudgeSoft">#FEF5E4</Color>
     <Color x:Key="Light.Done">#107C41</Color>
@@ -67,6 +68,7 @@
     <Color x:Key="Dark.Accent">#6EA0FF</Color>
     <Color x:Key="Dark.AccentInk">#141923</Color>
     <Color x:Key="Dark.AccentSoft">#1E2D45</Color>
+    <Color x:Key="Dark.AccentBorder">#2B4366</Color>
     <Color x:Key="Dark.Nudge">#F2C166</Color>
     <Color x:Key="Dark.NudgeSoft">#33291A</Color>
     <Color x:Key="Dark.Done">#6EE7A8</Color>

@@ -111,4 +111,58 @@ public class TaskFoldTests : IDisposable
         Assert.False(_svc.UndoFold(undo));
         Assert.Contains(_svc.History(target.Id), e => e.Kind == TaskEventKind.Comment && e.Text == "Folded: Sub-ask");
     }
+
+    [Fact]
+    public void FoldInto_rejects_folding_across_directions()
+    {
+        var owed = Add("Owed task", srcId: "owed-1");
+        var waiting = Fx.Task("Waiting task", state: TaskState.Active) with { Direction = TaskDirection.Waiting, SourceIds = ["wait-1"] };
+        _store.Save(waiting);
+
+        Assert.Throws<InvalidOperationException>(() => _svc.FoldInto(owed.Id, waiting.Id));
+        Assert.Throws<InvalidOperationException>(() => _svc.FoldInto(waiting.Id, owed.Id));
+    }
+
+    [Fact]
+    public void UndoFold_returns_false_when_moved_source_was_rehomed_by_chained_fold()
+    {
+        var a = Add("Task A", srcId: "src-a");
+        var b = Add("Task B", srcId: "src-b");
+        var c = Add("Task C", srcId: "src-c");
+
+        _clock.Advance(TimeSpan.FromMinutes(5));
+        var undoAB = _svc.FoldInto(a.Id, b.Id);
+        _clock.Advance(TimeSpan.FromMinutes(5));
+        _svc.FoldInto(b.Id, c.Id);
+
+        Assert.False(_svc.UndoFold(undoAB));
+        Assert.Equal(TaskState.Dropped, _svc.Get(a.Id)!.State);
+        Assert.Equal(c.Id, _store.FindBySourceId("src-a")!.Id);
+    }
+
+    [Fact]
+    public void UndoFold_preserves_non_owner_target_updates_and_only_reverts_last_touched()
+    {
+        var source = Add("Sub-ask", srcId: "src-wake", at: Fx.Wed10am.AddHours(-1));
+        var target = Add("Main task", srcId: "tgt-wake", at: Fx.Wed10am.AddHours(-2));
+        var wakeAt = _clock.GetUtcNow().AddHours(2);
+        target = _svc.Snooze(target.Id, wakeAt);
+
+        _clock.Advance(TimeSpan.FromMinutes(10));
+        var undo = _svc.FoldInto(source.Id, target.Id);
+
+        // Non-owner sweep wakes target without bumping LastTouchedAt.
+        _clock.Advance(TimeSpan.FromHours(3));
+        Assert.Equal(1, _svc.WakeSnoozed());
+        Assert.Equal(TaskState.Active, _svc.Get(target.Id)!.State);
+
+        Assert.True(_svc.UndoFold(undo));
+        var afterTarget = _svc.Get(target.Id)!;
+        Assert.Equal(TaskState.Active, afterTarget.State);
+        Assert.Null(afterTarget.SnoozedUntil);
+        Assert.Equal(undo.TargetBefore.LastTouchedAt, afterTarget.LastTouchedAt);
+        Assert.Equal(undo.TargetBefore.NewestSourceAt, afterTarget.NewestSourceAt);
+        Assert.Equal(["tgt-wake"], afterTarget.SourceIds);
+        Assert.Equal(["src-wake"], _svc.Get(source.Id)!.SourceIds);
+    }
 }

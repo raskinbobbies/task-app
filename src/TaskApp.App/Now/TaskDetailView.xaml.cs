@@ -216,6 +216,8 @@ public partial class TaskDetailView : UserControl
     private void OnMoreClick(object sender, RoutedEventArgs e)
     {
         if (Vm is not { } vm) return;
+        if (_moreMenu is { IsOpen: true } prev) prev.IsOpen = false;
+        if (_categoryMenu is { IsOpen: true } cat) cat.IsOpen = false;
         var menu = new ContextMenu { PlacementTarget = MoreButton, Placement = PlacementMode.Bottom };
         if (vm.CanFold)
         {
@@ -225,14 +227,16 @@ public partial class TaskDetailView : UserControl
         }
         if (vm.CanSnooze)
         {
-            var snooze = new MenuItem { Header = "Snooze" };
-            AutomationProperties.SetAutomationId(snooze, "Detail.Snooze");
+            if (menu.Items.Count > 0) menu.Items.Add(new Separator());
+            var heading = new Separator { Tag = "Snooze", Style = (Style)FindResource("Menu.Heading") };
+            AutomationProperties.SetName(heading, "Snooze");
+            menu.Items.Add(heading);
             foreach (var choice in vm.SnoozeChoices)
             {
-                var sub = new MenuItem { Header = choice.Label, Command = vm.SnoozeCommand, CommandParameter = choice };
-                snooze.Items.Add(sub);
+                var item = new MenuItem { Header = choice.Label, Command = vm.SnoozeCommand, CommandParameter = choice };
+                AutomationProperties.SetAutomationId(item, "Detail.Snooze." + choice.Label.Replace(" ", ""));
+                menu.Items.Add(item);
             }
-            menu.Items.Add(snooze);
         }
         if (vm.CanDismiss)
         {
@@ -255,6 +259,9 @@ public partial class TaskDetailView : UserControl
             menu.Items.Add(drop);
         }
         if (menu.Items.Count == 0) return;
+        if (InputManager.Current.MostRecentInputDevice is KeyboardDevice)
+            menu.Opened += (_, _) => menu.Items.OfType<MenuItem>().FirstOrDefault()?.Focus();
+        menu.Closed += (_, _) => { if (ReferenceEquals(_moreMenu, menu)) _moreMenu = null; };
         Shell.HeldKeys.IgnoreRepeats(menu);
         _moreMenu = menu;
         menu.IsOpen = true;
@@ -263,6 +270,8 @@ public partial class TaskDetailView : UserControl
     private void OnCategoryClick(object sender, RoutedEventArgs e)
     {
         if (Vm is not { } vm) return;
+        if (_categoryMenu is { IsOpen: true } prev) prev.IsOpen = false;
+        if (_moreMenu is { IsOpen: true } more) more.IsOpen = false;
         var menu = new ContextMenu { PlacementTarget = CategoryButton, Placement = PlacementMode.Bottom, MaxHeight = 320 };
         foreach (var choice in vm.CategoryChoices)
         {
@@ -281,6 +290,10 @@ public partial class TaskDetailView : UserControl
         var manage = new MenuItem { Header = "Manage categories…", Command = vm.ManageCategoriesCommand };
         AutomationProperties.SetAutomationId(manage, "Detail.Category.Manage");
         menu.Items.Add(manage);
+        if (InputManager.Current.MostRecentInputDevice is KeyboardDevice)
+            menu.Opened += (_, _) =>
+                (menu.Items.OfType<MenuItem>().FirstOrDefault(i => i.IsChecked) ?? menu.Items.OfType<MenuItem>().FirstOrDefault())?.Focus();
+        menu.Closed += (_, _) => { if (ReferenceEquals(_categoryMenu, menu)) _categoryMenu = null; };
         Shell.HeldKeys.IgnoreRepeats(menu);
         _categoryMenu = menu;
         menu.IsOpen = true;

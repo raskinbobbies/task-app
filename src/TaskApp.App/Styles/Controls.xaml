@@ -639,7 +639,7 @@
     <!-- ===== Text box ===== -->
     <!-- Cut, Copy, Paste on every text box: the app's own menu (the stock one is Segoe UI on system grey). The
          implicit ContextMenu and MenuItem styles are found when it opens; the shortcut text comes from the command. -->
-    <ContextMenu x:Key="Menu.Text">
+    <ContextMenu x:Key="Menu.Text" x:Shared="False">
         <MenuItem Command="ApplicationCommands.Cut"/>
         <MenuItem Command="ApplicationCommands.Copy"/>
         <MenuItem Command="ApplicationCommands.Paste"/>

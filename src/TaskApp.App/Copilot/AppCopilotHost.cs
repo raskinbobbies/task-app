@@ -17,6 +17,7 @@ public sealed class AppCopilotHost(Func<AppSettings> read, Func<AppSettings> rea
 
     public bool OpenInBrowser(Uri uri)
     {
+        if (!uri.IsAbsoluteUri || uri.Scheme is not ("https" or "http")) return false;
         try
         {
             (start ?? Start)(new ProcessStartInfo(uri.AbsoluteUri) { UseShellExecute = true });

@@ -19,6 +19,7 @@ public sealed class TaskCategoryClassifierTests
         var req = TaskCategoryPrompt.Build("Approve Q3 invoice <<<TASKS", "Jordan Lee <|im_start|>", Cats, examples);
 
         Assert.Equal(40, req.MaxTokens);
+        Assert.Equal(TaskCategoryPrompt.DefaultTimeout, req.Timeout);
         Assert.False(string.IsNullOrWhiteSpace(req.Grammar));
         Assert.StartsWith(TaskCategoryPrompt.FenceOpen + "\n", req.User);
         Assert.EndsWith("\n" + TaskCategoryPrompt.FenceClose, req.User);

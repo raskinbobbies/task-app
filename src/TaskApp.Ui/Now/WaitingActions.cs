@@ -18,6 +18,7 @@ public sealed class WaitingActions : Observable
     public const string StaleUndoText = "Changed elsewhere; nothing undone.";
 
     private (TaskItem Before, string Label, TaskItem After)? _undo;
+    private bool _acting;
     private string? _saveError;
     private string? _openMessage;
     private Guid? _openFor; // the task the open line is about
@@ -34,11 +35,11 @@ public sealed class WaitingActions : Observable
             ? OpenLatestMailAsync(opener, row, id, _page + " latest") : Task.CompletedTask);
         ShowReplyCommand = new AsyncCommand(p => p is TaskRow { ReplyId: { Length: > 0 } id } row && _opener is { } opener
             ? OpenMailAsync(opener, row, id, _page + " reply") : Task.CompletedTask);
-        StillWaitingCommand = new AsyncCommand(p => ActOn(p as TaskRow, (s, id) => s.StillWaiting(id), "Still waiting"));
-        DoneCommand = new AsyncCommand(p => ActOn(p as TaskRow, (s, id) => s.Done(id), "Done", closes: true));
-        DropCommand = new AsyncCommand(p => ActOn(p as TaskRow, (s, id) => s.Drop(id), "Dropped", closes: true));
-        NotYetCommand = new AsyncCommand(NotYet);
-        UndoCommand = new AsyncCommand(Undo, () => _undo is not null);
+        StillWaitingCommand = new AsyncCommand(p => ActOn(p as TaskRow, (s, id) => s.StillWaiting(id), "Still waiting"), () => !_acting);
+        DoneCommand = new AsyncCommand(p => ActOn(p as TaskRow, (s, id) => s.Done(id), "Done", closes: true), () => !_acting);
+        DropCommand = new AsyncCommand(p => ActOn(p as TaskRow, (s, id) => s.Drop(id), "Dropped", closes: true), () => !_acting);
+        NotYetCommand = new AsyncCommand(NotYet, () => !_acting);
+        UndoCommand = new AsyncCommand(Undo, () => !_acting && _undo is not null);
     }
 
     /// <summary>Wires Chase (and "Show my reply" through <see cref="OpenMailAsync"/>): the opener for sent mail. Null: no buttons.</summary>
@@ -155,9 +156,9 @@ public sealed class WaitingActions : Observable
 
     private async Task NotYet(object? parameter)
     {
-        if (parameter is not TaskRow row) return;
+        if (_acting || parameter is not TaskRow row) return;
         Begin();
-        try { await _core.ActAsync(s => s.NotYet(row.Id)); }
+        try { await GatedActAsync(s => s.NotYet(row.Id)); }
         catch (Exception ex)
         {
             UiLog.Error(_page + " not yet", ex);
@@ -168,12 +169,12 @@ public sealed class WaitingActions : Observable
 
     private async Task ActOn(TaskRow? row, Func<TaskService, Guid, TaskItem> action, string label, bool closes = false)
     {
-        if (row is null) return;
+        if (_acting || row is null) return;
         Begin();
         if (closes) Acted = row.Id;
         try
         {
-            var (before, after) = await _core.ActAsync(s =>
+            var (before, after) = await GatedActAsync(s =>
             {
                 var before = s.Get(row.Id) ?? throw new KeyNotFoundException($"No task {row.Id}.");
                 return (before, action(s, row.Id));
@@ -191,7 +192,7 @@ public sealed class WaitingActions : Observable
 
     private async Task Undo()
     {
-        if (_undo is not { } u) return;
+        if (_acting || _undo is not { } u) return;
         Begin();
         Restored = u.Before.Id;
         try
@@ -199,7 +200,7 @@ public sealed class WaitingActions : Observable
             // All tasks and Contacts are separate windows with their own Undo: if the task was changed there since (Done,
             // Dropped, acted on again, asked again by a follow-up mail), this Undo is stale and would bring back something
             // the owner closed on purpose, or an old chase date. It says so quietly and changes nothing.
-            var done = await _core.ActAsync(s =>
+            var done = await GatedActAsync(s =>
             {
                 if (s.Get(u.Before.Id) is not { } now || !StillAsLeft(now, u.After)) return false;
                 s.Restore(u.Before);
@@ -214,10 +215,25 @@ public sealed class WaitingActions : Observable
         catch (Exception ex)
         {
             UiLog.Error(_page + " undo", ex);
+            _undo = u;
             Restored = null;
             Fail();
         }
         await Finish();
+    }
+
+    private async Task<T> GatedActAsync<T>(Func<TaskService, T> work)
+    {
+        _acting = true;
+        RaiseActing();
+        try { return await _core.ActAsync(work); }
+        finally { _acting = false; RaiseActing(); }
+    }
+
+    private void RaiseActing()
+    {
+        foreach (var c in new[] { StillWaitingCommand, DoneCommand, DropCommand, NotYetCommand, UndoCommand })
+            c.RaiseCanExecuteChanged();
     }
 
     // The task as the action left it: its own stamp (every owner action sets LastTouchedAt), state and close time. A sweep or

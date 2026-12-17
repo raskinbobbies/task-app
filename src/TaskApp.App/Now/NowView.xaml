@@ -56,26 +56,23 @@
                        AutomationProperties.LiveSetting="Assertive"/>
         </Border>
 
-        <!-- Narrow: header docked Top. Wide: moved into WideHeaderHost inside the centered 680 px column. -->
+        <!-- Narrow: header docked Top. Wide: moved into WideHeaderHost inside the centered canvas column. -->
         <Grid x:Name="NarrowHeaderHost" DockPanel.Dock="Top" KeyboardNavigation.TabIndex="2">
-            <!-- For 6 s after an action, "Done · Undo" sits beside "Now", so nothing below moves. -->
-            <Grid x:Name="HeaderBar" Margin="0,0,0,12" MinHeight="28">
-                <StackPanel Orientation="Horizontal">
-                    <TextBlock x:Name="NowHeading" Style="{StaticResource Text.Label}" Text="Now" VerticalAlignment="Center"/>
-                    <StackPanel Orientation="Horizontal" Margin="12,0,0,0" Visibility="{Binding HasUndo, Converter={StaticResource Show}}">
-                        <TextBlock x:Name="UndoText" Text="{Binding UndoLabel, StringFormat='{}{0} ·'}" VerticalAlignment="Center"
-                                   Foreground="{DynamicResource Brush.Muted}" FontSize="{DynamicResource Font.Small}" LineHeight="{DynamicResource Line.Small}"
-                                   AutomationProperties.LiveSetting="Polite"/>
-                        <Button Style="{StaticResource Button.Link}" Content="Undo" ToolTip="Undo (U)" AutomationProperties.AutomationId="Now.Undo" Command="{Binding UndoCommand}" Margin="-4,0,0,0"
-                                AutomationProperties.Name="{Binding UndoLabel, StringFormat='Undo {0}'}"/>
-                    </StackPanel>
+            <!-- Slim top utility bar: Undo on the left (for 6 s after an action), quiet Triage (when empty), Refresh and Menu on the right. -->
+            <Grid x:Name="HeaderBar" Margin="0,0,0,8" MinHeight="28">
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Visibility="{Binding HasUndo, Converter={StaticResource Show}}">
+                    <TextBlock x:Name="UndoText" Text="{Binding UndoLabel, StringFormat='{}{0} ·'}" VerticalAlignment="Center"
+                               Foreground="{DynamicResource Brush.Muted}" FontSize="{DynamicResource Font.Small}" LineHeight="{DynamicResource Line.Small}"
+                               AutomationProperties.LiveSetting="Polite"/>
+                    <Button Style="{StaticResource Button.Link}" Content="Undo" ToolTip="Undo (U)" AutomationProperties.AutomationId="Now.Undo" Command="{Binding UndoCommand}" Margin="-4,0,0,0"
+                            AutomationProperties.Name="{Binding UndoLabel, StringFormat='Undo {0}'}"/>
                 </StackPanel>
                 <StackPanel x:Name="HeaderRight" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,0,-6,0">
-                    <!-- Always shown in idle Now: "N to triage" when items wait, else a quiet "Triage" button (opens Triage + Ask Copilot). -->
+                    <!-- Quiet Triage / Ask Copilot button when TriageCount == 0 (when items wait, the triage banner above the hero card takes over). -->
                     <Border x:Name="TriageLinkHost" Margin="0,0,4,0" VerticalAlignment="Center">
                         <Button x:Name="TriageButton" Style="{StaticResource Button.Link}" ui:ButtonIcon.Data="{StaticResource Icon.Inbox}"
                                 AutomationProperties.AutomationId="Header.Triage"
-                                Command="{Binding OpenTriageCommand}" Content="{Binding TriageText}" ToolTip="Triage (T)"
+                                Command="{Binding OpenTriageCommand}" Content="{Binding TriageText}" ToolTip="Triage &amp; Ask Copilot (T)"
                                 Visibility="{Binding ShowTriageLink, Converter={StaticResource Show}}"
                                 AutomationProperties.Name="{Binding TriageSpoken}"/>
                     </Border>
@@ -128,6 +125,64 @@
             <TextBlock x:Name="StatusText" Style="{StaticResource Text.Error}" Text="{Binding Status}" Margin="0,0,0,8"
                        AutomationProperties.LiveSetting="Assertive"
                        Visibility="{Binding HasStatus, Converter={StaticResource Show}}"/>
+
+            <!-- Prominent cobalt-tinted Triage banner directly above the Hero card whenever new asks wait. -->
+            <Border x:Name="TriageBanner"
+                    AutomationProperties.AutomationId="Now.TriageBanner"
+                    KeyboardNavigation.TabIndex="1"
+                    Margin="0,0,0,16"
+                    Padding="12,10"
+                    CornerRadius="10"
+                    BorderThickness="1"
+                    Visibility="{Binding ShowTriageBanner, Converter={StaticResource Show}}">
+                <Border.Style>
+                    <Style TargetType="Border">
+                        <Setter Property="Background" Value="{DynamicResource Brush.AccentSoft}"/>
+                        <Setter Property="BorderBrush" Value="{DynamicResource Brush.AccentBorder}"/>
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding Path=(SystemParameters.HighContrast)}" Value="True">
+                                <Setter Property="BorderBrush" Value="{DynamicResource Brush.Accent}"/>
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </Border.Style>
+                <DockPanel>
+                    <Button x:Name="TriageBannerButton"
+                            DockPanel.Dock="Right"
+                            Style="{StaticResource Button.Primary}"
+                            Content="Review →"
+                            Command="{Binding OpenTriageCommand}"
+                            ToolTip="Review triage queue (T)"
+                            AutomationProperties.AutomationId="Now.Triage"
+                            AutomationProperties.Name="{Binding TriageSpoken}"
+                            VerticalAlignment="Center"
+                            MinHeight="30"
+                            Padding="12,5"
+                            Margin="12,0,0,0"/>
+                    <ui:Icon DockPanel.Dock="Left"
+                             Data="{StaticResource Icon.Mail}"
+                             Size="16"
+                             Foreground="{DynamicResource Brush.Accent}"
+                             VerticalAlignment="Center"
+                             Margin="0,0,10,0"/>
+                    <StackPanel VerticalAlignment="Center">
+                        <TextBlock Text="{Binding TriageBannerTitle}"
+                                   AutomationProperties.AutomationId="Now.TriageBannerTitle"
+                                   FontSize="{DynamicResource Font.Small}"
+                                   LineHeight="{DynamicResource Line.Small}"
+                                   FontWeight="SemiBold"
+                                   Foreground="{DynamicResource Brush.Ink}"
+                                   TextTrimming="CharacterEllipsis"/>
+                        <TextBlock Text="{Binding TriageBannerSenders}"
+                                   AutomationProperties.AutomationId="Now.TriageBannerSenders"
+                                   FontSize="{DynamicResource Font.Caption}"
+                                   LineHeight="{DynamicResource Line.Caption}"
+                                   Foreground="{DynamicResource Brush.Muted}"
+                                   TextTrimming="CharacterEllipsis"
+                                   Visibility="{Binding HasTriageBannerSenders, Converter={StaticResource Show}}"/>
+                    </StackPanel>
+                </DockPanel>
+            </Border>
 
             <!-- Load failed: the card is replaced, never "Nothing to do" with an error. -->
             <Grid KeyboardNavigation.TabIndex="1" Visibility="{Binding ShowLoadError, Converter={StaticResource Show}}">

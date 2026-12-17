@@ -147,6 +147,34 @@ public sealed class DoneForNowViewTests
         Assert.Equal("Not for me · ", vm.UndoText);
     });
 
+    [Fact]
+    public void TaskDetailView_More_menu_flattens_Snooze_choices_without_submenu() => RunAsync(async () =>
+    {
+        var (core, store, clock) = MakeCore();
+        var item = SaveTask(store, "Owed detail task");
+        var vm = new TaskDetailViewModel(core, clock);
+        var view = new TaskDetailView { DataContext = vm };
+        await vm.OpenAsync(item.Id);
+        Measure(view);
+
+        var more = FindById<Button>(view, "Detail.More");
+        more.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+
+        var menuField = typeof(TaskDetailView).GetField("_moreMenu", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+        var menu = Assert.IsType<ContextMenu>(menuField.GetValue(view));
+        try
+        {
+            Assert.Contains(menu.Items.OfType<Separator>(), s => Equals(s.Tag, "Snooze"));
+            var snoozeItems = menu.Items.OfType<MenuItem>().Where(m => ReferenceEquals(m.Command, vm.SnoozeCommand)).ToList();
+            Assert.Equal(vm.SnoozeChoices.Count, snoozeItems.Count);
+            Assert.All(menu.Items.OfType<MenuItem>(), m => Assert.Empty(m.Items));
+        }
+        finally
+        {
+            menu.IsOpen = false;
+        }
+    });
+
     private sealed class FakeSource(Visual root) : PresentationSource
     {
         public override Visual RootVisual { get => root; set { } }

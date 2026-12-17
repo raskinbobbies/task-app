@@ -309,15 +309,23 @@ public class ReadmeScreenshotsTests
 
         private void SeedNewTriageItems(int count)
         {
+            var senders = new (string Name, string Address)[]
+            {
+                ("Sam Patel", "sam.patel@example.com"),
+                ("Jordan Lee", "jordan.lee@example.com"),
+                ("Priya Nair", "priya.nair@example.com"),
+                ("Maya Lin", "maya.lin@example.com"),
+            };
             for (var i = 1; i <= count; i++)
             {
-                var at = _now.AddHours(-i);
+                var sender = senders[(i - 1) % senders.Length];
+                var at = _now.AddHours(-(count - i + 1));
                 Store.Save(new TaskItem
                 {
                     Id = Guid.NewGuid(),
                     Summary = $"Review incoming draft {i}",
-                    Requester = "Jordan Lee",
-                    RequesterAddress = "jordan.lee@example.com",
+                    Requester = sender.Name,
+                    RequesterAddress = sender.Address,
                     SourceKind = SourceKind.Email,
                     SourceIds = [$"new-{i}"],
                     CreatedAt = at,

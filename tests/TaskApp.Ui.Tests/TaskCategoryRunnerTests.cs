@@ -61,7 +61,12 @@ public sealed class TaskCategoryRunnerTests : IAsyncLifetime
         _host.Start();
         var changesBefore = Volatile.Read(ref _changes);
 
+        // Task ingested before the model loads is deferred (HasModel == false) and classified once LoadModelAsync finishes.
         var incoming = IngestTask("m-new", "Pay vendor invoice");
+        await Task.Delay(50);
+        Assert.Null(_core.Service.Get(incoming.Id)!.CategoryId);
+
+        await _host.LoadModelAsync(() => new StubExtractor());
         await Patience.UntilAsync(() => _core.Service.Get(incoming.Id)!.CategoryId == finance.Id, "auto-categorized");
         Assert.True(Volatile.Read(ref _changes) > changesBefore);
         Assert.Contains("Approve Q1 budget", seenRequest!.User);
@@ -103,12 +108,12 @@ public sealed class TaskCategoryRunnerTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Skips_cleanly_when_no_categories_paused_or_model_unloaded()
+    public async Task Defers_when_paused_and_processes_once_allowed_without_double_evaluating_policy()
     {
         var seen = new ConcurrentBag<string>();
         var generator = new StubTryGenerator((req, _) => { seen.Add(req.User); return new(TryGenerateStatus.ModelUnavailable); });
         var policy = new TogglePolicy(true);
-        _runner = new TaskCategoryRunner(_core, new TaskCategoryClassifier(() => generator), policy);
+        _runner = new TaskCategoryRunner(_core, new TaskCategoryClassifier(() => generator), policy, retryDelay: TimeSpan.FromMilliseconds(25));
         _runner.Start();
 
         var t1 = IngestTask("m-nocats", "Review slides");
@@ -120,14 +125,24 @@ public sealed class TaskCategoryRunnerTests : IAsyncLifetime
         _core.Service.AddCategory("Finance");
         var t2 = IngestTask("m-paused", "Approve invoice");
         Assert.True(_runner.Enqueue(t2));
-        await Patience.UntilAsync(() => _runner.Enqueue(t2), "drained while paused");
+        await Task.Delay(80);
         Assert.Empty(seen);
+        Assert.False(_runner.Enqueue(t2)); // still deferred in queue, not discarded
 
         policy.Allowed = true;
-        var t3 = IngestTask("m-unloaded", "Approve Q2 budget");
-        Assert.True(_runner.Enqueue(t3));
-        await Patience.UntilAsync(() => seen.Any(u => u.Contains("Approve Q2 budget", StringComparison.Ordinal)), "unloaded attempt ran");
-        Assert.Null(_core.Service.Get(t3.Id)!.CategoryId);
+        _runner.Trigger();
+        await Patience.UntilAsync(() => seen.Any(u => u.Contains("Approve invoice", StringComparison.Ordinal)), "deferred task ran once allowed");
+        Assert.Null(_core.Service.Get(t2.Id)!.CategoryId);
+
+        // StopAsync is idempotent and disposes internal signal cleanly.
+        await _runner.StopAsync();
+        await _runner.StopAsync();
+    }
+
+    private sealed class StubExtractor : IAskExtractor
+    {
+        public Task<ExtractionResult> ExtractAsync(SourceMessage message, CancellationToken cancellationToken) =>
+            Task.FromResult(new ExtractionResult(message.SourceId, ExtractionStatus.Completed, []));
     }
 
     private sealed class TogglePolicy(bool allowed) : IRunPolicy

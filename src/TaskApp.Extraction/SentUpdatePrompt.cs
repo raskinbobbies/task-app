@@ -54,6 +54,7 @@ public static partial class SentUpdatePrompt
     public const int MaxHeaderChars = 200;
     public const int MaxSummaryChars = 140;
     public const int MaxTokens = 140;
+    public static readonly TimeSpan DefaultTimeout = TimeSpan.FromSeconds(20);
 
     private const string System = $"""
         You classify an email reply the user sent against one of their open work tasks.
@@ -91,7 +92,7 @@ public static partial class SentUpdatePrompt
             sb.Append("Cc: ").Append(cc).Append('\n');
         sb.Append("Body:\n").Append(CleanBody(sentBody)).Append('\n');
         sb.Append(FenceClose);
-        return new GenerationRequest(System, sb.ToString(), OutputGrammar, MaxTokens);
+        return new GenerationRequest(System, sb.ToString(), OutputGrammar, MaxTokens) { Timeout = DefaultTimeout };
     }
 
     /// <summary>

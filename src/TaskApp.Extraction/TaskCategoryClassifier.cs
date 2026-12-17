@@ -20,6 +20,7 @@ public static partial class TaskCategoryPrompt
     public const int MaxExamples = 12;
     public const int MaxFieldChars = 160;
     public const int MaxTokens = 40;
+    public static readonly TimeSpan DefaultTimeout = TimeSpan.FromSeconds(20);
 
     private const string System = $"""
         You sort an incoming work task into one of the user's categories.
@@ -63,7 +64,7 @@ public static partial class TaskCategoryPrompt
         sb.Append("Task:\nSummary: ").Append(Clean(summary)).Append('\n');
         if (Clean(requester) is { Length: > 0 } req) sb.Append("From: ").Append(req).Append('\n');
         sb.Append(FenceClose);
-        return new GenerationRequest(System, sb.ToString(), OutputGrammar, MaxTokens);
+        return new GenerationRequest(System, sb.ToString(), OutputGrammar, MaxTokens) { Timeout = DefaultTimeout };
     }
 
     public static Guid? Parse(string? raw, IReadOnlyList<TaskCategory> categories)

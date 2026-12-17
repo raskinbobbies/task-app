@@ -33,33 +33,41 @@ public sealed class OutlookMailOpener : IMailOpener
     private static readonly string[] ExtraTableColumns = ["ReceivedTime", "SentOn", "StoreID", PrDeliveryTime, PrMessageFlags, PrParentEntryId];
     private static readonly string[] PrimaryDateColumns = ["ReceivedTime", PrDeliveryTime, "SentOn"];
     private static readonly string[] FallbackDateColumns = ["CreationTime", "LastModificationTime"];
-    private readonly Func<Func<object, MailOpenResult>, CancellationToken, TimeSpan, Task<MailOpenResult>> _run;
+    private readonly Func<Func<object, CancellationToken, MailOpenResult>, CancellationToken, TimeSpan, Task<MailOpenResult>> _run;
     private readonly Action _allowForeground;
     private readonly TimeSpan _timeout;
     private readonly Action<string> _log; // the app log: HRESULTs and error types only, never mail data
+    private readonly TimeZoneInfo _zone;
 
-    public OutlookMailOpener(OutlookConnection outlook, TimeSpan? timeout = null, Action<string>? log = null)
-        : this((work, ct, limit) => outlook.InvokeAsync(app => work((object)app), ct, limit, urgent: true), AllowForeground, timeout, log)
+    public OutlookMailOpener(OutlookConnection outlook, TimeSpan? timeout = null, Action<string>? log = null, TimeZoneInfo? zone = null)
+        : this((work, ct, limit) => outlook.InvokeAsync((app, token) => work((object)app, token), ct, limit, urgent: true), AllowForeground, timeout, log, zone)
     {
     }
 
     /// <summary>For tests: <paramref name="run"/> stands in for the Outlook thread (it gets the work, the token and the limit).</summary>
     public OutlookMailOpener(Func<Func<object, MailOpenResult>, CancellationToken, TimeSpan, Task<MailOpenResult>> run,
-        Action? allowForeground = null, TimeSpan? timeout = null, Action<string>? log = null)
+        Action? allowForeground = null, TimeSpan? timeout = null, Action<string>? log = null, TimeZoneInfo? zone = null)
+        : this((work, ct, limit) => run(app => work(app, ct), ct, limit), allowForeground, timeout, log, zone)
+    {
+    }
+
+    private OutlookMailOpener(Func<Func<object, CancellationToken, MailOpenResult>, CancellationToken, TimeSpan, Task<MailOpenResult>> run,
+        Action? allowForeground, TimeSpan? timeout, Action<string>? log, TimeZoneInfo? zone)
     {
         _run = run;
         _allowForeground = allowForeground ?? (() => { });
         _timeout = timeout ?? DefaultTimeout;
         _log = log ?? (_ => { });
+        _zone = zone ?? TimeZoneInfo.Local;
     }
 
     public Task<MailOpenResult> OpenAsync(string entryId, CancellationToken cancellationToken) =>
-        RunOpenAsync(entryId, app => Display(app, entryId), "outlook open", cancellationToken);
+        RunOpenAsync(entryId, (app, _) => Display(app, entryId), "outlook open", cancellationToken);
 
     public Task<MailOpenResult> OpenLatestInThreadAsync(string entryId, CancellationToken cancellationToken) =>
-        RunOpenAsync(entryId, app => DisplayLatest(app, entryId), "outlook open latest", cancellationToken);
+        RunOpenAsync(entryId, (app, ct) => DisplayLatest(app, entryId, ct), "outlook open latest", cancellationToken);
 
-    private async Task<MailOpenResult> RunOpenAsync(string entryId, Func<object, MailOpenResult> work, string label, CancellationToken cancellationToken)
+    private async Task<MailOpenResult> RunOpenAsync(string entryId, Func<object, CancellationToken, MailOpenResult> work, string label, CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(entryId)) return MailOpenResult.NotFound;
         try
@@ -103,7 +111,7 @@ public sealed class OutlookMailOpener : IMailOpener
     }
 
     /// <summary>STA thread only: opens the newest mail in <paramref name="entryId"/>'s conversation, falling back to the item itself.</summary>
-    private MailOpenResult DisplayLatest(dynamic app, string entryId)
+    private MailOpenResult DisplayLatest(dynamic app, string entryId, CancellationToken cancellationToken)
     {
         object? ns = null, item = null, latestItem = null;
         try
@@ -119,7 +127,7 @@ public sealed class OutlookMailOpener : IMailOpener
             if (item is null) return MailOpenResult.NotFound;
 
             var target = item;
-            var latest = FindLatestEntryId(ns!, item);
+            var latest = FindLatestEntryId(ns!, item, cancellationToken);
             var fellBack = false;
             if (!string.IsNullOrEmpty(latest.EntryId) && !string.Equals(latest.EntryId, entryId, StringComparison.OrdinalIgnoreCase))
             {
@@ -173,16 +181,16 @@ public sealed class OutlookMailOpener : IMailOpener
         catch (Exception e) when (Com.IsLookupError(e)) { return null; }
     }
 
-    private static LatestMatch FindLatestEntryId(object ns, object item)
+    private LatestMatch FindLatestEntryId(object ns, object item, CancellationToken cancellationToken)
     {
         var deletedItemsEntryId = TryGetDeletedItemsEntryId(ns);
-        var convMatch = FindLatestFromConversation(item, deletedItemsEntryId);
+        var convMatch = FindLatestFromConversation(item, deletedItemsEntryId, cancellationToken);
         if (convMatch.RowCount > 1) return convMatch;
 
         var conversationId = TryGetMember(() => ((dynamic)item).ConversationID) as string;
         if (string.IsNullOrWhiteSpace(conversationId)) return convMatch;
 
-        var folderMatch = FindLatestByConversationId(ns, conversationId, deletedItemsEntryId);
+        var folderMatch = FindLatestByConversationId(ns, conversationId, deletedItemsEntryId, cancellationToken);
         if (folderMatch.RowCount == 0) return convMatch;
 
         var totalRows = convMatch.RowCount + folderMatch.RowCount;
@@ -202,7 +210,7 @@ public sealed class OutlookMailOpener : IMailOpener
             : new LatestMatch(null, null, DateTime.MinValue, totalRows);
     }
 
-    private static LatestMatch FindLatestFromConversation(object item, string? deletedItemsEntryId)
+    private LatestMatch FindLatestFromConversation(object item, string? deletedItemsEntryId, CancellationToken cancellationToken)
     {
         object? conv = null, table = null;
         try
@@ -215,7 +223,7 @@ public sealed class OutlookMailOpener : IMailOpener
             catch (COMException e) when (!Com.IsFatal(e)) { return default; }
             if (table is null) return default;
 
-            return ReadLatestFromTable(table, deletedItemsEntryId, defaultStoreId: null);
+            return ReadLatestFromTable(table, deletedItemsEntryId, defaultStoreId: null, cancellationToken);
         }
         finally
         {
@@ -224,11 +232,11 @@ public sealed class OutlookMailOpener : IMailOpener
         }
     }
 
-    private static LatestMatch FindLatestByConversationId(object ns, string conversationId, string? deletedItemsEntryId)
+    private LatestMatch FindLatestByConversationId(object ns, string conversationId, string? deletedItemsEntryId, CancellationToken cancellationToken)
     {
         var filter = BuildConversationFilter(conversationId);
-        var inbox = FindLatestFromFolder(ns, OlFolderInbox, filter, deletedItemsEntryId);
-        var sent = FindLatestFromFolder(ns, OlFolderSentMail, filter, deletedItemsEntryId);
+        var inbox = FindLatestFromFolder(ns, OlFolderInbox, filter, deletedItemsEntryId, cancellationToken);
+        var sent = FindLatestFromFolder(ns, OlFolderSentMail, filter, deletedItemsEntryId, cancellationToken);
         var totalRows = inbox.RowCount + sent.RowCount;
 
         if (string.IsNullOrEmpty(inbox.EntryId))
@@ -241,7 +249,7 @@ public sealed class OutlookMailOpener : IMailOpener
             : inbox with { RowCount = totalRows };
     }
 
-    private static LatestMatch FindLatestFromFolder(object ns, int folderType, string filter, string? deletedItemsEntryId)
+    private LatestMatch FindLatestFromFolder(object ns, int folderType, string filter, string? deletedItemsEntryId, CancellationToken cancellationToken)
     {
         object? folder = null, table = null;
         try
@@ -255,9 +263,9 @@ public sealed class OutlookMailOpener : IMailOpener
             catch (Exception e) when (IsRowLookupError(e)) { table = null; }
 
             if (table is not null)
-                return ReadLatestFromTable(table, deletedItemsEntryId, folderStoreId);
+                return ReadLatestFromTable(table, deletedItemsEntryId, folderStoreId, cancellationToken);
 
-            return ReadLatestFromRestrictedItems(folder, filter, folderStoreId);
+            return ReadLatestFromRestrictedItems(folder, filter, folderStoreId, cancellationToken);
         }
         finally
         {
@@ -266,7 +274,7 @@ public sealed class OutlookMailOpener : IMailOpener
         }
     }
 
-    private static LatestMatch ReadLatestFromTable(object table, string? deletedItemsEntryId, string? defaultStoreId)
+    private LatestMatch ReadLatestFromTable(object table, string? deletedItemsEntryId, string? defaultStoreId, CancellationToken cancellationToken)
     {
         object? columns = null;
         var addedColumns = new List<object>(ExtraTableColumns.Length);
@@ -292,8 +300,9 @@ public sealed class OutlookMailOpener : IMailOpener
             var rowCount = 0;
             try
             {
-                while (!(bool)((dynamic)table).EndOfTable)
+                while (rowCount < MaxFallbackItems && !(bool)((dynamic)table).EndOfTable)
                 {
+                    cancellationToken.ThrowIfCancellationRequested();
                     object? row = null;
                     try
                     {
@@ -338,7 +347,7 @@ public sealed class OutlookMailOpener : IMailOpener
         }
     }
 
-    private static LatestMatch ReadLatestFromRestrictedItems(object folder, string filter, string? defaultStoreId)
+    private LatestMatch ReadLatestFromRestrictedItems(object folder, string filter, string? defaultStoreId, CancellationToken cancellationToken)
     {
         object? items = null, restricted = null, cur = null;
         try
@@ -359,6 +368,7 @@ public sealed class OutlookMailOpener : IMailOpener
 
             while (cur is not null && rowCount < MaxFallbackItems)
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 rowCount++;
                 var messageClass = TryGetMember(() => ((dynamic)cur).MessageClass) as string;
                 var isMail = string.IsNullOrEmpty(messageClass)
@@ -413,8 +423,8 @@ public sealed class OutlookMailOpener : IMailOpener
 
     private static bool IsDraftItem(object item)
     {
-        if (TryGetMember(() => ((dynamic)item).Sent) is false)
-            return true;
+        if (TryGetMember(() => ((dynamic)item).Sent) is bool sent)
+            return !sent;
 
         object? accessor = null;
         try
@@ -471,16 +481,24 @@ public sealed class OutlookMailOpener : IMailOpener
         _ => null,
     };
 
-    private static DateTime? RowDate(object row, string column) => NormalizeDate(RowValue(row, column));
+    private DateTime? RowDate(object row, string column) =>
+        NormalizeDate(RowValue(row, column), isUtcColumn: string.Equals(column, PrDeliveryTime, StringComparison.OrdinalIgnoreCase));
 
-    private static DateTime? NormalizeDate(object? value) => value switch
+    private DateTime? NormalizeDate(object? value, bool isUtcColumn) => value switch
     {
-        DateTime { Year: > 1601 and < 4501 } dt => dt.Kind == DateTimeKind.Local ? dt.ToUniversalTime() : dt,
+        DateTime { Year: > 1601 and < 4501 } dt => dt.Kind switch
+        {
+            DateTimeKind.Utc => dt,
+            DateTimeKind.Local => dt.ToUniversalTime(),
+            _ => isUtcColumn
+                ? DateTime.SpecifyKind(dt, DateTimeKind.Utc)
+                : DeliveryTime.FromLocal(dt, _zone).UtcDateTime,
+        },
         DateTimeOffset { Year: > 1601 and < 4501 } dto => dto.UtcDateTime,
         _ => null,
     };
 
-    private static DateTime RowTimestamp(object row)
+    private DateTime RowTimestamp(object row)
     {
         DateTime? best = null;
         foreach (var col in PrimaryDateColumns)
@@ -498,18 +516,18 @@ public sealed class OutlookMailOpener : IMailOpener
         return DateTime.MinValue;
     }
 
-    private static DateTime ItemTimestamp(object item)
+    private DateTime ItemTimestamp(object item)
     {
         DateTime? best = null;
-        if (NormalizeDate(TryGetMember(() => ((dynamic)item).ReceivedTime)) is { } received && (best is null || received > best.Value))
+        if (NormalizeDate(TryGetMember(() => ((dynamic)item).ReceivedTime), isUtcColumn: false) is { } received && (best is null || received > best.Value))
             best = received;
-        if (NormalizeDate(TryGetMember(() => ((dynamic)item).SentOn)) is { } sent && (best is null || sent > best.Value))
+        if (NormalizeDate(TryGetMember(() => ((dynamic)item).SentOn), isUtcColumn: false) is { } sent && (best is null || sent > best.Value))
             best = sent;
         if (best is not null) return best.Value;
 
-        if (NormalizeDate(TryGetMember(() => ((dynamic)item).CreationTime)) is { } created)
+        if (NormalizeDate(TryGetMember(() => ((dynamic)item).CreationTime), isUtcColumn: false) is { } created)
             return created;
-        if (NormalizeDate(TryGetMember(() => ((dynamic)item).LastModificationTime)) is { } modified)
+        if (NormalizeDate(TryGetMember(() => ((dynamic)item).LastModificationTime), isUtcColumn: false) is { } modified)
             return modified;
         return DateTime.MinValue;
     }

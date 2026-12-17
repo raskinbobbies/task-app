@@ -384,8 +384,10 @@ public sealed partial class AllTasksViewModel : Observable
         Raise(nameof(SearchText));
         Raise(nameof(HasSearch));
         ClearSearchCommand.RaiseCanExecuteChanged();
-        _typing?.Cancel();
+        var previous = _typing;
         var typing = _typing = new CancellationTokenSource();
+        previous?.Cancel();
+        previous?.Dispose();
         try
         {
             if (HasSearch) await Task.Delay(_debounce, typing.Token);

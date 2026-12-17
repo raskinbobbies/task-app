@@ -33,7 +33,9 @@ public class WideNowTests
         var column = t.Find<FrameworkElement>(null, "ContentColumn");
         Assert.Equal(WideLayout.NowCanvas, column.ActualWidth, 0.5);
 
-        // Clean top bar: Triage button in header before Refresh and Menu; Quick wins and footer hint gone.
+        // Clean top bar: no redundant "Now" heading; quiet Triage button in header before Refresh and Menu when triage is empty.
+        Assert.Null(t.Window.NowView.FindName("NowHeading"));
+        Assert.False(t.Window.NowView.FindName("TriageBanner") is UIElement { IsVisible: true });
         var triage = t.Find<Button>("Header.Triage");
         var refresh = t.Find<Button>("Header.Refresh");
         var menu = t.Find<Button>("Header.Menu");
@@ -57,6 +59,38 @@ public class WideNowTests
         var card = t.Find<FrameworkElement>(null, "Card");
         var left = t.Find<FrameworkElement>(null, "LeftStack");
         Assert.Equal(t.At(left).X, t.At(card).X, 0.5);
+    });
+
+    [Fact]
+    public void Triage_banner_appears_above_hero_card_when_items_wait_and_hides_header_link() => Run(async t =>
+    {
+        t.Add(2);
+        var at = DateTimeOffset.UtcNow.AddHours(-2);
+        foreach (var (name, i) in new[] { ("Sam Patel", 1), ("Jordan Lee", 2), ("Priya Nair", 3), ("Maya Lin", 4) })
+        {
+            t.Store.Save(new TaskItem
+            {
+                Id = Guid.NewGuid(), Summary = $"Incoming ask {i}", Requester = name,
+                SourceKind = SourceKind.Email, SourceIds = [$"triage-{i}"],
+                CreatedAt = at.AddMinutes(i), AskedAt = at.AddMinutes(i), LastTouchedAt = at.AddMinutes(i),
+                State = TaskState.New,
+            }, TaskEventCause.Mail, at.AddMinutes(i));
+        }
+
+        await t.Show(1440, 800);
+
+        // Banner is visible directly above the hero card; redundant header triage link is hidden.
+        var banner = t.Find<Border>("Now.TriageBanner");
+        var card = t.Find<FrameworkElement>(null, "Card");
+        Assert.True(t.At(banner).Y < t.At(card).Y);
+        Assert.Equal(t.At(card).X, t.At(banner).X, 0.5);
+        Assert.Equal("4 new asks to triage", t.Find<TextBlock>("Now.TriageBannerTitle").Text);
+        Assert.Equal("from Sam Patel, Jordan Lee, +2", t.Find<TextBlock>("Now.TriageBannerSenders").Text);
+
+        var review = t.Find<Button>("Now.Triage");
+        Assert.Equal("Review →", review.Content);
+        Assert.Same(t.Vm.OpenTriageCommand, review.Command);
+        Assert.DoesNotContain(t.Visible<Button>(), b => AutomationProperties.GetAutomationId(b) == "Header.Triage");
     });
 
     [Fact]

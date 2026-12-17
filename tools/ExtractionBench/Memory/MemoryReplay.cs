@@ -149,7 +149,7 @@ internal static class MemoryReplay
             return new ReplayNote(MemoryReport.KindName(f.Kind), contact, topic, MemoryReport.KeyOf(MemoryReport.KindName(f.Kind), contact, topic),
                 e.Evidence.Select(x => byId[x.TaskId]).Distinct().Order(StringComparer.Ordinal).ToList());
         }).ToList();
-        var acted = tasks.Count(t => t.State is TaskState.Done or TaskState.Dropped || t.ModelEffort is not null);
+        var acted = tasks.Count(t => t.State == TaskState.Done || (t.State == TaskState.Dropped && t.NotMine) || t.ModelEffort is not null);
         return new ReplayResult(notes, passes, log, acted, memory.SelectActed().Count, batches);
     }
 

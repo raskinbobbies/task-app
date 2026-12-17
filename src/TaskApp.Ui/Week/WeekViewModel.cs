@@ -246,8 +246,10 @@ public sealed class WeekViewModel : Observable
     {
         var to = Math.Clamp(_weeksBack + by, 0, _maxBack);
         if (to == _weeksBack) return;
-        _stepping?.Cancel();
+        var previous = _stepping;
         var stepping = _stepping = new CancellationTokenSource();
+        previous?.Cancel();
+        previous?.Dispose();
         (_weeksBack, _loaded) = (to, false);
         _seq++; // a read for the week we left must not land
         Show();

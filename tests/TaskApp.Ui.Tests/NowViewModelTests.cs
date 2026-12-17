@@ -684,6 +684,7 @@ public class NowViewModelTests : IDisposable
         await vm.RefreshAsync();
 
         Assert.True(vm.ShowTriageLink);
+        Assert.False(vm.ShowTriageBanner);
         Assert.Equal("Triage", vm.TriageText);
         Assert.Equal("Open triage", vm.TriageSpoken);
         Assert.Equal(NowKey.Triage, vm.MapKey('t', true, false));
@@ -692,6 +693,44 @@ public class NowViewModelTests : IDisposable
         vm.AskCopilotRequested += id => askId = id;
         await vm.OpenAskCopilotCommand.ExecuteAsync();
         Assert.Equal(task.Id, askId);
+    }
+
+    [Fact]
+    public async Task Triage_banner_shows_count_and_distinct_sender_preview_and_replaces_header_link()
+    {
+        _h.Add("Active task");
+        var vm = Vm();
+        await vm.RefreshAsync();
+        Assert.False(vm.ShowTriageBanner);
+        Assert.True(vm.ShowTriageLink);
+        Assert.False(vm.HasTriageBannerSenders);
+
+        _h.Add("Ask 1", TaskState.New, requester: "Sam Patel", daysAgo: 5);
+        await vm.RefreshAsync();
+        Assert.True(vm.ShowTriageBanner);
+        Assert.False(vm.ShowTriageLink);
+        Assert.Equal("1 new ask to triage", vm.TriageBannerTitle);
+        Assert.Equal("from Sam Patel", vm.TriageBannerSenders);
+        Assert.True(vm.HasTriageBannerSenders);
+
+        // Duplicate requester is deduplicated; second distinct requester joins the list.
+        _h.Add("Ask 2", TaskState.New, requester: "sam patel", daysAgo: 4);
+        _h.Add("Ask 3", TaskState.New, requester: "Jordan Lee", daysAgo: 3);
+        await vm.RefreshAsync();
+        Assert.Equal("3 new asks to triage", vm.TriageBannerTitle);
+        Assert.Equal("from Sam Patel, Jordan Lee", vm.TriageBannerSenders);
+
+        // More than two distinct requesters cap at 2 names + "+N".
+        _h.Add("Ask 4", TaskState.New, requester: "Priya Nair", daysAgo: 2);
+        _h.Add("Ask 5", TaskState.New, requester: "Maya Lin", daysAgo: 1);
+        await vm.RefreshAsync();
+        Assert.Equal("5 new asks to triage", vm.TriageBannerTitle);
+        Assert.Equal("from Sam Patel, Jordan Lee, +2", vm.TriageBannerSenders);
+
+        // Focus hides the banner along with the rest of the chrome.
+        await vm.StartFocusCommand.ExecuteAsync();
+        Assert.False(vm.ShowTriageBanner);
+        Assert.False(vm.ShowTriageLink);
     }
 
     [Fact]

@@ -66,10 +66,11 @@ public sealed class ReflectPassTests : IDisposable
     // ---- selection ----
 
     [Fact]
-    public void Selects_done_dropped_not_mine_and_corrected_tasks_oldest_first()
+    public void Selects_done_not_mine_and_corrected_tasks_oldest_first_and_skips_plain_dropped()
     {
         var done = Act("Draft pricing proposals", _lena, 5);
-        var dropped = Act("Holiday rota request", _marcus, 4, TaskState.Dropped);
+        Act("Holiday rota request", _marcus, 4, TaskState.Dropped);
+        var droppedCorrected = Act("Dropped after effort fix", _marcus, 4, TaskState.Dropped, model: Effort.Large);
         var notMine = Act("Cover the rota", _priya, 3, TaskState.Dropped, notMine: true);
         var corrected = Act("Review vendor audit", _lena, 2, TaskState.Active, model: Effort.Quick);
         Act("Still open", _lena, 1, TaskState.Active);
@@ -77,7 +78,7 @@ public sealed class ReflectPassTests : IDisposable
 
         var picked = _memory.SelectActed();
 
-        Assert.Equal([corrected.Id, notMine.Id, dropped.Id, done.Id], picked.Select(t => t.TaskId));
+        Assert.Equal([corrected.Id, notMine.Id, droppedCorrected.Id, done.Id], picked.Select(t => t.TaskId));
         Assert.Equal([null, MemoryAction.NotMine, MemoryAction.Dropped, MemoryAction.Done], picked.Select(t => t.State));
         Assert.Equal(["Lena Fischer", "Marcus Webb", "Priya Nair"], picked.Select(t => t.ContactName).OfType<string>().Distinct().Order());
     }

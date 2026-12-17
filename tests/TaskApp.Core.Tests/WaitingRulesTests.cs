@@ -560,4 +560,37 @@ public class WaitingRulesTests : IDisposable
         Assert.Empty(Svc(Off).RankWaiting(sam));
         Assert.Empty(Svc(Off).SearchWaiting("budget", sam));
     }
+
+    [Fact]
+    public void NoteIncoming_falls_back_to_contact_name_when_address_unmatched_and_records_source_on_answered_event()
+    {
+        var contacts = new ContactStore(_store);
+        var sam = new Contact { Id = Guid.NewGuid(), DisplayName = "Sam Rivers", CreatedAt = Wed, UpdatedAt = Wed };
+        contacts.Add(sam);
+        contacts.AddKey(new ContactKey(sam.Id, ContactKeyKind.Name, "Sam Rivers", ContactKeyOrigin.Auto, Wed));
+
+        var waiting = Saved(Waiting(Wed.AddDays(2)) with
+        {
+            ConversationId = "conv-name-fallback",
+            AskedAt = Wed.AddHours(-2),
+            Requester = "Sam Rivers",
+            RequesterAddress = "sam.old@example.test",
+            ContactId = sam.Id,
+        });
+
+        var replyTime = Wed.AddHours(-1);
+        var incoming = new SourceMessage("reply-42", SourceKind.Email, "Sam Rivers", "sam.new@example.test",
+            ["owner@example.test"], [], "Re: Budget", "Here are the numbers.", replyTime, "conv-name-fallback");
+
+        var svc = Svc();
+        Assert.Equal(1, svc.NoteIncoming(incoming));
+
+        var updated = _store.Get(waiting.Id)!;
+        Assert.Equal(replyTime, updated.AnsweredAt);
+        Assert.Equal("reply-42", updated.AnsweredId);
+
+        var answeredEvent = Assert.Single(_store.Events(waiting.Id), e => e.Kind == TaskEventKind.Answered);
+        Assert.Equal((TaskEventCause.Mail, "reply-42", (DateTimeOffset?)replyTime),
+            (answeredEvent.Cause, answeredEvent.SourceId, answeredEvent.SourceAt));
+    }
 }

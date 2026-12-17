@@ -34,9 +34,9 @@ public class WideModeTests
     {
         stage.Window.Height = 900; // room to spare under the card
         await stage.Resize(899);
-        var (now, footer) = (stage.Origin(stage.Label("Now")), stage.Origin(stage.Find("Now.Footer")));
+        var (refresh, footer) = (stage.Origin(stage.Find("Header.Refresh")), stage.Origin(stage.Find("Now.Footer")));
         await stage.Resize(900);
-        Assert.True(stage.Origin(stage.Find("Now.Footer")).Y < 100, "Quick wins moved into the wide top bar");
+        Assert.True(stage.Origin(stage.Find("Now.Footer")).Y < 100, "Header controls stay in the slim wide top bar");
 
         await stage.Window.SwitchTo(Screen.Copilot);
         await stage.Resize(900);
@@ -46,7 +46,7 @@ public class WideModeTests
 
         await stage.Window.SwitchTo(Screen.Now);
         await stage.Resize(899);
-        Assert.Equal((now, footer), (stage.Origin(stage.Label("Now")), stage.Origin(stage.Find("Now.Footer"))));
+        Assert.Equal((refresh, footer), (stage.Origin(stage.Find("Header.Refresh")), stage.Origin(stage.Find("Now.Footer"))));
     });
 
     [Fact]

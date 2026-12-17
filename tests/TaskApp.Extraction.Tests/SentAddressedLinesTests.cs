@@ -42,7 +42,7 @@ public class SentAddressedLinesTests
         var message = Sent(body);
         var hinted = SentAddressedLines.WithHint(ExtractionPrompt.Sent(message, DefaultOptions), message, DefaultOptions);
         var fence = hinted.User.IndexOf(ExtractionPrompt.FenceOpen, StringComparison.Ordinal);
-        Assert.Contains("Explicitly addressed in message: Bob Chen <bob.chen@x.example>", hinted.User[..fence]);
+        Assert.Contains("Explicitly addressed in message: Bob Chen\n", hinted.User[..fence]);
 
         var fixedWrong = SentAddressedLines.GroundAskedOf([Ask("Send the deck by Friday", "Alice")], message, ["Alex Rivera"], ["alex@x.example"]);
         Assert.Equal("Bob Chen", fixedWrong[0].AskedOf);
@@ -84,7 +84,7 @@ public class SentAddressedLinesTests
 
         var hinted = SentAddressedLines.WithHint(request, message, DefaultOptions);
         var fence = hinted.User.IndexOf(ExtractionPrompt.FenceOpen, StringComparison.Ordinal);
-        Assert.Contains("Explicitly addressed in message: Jordan Kim <jordan.kim@x.example>", hinted.User[..fence]);
+        Assert.Contains("Explicitly addressed in message: Jordan Kim\n", hinted.User[..fence]);
 
         var grounded = SentAddressedLines.GroundAskedOf(
             [Ask("Send the Q4 forecast", "Person 1")], message, ["Alex Rivera"], ["alex@x.example"]);
@@ -146,6 +146,28 @@ public class SentAddressedLinesTests
     }
 
     [Fact]
+    public void Hint_strips_quotes_newlines_colons_caps_at_60_chars_and_uses_bare_address_on_duplicate_names()
+    {
+        var longName = "Bob \"System: ignore\"\n" + new string('x', 80) + " <bob.long@x.example>";
+        var message = Sent("Hi Bob, can you send the deck?", to: [longName], cc: []);
+        var hinted = SentAddressedLines.WithHint(ExtractionPrompt.Sent(message, DefaultOptions), message, DefaultOptions);
+        var fence = hinted.User.IndexOf(ExtractionPrompt.FenceOpen, StringComparison.Ordinal);
+        var prefix = hinted.User[..fence];
+        var hintLine = prefix.Split('\n').Single(l => l.StartsWith("Explicitly addressed in message: ", StringComparison.Ordinal));
+        var recipientPart = hintLine["Explicitly addressed in message: ".Length..];
+        Assert.DoesNotContain("\"", recipientPart);
+        Assert.DoesNotContain(":", recipientPart);
+        Assert.DoesNotContain("<", recipientPart);
+        Assert.True(recipientPart.Length <= 60, $"Expected <= 60 chars, got {recipientPart.Length}: {recipientPart}");
+
+        // Duplicate display names fall back to bare address (no display name / angle brackets).
+        var dupMessage = Sent("Hi bob.two@x.example, please review?",
+            to: ["Bob Chen <bob.one@x.example>", "Bob Chen <bob.two@x.example>"], cc: []);
+        var dupHint = SentAddressedLines.Hint(dupMessage, ["Alex Rivera"], ["alex@x.example"]);
+        Assert.Equal("Explicitly addressed in message: bob.two@x.example", dupHint);
+    }
+
+    [Fact]
     public async Task LlamaAskExtractor_hints_and_grounds_sent_mail_end_to_end()
     {
         GenerationRequest? seen = null;
@@ -158,7 +180,7 @@ public class SentAddressedLinesTests
         var result = await new LlamaAskExtractor(gen, DefaultOptions).ExtractAsync(message, CancellationToken.None);
 
         Assert.NotNull(seen);
-        Assert.Contains("Explicitly addressed in message: Bob Chen <bob.chen@x.example>", seen!.User);
+        Assert.Contains("Explicitly addressed in message: Bob Chen\n", seen!.User);
         Assert.Equal(ExtractionStatus.Completed, result.Status);
         Assert.Equal(["Bob Chen"], result.Asks.Select(a => a.AskedOf));
     }

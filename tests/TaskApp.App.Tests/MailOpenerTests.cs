@@ -216,12 +216,18 @@ public class OpenLatestInThreadTests
         public string? StoreID { get; init; }
         public string? ConversationID { get; init; }
         public string MessageClass { get; init; } = "IPM.Note";
-        public bool Sent { get; init; } = true;
+        public bool? Sent { get; init; } = true;
         public DateTime? ReceivedTime { get; init; }
         public DateTime? SentOn { get; init; }
         public DateTime? CreationTime { get; init; }
         public DateTime? LastModificationTime { get; init; }
-        public FakePropertyAccessor? PropertyAccessor { get; init; }
+        private FakePropertyAccessor? _propertyAccessor;
+        public int PropertyAccessorReads { get; private set; }
+        public FakePropertyAccessor? PropertyAccessor
+        {
+            get { PropertyAccessorReads++; return _propertyAccessor; }
+            init => _propertyAccessor = value;
+        }
         public bool Displayed { get; private set; }
         public FakeInspector GetInspector { get; } = new();
         public void Display(bool modal) => Displayed = true;
@@ -570,7 +576,7 @@ public class OpenLatestInThreadTests
             new FakeItem("ASK") { ReceivedTime = T1, LastModificationTime = T4 },
             new FakeItem("MEETING") { ReceivedTime = T4, MessageClass = "IPM.Schedule.Meeting.Request" },
             new FakeItem("DRAFT_SENT_FALSE") { ReceivedTime = T4, Sent = false },
-            new FakeItem("DRAFT_FLAGS") { ReceivedTime = T4, PropertyAccessor = new FakePropertyAccessor(new() { [PrMessageFlags] = 0x08 }) },
+            new FakeItem("DRAFT_FLAGS") { ReceivedTime = T4, Sent = null, PropertyAccessor = new FakePropertyAccessor(new() { [PrMessageFlags] = 0x08 }) },
             new FakeItem("NEWER_INBOX") { ReceivedTime = T2 },
         ], restrictFilters.Add);
         var sentItems = new FakeItemsCollection([
@@ -616,5 +622,90 @@ public class OpenLatestInThreadTests
         Assert.Equal(MailOpenResult.Opened, await OpenerFor(new FakeApp(ns)).OpenLatestInThreadAsync("SUB_NEW", CancellationToken.None));
         Assert.True(origInSubfolder.Displayed);
         Assert.False(oldAsk.Displayed);
+    }
+
+    [Fact]
+    public async Task PrDeliveryTime_utc_and_ReceivedTime_local_unspecified_compare_in_utc()
+    {
+        // Machine in UTC+8:
+        // - OLD has ReceivedTime = 10:00 local (Unspecified from COM) = 02:00 UTC.
+        // - NEW has PrDeliveryTime = 05:00 UTC (Unspecified from COM) = 13:00 local (3h newer than OLD).
+        // Naive comparison without per-column normalization would wrongly think 10:00 > 05:00.
+        var plus8 = TimeZoneInfo.CreateCustomTimeZone("Test+8", TimeSpan.FromHours(8), "Test+8", "Test+8");
+        var table = new FakeTable([
+            new ComStyleRow(new() { ["EntryID"] = "OLD", ["ReceivedTime"] = new DateTime(2026, 12, 10, 10, 0, 0, DateTimeKind.Unspecified), ["MessageClass"] = "IPM.Note" }),
+            new ComStyleRow(new() { ["EntryID"] = "NEW", [PrDeliveryTime] = new DateTime(2026, 12, 10, 5, 0, 0, DateTimeKind.Unspecified), ["MessageClass"] = "IPM.Note" }),
+        ]);
+        var oldItem = new FakeItem("OLD", () => new FakeConversation(table));
+        var newItem = new FakeItem("NEW");
+        var ns = new FakeNamespace(new() { ["OLD"] = oldItem, ["NEW"] = newItem });
+        var opener = new OutlookMailOpener((work, _, _) => Task.FromResult(work(new FakeApp(ns))), () => { }, zone: plus8);
+
+        Assert.Equal(MailOpenResult.Opened, await opener.OpenLatestInThreadAsync("OLD", CancellationToken.None));
+        Assert.False(oldItem.Displayed);
+        Assert.True(newItem.Displayed);
+    }
+
+    [Fact]
+    public async Task ReadLatestFromTable_caps_at_500_rows_and_honors_cancellation()
+    {
+        var rows = Enumerable.Range(0, 600)
+            .Select(i => (object)new ComStyleRow(new()
+            {
+                ["EntryID"] = $"ROW_{i}",
+                ["ReceivedTime"] = T1.AddMinutes(i),
+                ["MessageClass"] = "IPM.Note",
+            }))
+            .ToList();
+        var table = new FakeTable(rows);
+        var ask = new FakeItem("ROW_0", () => new FakeConversation(table));
+        var row499 = new FakeItem("ROW_499");
+        var row599 = new FakeItem("ROW_599");
+        var ns = new FakeNamespace(new() { ["ROW_0"] = ask, ["ROW_499"] = row499, ["ROW_599"] = row599 });
+        var log = new List<string>();
+        var opener = new OutlookMailOpener((work, _, _) => Task.FromResult(work(new FakeApp(ns))), () => { }, log: log.Add);
+
+        Assert.Equal(MailOpenResult.Opened, await opener.OpenLatestInThreadAsync("ROW_0", CancellationToken.None));
+        Assert.True(row499.Displayed);
+        Assert.False(row599.Displayed);
+        Assert.Contains("rows=500", Assert.Single(log));
+
+        using var cts = new CancellationTokenSource();
+        cts.Cancel();
+        var cancelTable = new FakeTable(rows);
+        var cancelAsk = new FakeItem("ROW_0", () => new FakeConversation(cancelTable));
+        var cancelNs = new FakeNamespace(new() { ["ROW_0"] = cancelAsk });
+        var cancelOpener = new OutlookMailOpener((work, _, _) => Task.FromResult(work(new FakeApp(cancelNs))), () => { });
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => cancelOpener.OpenLatestInThreadAsync("ROW_0", cts.Token));
+        Assert.False(cancelAsk.Displayed);
+    }
+
+    [Fact]
+    public async Task IsDraftItem_returns_false_immediately_when_Sent_is_true_without_reading_PropertyAccessor()
+    {
+        var sentItem = new FakeItem("SENT_ITEM") { Sent = true, ReceivedTime = T3 };
+        var inboxItems = new FakeItemsCollection([sentItem]);
+        var ask = new FakeItem("ASK", () => null) { ConversationID = "CONV-SENT", ReceivedTime = T1 };
+        var ns = new FakeNamespace(
+            new() { ["ASK"] = ask, ["SENT_ITEM"] = sentItem },
+            folders: new()
+            {
+                [6] = new FakeFolder(getTable: null, items: inboxItems),
+                [5] = new FakeFolder(getTable: _ => new FakeTable([])),
+            });
+
+        Assert.Equal(MailOpenResult.Opened, await OpenerFor(new FakeApp(ns)).OpenLatestInThreadAsync("ASK", CancellationToken.None));
+        Assert.True(sentItem.Displayed);
+        Assert.Equal(0, sentItem.PropertyAccessorReads);
+    }
+
+    [Fact]
+    public void AppSync_implements_IMailOpener_OpenLatestInThreadAsync_directly()
+    {
+        var map = typeof(TaskApp.App.Sync.AppSync).GetInterfaceMap(typeof(IMailOpener));
+        var idx = Array.FindIndex(map.InterfaceMethods, m => m.Name == nameof(IMailOpener.OpenLatestInThreadAsync));
+        Assert.True(idx >= 0, "OpenLatestInThreadAsync not found in IMailOpener interface map");
+        Assert.Equal(typeof(TaskApp.App.Sync.AppSync), map.TargetMethods[idx].DeclaringType);
     }
 }

@@ -204,9 +204,9 @@ public sealed partial class TaskService
             var name = string.IsNullOrWhiteSpace(incoming.From) || incoming.From.Trim() == UnknownSender
                 ? null : incoming.From.Trim();
             var unknown = address is null && name is null;
-            var senders = address is not null ? _contactStore.FindByKey(ContactKeyKind.Address, address)
-                : name is not null ? _contactStore.FindByKey(ContactKeyKind.Name, name)
-                : [];
+            var senders = address is not null ? _contactStore.FindByKey(ContactKeyKind.Address, address) : [];
+            if (senders.Count == 0 && name is not null)
+                senders = _contactStore.FindByKey(ContactKeyKind.Name, name);
             var ids = senders.Select(c => c.Id).ToHashSet();
             var changed = 0;
             foreach (var task in waiting)
@@ -215,7 +215,8 @@ public sealed partial class TaskService
                     || (address is not null && ContactKeys.NormalizeAddress(task.RequesterAddress ?? "") == address)
                     || (task.ContactId is { } c && ids.Contains(c));
                 if (!owing) continue;
-                Save(task with { AnsweredAt = incoming.ReceivedAt, AnsweredId = incoming.SourceId }, TaskEventCause.Mail);
+                Save(task with { AnsweredAt = incoming.ReceivedAt, AnsweredId = incoming.SourceId },
+                    TaskEventCause.Mail, incoming.SourceId, incoming.ReceivedAt);
                 changed++;
             }
             return changed;
@@ -228,6 +229,9 @@ public sealed partial class TaskService
     /// <summary>A To or Cc recipient of a sent mail, as its header names them; <paramref name="IsTo"/> for the To line.</summary>
     internal sealed record Recipient(string Name, string? Address, bool IsTo);
 
+    private static IReadOnlyList<string> EffectiveOwnerAddresses(CoreOptions o) =>
+        o.OwnerAddresses.Count > 0 ? o.OwnerAddresses : o.LastOwnerAddresses;
+
     /// <summary>
     /// Owner check: the sender read and one of <see cref="CoreOptions.OwnerAddresses"/>. The Sent Items source puts in
     /// <c>FromAddress</c> whoever fails rule 4 (the "on behalf of" person when the owner sent for someone else), so this
@@ -235,14 +239,14 @@ public sealed partial class TaskService
     /// </summary>
     internal static bool SentByOwner(SourceMessage message, CoreOptions options) =>
         ContactKeys.NormalizeAddress(message.FromAddress ?? "") is { } from &&
-        (options.OwnerAddresses.Count > 0 ? options.OwnerAddresses : options.LastOwnerAddresses).Any(a => ContactKeys.NormalizeAddress(a) == from);
+        EffectiveOwnerAddresses(options).Any(a => ContactKeys.NormalizeAddress(a) == from);
 
     /// <summary>The mail's To and Cc recipients, the owner left out (by address, name or alias), each person once.</summary>
     internal static IReadOnlyList<Recipient> Recipients(SourceMessage message, CoreOptions options)
     {
         var owner = new[] { options.OwnerName }.Concat(options.OwnerAliases)
             .Select(n => ContactKeys.NormalizeName(n ?? "")).OfType<string>().ToHashSet();
-        var ownerAddresses = options.OwnerAddresses.Select(ContactKeys.NormalizeAddress).OfType<string>().ToHashSet();
+        var ownerAddresses = EffectiveOwnerAddresses(options).Select(ContactKeys.NormalizeAddress).OfType<string>().ToHashSet();
         return message.To.Select(r => (r, true)).Concat(message.Cc.Select(r => (r, false)))
             .Where(x => !string.IsNullOrWhiteSpace(x.r))
             .Select(x => Parse(x.r, x.Item2))
@@ -274,7 +278,7 @@ public sealed partial class TaskService
         if (string.IsNullOrWhiteSpace(askedOf))
             return recipients.Count(r => r.IsTo) == 1 ? recipients.Single(r => r.IsTo) : null;
         var entry = AskedOfMatch.Recipient(askedOf, message.To.Concat(message.Cc),
-            options.OwnerAliases.Append(options.OwnerName), options.OwnerAddresses);
+            options.OwnerAliases.Append(options.OwnerName), EffectiveOwnerAddresses(options));
         if (entry is null) return null;
         var key = Key(Parse(entry, isTo: false));
         return recipients.FirstOrDefault(r => Key(r) == key);

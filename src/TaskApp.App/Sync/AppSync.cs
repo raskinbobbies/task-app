@@ -165,6 +165,19 @@ internal sealed class AppSync : IStatusActions, IMailOpener, IMailPreview, IAsyn
     public Task<MailOpenResult> OpenAsync(string entryId, CancellationToken cancellationToken)
     {
         if (Volatile.Read(ref _outlook) is { } outlook) return new OutlookMailOpener(outlook, log: AppLog.Write).OpenAsync(entryId, cancellationToken);
+        return CheckOutlookBeforeOpen();
+    }
+
+    /// <summary>Opens the newest mail in <paramref name="entryId"/>'s conversation (falling back to the item itself),
+    /// using the same pre-attach fallback as <see cref="OpenAsync"/> when Outlook isn't connected yet.</summary>
+    public Task<MailOpenResult> OpenLatestInThreadAsync(string entryId, CancellationToken cancellationToken)
+    {
+        if (Volatile.Read(ref _outlook) is { } outlook) return new OutlookMailOpener(outlook, log: AppLog.Write).OpenLatestInThreadAsync(entryId, cancellationToken);
+        return CheckOutlookBeforeOpen();
+    }
+
+    private static Task<MailOpenResult> CheckOutlookBeforeOpen()
+    {
         try
         {
             return Task.FromResult(OutlookConnection.CheckBeforeAttach() is { Status: OutlookStatus.NotRunning }
@@ -255,21 +268,24 @@ internal sealed class AppSync : IStatusActions, IMailOpener, IMailPreview, IAsyn
                     taskCategoryClassifier: taskCategoryClassifier);
             outlook = new OutlookConnection();
             var calendar = new OutlookCalendarSource(outlook, clock: _clock);
+            // Waiting on others (read once, as SentReplies does): flagged sent mail goes to the sent source, else it stays mail.
+            var flaggedSent = _core.Service.Options.TrackWaiting ? new FlaggedSentMail() : null;
+            var source = new OutlookMailSource(outlook, owner: () => _owner, folders: () => _folders, clock: _clock,
+                flaggedSent: flaggedSent,
+                repoint: RepointSkipList);
+            var mail = OutlookSync.Mail(outlook, source, flaggedSent);
+            // Construct OutlookSentSource before publishing _outlook so its connection lifecycle hooks are registered
+            // before any caller can trigger the first attach on the STA thread.
+            var sentSource = new OutlookSentSource(outlook, clock: _clock, owner: () => _owner, flagged: flaggedSent);
+            var sent = OutlookSync.Sent(outlook, sentSource, source, flaggedSent);
             lock (_gate)
             {
                 // Quit while building: DisposeAsync has run (or is running) and won't see this connection.
                 if (_disposed) throw new OperationCanceledException("Task is quitting.");
                 _outlook = outlook;
                 _calendar = calendar;
+                _mail = source;
             }
-            // Waiting on others (read once, as SentReplies does): flagged sent mail goes to the sent source, else it stays mail.
-            var flaggedSent = _core.Service.Options.TrackWaiting ? new FlaggedSentMail() : null;
-            var source = _mail = new OutlookMailSource(outlook, owner: () => _owner, folders: () => _folders, clock: _clock,
-                flaggedSent: flaggedSent,
-                repoint: RepointSkipList);
-            var mail = OutlookSync.Mail(outlook, source, flaggedSent);
-            var sentSource = new OutlookSentSource(outlook, clock: _clock, owner: () => _owner, flagged: flaggedSent);
-            var sent = OutlookSync.Sent(outlook, sentSource, source, flaggedSent);
             host = new PipelineHost(_core, inbox, [mail], policy, _filter, clock: _clock, memory: _learnInto,
                 sent: sent, replies: _replies, sentUpdateClassifier: sentUpdateClassifier,
                 taskCategoryClassifier: taskCategoryClassifier);

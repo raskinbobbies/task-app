@@ -98,10 +98,15 @@ public static partial class SentAddressedLines
         SourceMessage message, IEnumerable<string>? ownerNames = null, IEnumerable<string>? ownerAddresses = null)
     {
         if (message.Kind != SourceKind.Sent) return null;
-        var addressed = Read(message, ownerNames, ownerAddresses)
+        var owners = (ownerNames ?? []).ToList();
+        var addrs = (ownerAddresses ?? []).ToList();
+        var recipients = message.To.Concat(message.Cc).Where(r => !string.IsNullOrWhiteSpace(r)).ToList();
+        var addressed = Read(message, owners, addrs)
             .Select(p => p.Recipient).OfType<string>()
             .DistinctBy(RecipientKey, StringComparer.Ordinal).Take(6)
-            .Select(r => Cut(OneLine(r).Trim(), 80)).ToList();
+            .Select(r => FormatHintRecipient(r, recipients, owners, addrs))
+            .Where(r => r.Length > 0)
+            .ToList();
         return addressed.Count == 0 ? null : "Explicitly addressed in message: " + string.Join(", ", addressed);
     }
 
@@ -303,9 +308,25 @@ public static partial class SentAddressedLines
             ? "a:" + addr
             : "n:" + string.Join(' ', AskedOfMatch.NameTokens(r).Order(StringComparer.Ordinal));
 
+    private static string FormatHintRecipient(string recipient, List<string> recipients, List<string> owners, List<string> addrs)
+    {
+        var formatted = FormatAskedOf(recipient, recipients, owners, addrs);
+        var safe = Sanitize(formatted);
+        var sb = new StringBuilder(safe.Length);
+        foreach (var ch in safe)
+            sb.Append(ch is '"' or '\'' or '`' or ':' || char.IsControl(ch) ? ' ' : ch);
+        var collapsed = string.Join(' ', sb.ToString().Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+        return Cut(collapsed, 60);
+    }
+
     private static string Sanitize(string text) => FenceMarker().Replace(ExtractionPrompt.Neutralize(OneLine(text)), "[removed]");
     private static string OneLine(string s) => s.Replace('\r', ' ').Replace('\n', ' ');
-    private static string Cut(string s, int max) => s.Length <= max ? s : s[..max].TrimEnd();
+    private static string Cut(string s, int max)
+    {
+        if (s.Length <= max) return s;
+        var cut = char.IsHighSurrogate(s[max - 1]) ? max - 1 : max;
+        return s[..cut].TrimEnd();
+    }
 
     [GeneratedRegex(@"(^|\n|[.;!?]\s+|[-—–]\s+)\s*((?i:hi|hello|hey|dear)\s+)?$")]
     private static partial Regex SentenceStart();

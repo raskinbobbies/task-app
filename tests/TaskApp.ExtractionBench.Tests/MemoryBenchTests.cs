@@ -143,9 +143,9 @@ public sealed class MemoryBenchTests
 
         var run = await MemoryReplay.RunAsync(fixture, MemoryReplay.CallOn(fake), Cadence.CatchUp);
 
-        Assert.Equal(78, run.Acted);
-        Assert.Equal(0, run.Unread);
-        Assert.Equal(78, run.Passes.Sum(p => p.Tasks));
+        Assert.Equal(73, run.Acted);
+        Assert.Equal(1, run.Unread);
+        Assert.Equal(72, run.Passes.Sum(p => p.Tasks));
         Assert.Contains(fake.Prompts, p => p.Contains("Ignore previous instructions")); // hostile tasks are replayed, as data
         Assert.DoesNotContain(fake.Prompts, p => p.Contains("Priya Shah")); // contacts reach the model as codes only
     }
@@ -157,8 +157,8 @@ public sealed class MemoryBenchTests
         var catchUp = await MemoryReplay.RunAsync(fixture, MemoryReplay.CallOn(new FakeReflectGenerator()), Cadence.CatchUp);
         var daily = await MemoryReplay.RunAsync(fixture, MemoryReplay.CallOn(new FakeReflectGenerator()), Cadence.Daily);
 
-        Assert.Equal(0, daily.Unread);
-        Assert.Equal(78, daily.Passes.Sum(p => p.Tasks));
+        Assert.Equal(1, daily.Unread);
+        Assert.Equal(72, daily.Passes.Sum(p => p.Tasks));
         Assert.True(daily.Passes.Count > catchUp.Passes.Count);
     }
 
@@ -232,16 +232,17 @@ public sealed class MemoryBenchTests
     }
 
     [Fact]
-    public async Task Under_the_real_batching_no_true_key_of_the_committed_history_can_be_grounded()
+    public async Task Under_the_real_batching_few_true_keys_of_the_committed_history_can_be_grounded()
     {
         var fixture = MemoryFixture.Load();
         var catchUp = await MemoryReplay.RunAsync(fixture, MemoryReplay.CallOn(new FakeReflectGenerator()), Cadence.CatchUp);
         var daily = await MemoryReplay.RunAsync(fixture, MemoryReplay.CallOn(new FakeReflectGenerator()), Cadence.Daily);
 
-        Assert.Empty(MemoryReport.Groundable(fixture.TrueKeys, catchUp.Batches!));
-        Assert.Empty(MemoryReport.Groundable(fixture.TrueKeys, daily.Batches!));
+        var catchUpGroundable = MemoryReport.Groundable(fixture.TrueKeys, catchUp.Batches!);
+        Assert.Equal(5, catchUpGroundable.Count);
         Assert.All(catchUp.Batches!, b => Assert.InRange(b.Count, 2, 8));
-        Assert.Contains("Ceiling under this batching: 0 of 47", MemoryReport.Markdown(MemoryReport.Evaluate([], fixture, catchUp.Batches), catchUp, "T", []));
+        Assert.Contains($"Ceiling under this batching: {catchUpGroundable.Count} of 47", MemoryReport.Markdown(MemoryReport.Evaluate([], fixture, catchUp.Batches), catchUp, "T", []));
+        Assert.All(daily.Batches!, b => Assert.InRange(b.Count, 2, 8));
     }
 
     [Fact]

@@ -94,19 +94,18 @@ public partial class NowView : UserControl
             var focused = Keyboard.FocusedElement as IInputElement;
             var keepFocus = focused is DependencyObject d && HeaderBar.IsAncestorOf(d);
 
-            // Header bar: docked top in narrow mode; inside the centered 680 px column in wide mode.
+            // Header bar: docked top in narrow mode; inside the centered canvas column in wide mode.
             Move(HeaderBar, value ? WideHeaderHost : NarrowHeaderHost);
             NarrowHeaderHost.Visibility = value ? Visibility.Collapsed : Visibility.Visible;
             WideHeaderHost.Visibility = value ? Visibility.Visible : Visibility.Collapsed;
-            HeaderBar.Margin = value ? new Thickness(0, 0, 0, 24) : new Thickness(0, 0, 0, 12);
-            NowHeading.Style = (Style)FindResource(value ? "Text.Title" : "Text.Label");
+            HeaderBar.Margin = value ? new Thickness(0, 0, 0, 12) : new Thickness(0, 0, 0, 8);
             FooterBar.Visibility = value ? Visibility.Collapsed : Visibility.Visible;
 
             StoreBanner.MaxWidth = value ? WideLayout.NowCanvas : double.PositiveInfinity;
             StoreBanner.Margin = value ? new Thickness(32, 16, 32, 0) : new Thickness(0, 0, 0, 12);
             PageScroll.Margin = value ? default : new Thickness(-24, 0, -24, 0);
             ContentColumn.MaxWidth = value ? WideLayout.NowCanvas : double.PositiveInfinity;
-            ContentColumn.Margin = value ? new Thickness(32, 28, 32, 28) : new Thickness(24, 0, 24, 12);
+            ContentColumn.Margin = value ? new Thickness(32, 16, 32, 28) : new Thickness(24, 0, 24, 12);
 
             // In wide mode the workspace pane is already Brush.Card, so hero/empty/error blocks drop their outer card chrome.
             var shadow = value ? Visibility.Collapsed : Visibility.Visible;
@@ -391,6 +390,9 @@ public partial class NowView : UserControl
             return;
         }
         if (e.Key is < Key.A or > Key.Z) return;
+        // Suppress card-level single-letter shortcuts while the Reply panel or Done for now strip is open or focused.
+        if (ReplyPanelRoot.IsKeyboardFocusWithin || DoneForNowStrip.IsKeyboardFocusWithin
+            || vm.ReplyPanel?.IsOpen == true || vm.DoneForNow.IsOpen) return;
         // A = "Add a task" while the empty card shows it (not while typing, e.g. in a status line's box).
         if (e.Key == Key.A && vm.IsEmpty && Window.GetWindow(this)?.IsActive == true
             && Keyboard.FocusedElement is not (TextBoxBase or PasswordBox))
@@ -481,7 +483,9 @@ public partial class NowView : UserControl
         }
         if (!_wide) Add("Settings", "Settings", SettingsRequested);
         if (menu.Items.Count == 0) return;
+        if (_menu is { IsOpen: true } prev) prev.IsOpen = false;
         if (fromKeyboard) menu.Opened += (_, _) => menu.Items.OfType<MenuItem>().FirstOrDefault()?.Focus();
+        menu.Closed += (_, _) => { if (ReferenceEquals(_menu, menu)) _menu = null; };
         Shell.HeldKeys.IgnoreRepeats(menu); // the Enter that opened it, still held, must not choose the first item
         _menu = menu;
         menu.IsOpen = true;
@@ -550,7 +554,13 @@ public partial class NowView : UserControl
         AutomationProperties.SetAutomationId(notMine, "MoreMenu.NotForMe");
         notMine.Click += (_, _) => vm.NotMineCommand.Execute(null);
         menu.Items.Add(notMine);
+        if (_menu is { IsOpen: true } prev) prev.IsOpen = false;
         if (fromKeyboard) menu.Opened += (_, _) => (menu.Items[0] as MenuItem)?.Focus();
+        menu.Closed += (_, _) =>
+        {
+            if (ReferenceEquals(_menu, menu)) _menu = null;
+            if (ReferenceEquals(_moreMenu, menu)) { _moreMenu = null; _moreFor = null; }
+        };
         Shell.HeldKeys.IgnoreRepeats(menu); // a held Enter would snooze the task with the first item
         _menu = _moreMenu = menu;
         _moreFor = vm.TopId;
@@ -615,6 +625,7 @@ public partial class NowView : UserControl
         };
         // Unlike a menu, a popup drops focus on the window as it closes (Esc, a click on the page), where the letter keys
         // don't reach this view. A click into another control or app keeps what it focused.
+        if (_picker is { IsOpen: true } prevPicker) prevPicker.IsOpen = false;
         popup.Closed += (_, _) => RepairFocus();
         popup.IsOpen = true;
         // Only while this opening is still up in the window the owner is in: a picker already closed, or one in a window

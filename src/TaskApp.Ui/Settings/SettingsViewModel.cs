@@ -20,11 +20,21 @@ public sealed record TenantHostRow(string Host)
 /// <summary>One custom task category row in Settings, supporting inline rename and delete.</summary>
 public sealed class CategoryRow(Guid id, string name) : Observable
 {
+    private string _name = name;
     private bool _isRenaming;
     private string _editName = name;
 
     public Guid Id { get; } = id;
-    public string Name { get; } = name;
+    public string Name => _name;
+    internal void UpdateName(string name)
+    {
+        if (Set(ref _name, name, nameof(Name)))
+        {
+            Raise(nameof(SpokenRename));
+            Raise(nameof(SpokenDelete));
+        }
+        if (!_isRenaming) EditName = name;
+    }
     public bool IsRenaming { get => _isRenaming; set { if (Set(ref _isRenaming, value)) Raise(nameof(IsNotRenaming)); } }
     public bool IsNotRenaming => !_isRenaming;
     public string EditName { get => _editName; set => Set(ref _editName, value ?? string.Empty); }
@@ -725,14 +735,32 @@ public sealed class SettingsViewModel : Observable, IDisposable
         CategoryError = null;
     }
 
+    private int _categoriesSeq;
+
     public async Task LoadCategoriesAsync()
     {
         if (_core is null) return;
+        var seq = Interlocked.Increment(ref _categoriesSeq);
         try
         {
             var items = await _core.RunAsync(s => s.ListCategories());
-            Categories.Clear();
-            foreach (var c in items) Categories.Add(new CategoryRow(c.Id, c.Name));
+            if (seq != _categoriesSeq) return;
+            var keep = items.Select(i => i.Id).ToHashSet();
+            for (var i = Categories.Count - 1; i >= 0; i--)
+                if (!keep.Contains(Categories[i].Id)) Categories.RemoveAt(i);
+            for (var i = 0; i < items.Count; i++)
+            {
+                var c = items[i];
+                var existing = -1;
+                for (var j = i; j < Categories.Count; j++)
+                    if (Categories[j].Id == c.Id) { existing = j; break; }
+                if (existing >= 0)
+                {
+                    if (existing != i) Categories.Move(existing, i);
+                    Categories[i].UpdateName(c.Name);
+                }
+                else Categories.Insert(i, new CategoryRow(c.Id, c.Name));
+            }
             Raise(nameof(HasCategories));
             Raise(nameof(HasNoCategories));
         }
@@ -745,7 +773,11 @@ public sealed class SettingsViewModel : Observable, IDisposable
         if (name is null) NewCategoryName = string.Empty;
     });
 
-    public Task<bool> RenameCategoryAsync(Guid id, string newName) => RunCategoryOp("rename", core => core.ActAsync(s => s.RenameCategory(id, newName)));
+    public Task<bool> RenameCategoryAsync(Guid id, string newName) => RunCategoryOp("rename", async core =>
+    {
+        await core.ActAsync(s => s.RenameCategory(id, newName));
+        if (Categories.FirstOrDefault(c => c.Id == id) is { } row) row.IsRenaming = false;
+    });
     public Task<bool> DeleteCategoryAsync(Guid id) => RunCategoryOp("delete", core => core.ActAsync(s => s.DeleteCategory(id)));
 
     private async Task<bool> RunCategoryOp(string op, Func<CoreGateway, Task> work)

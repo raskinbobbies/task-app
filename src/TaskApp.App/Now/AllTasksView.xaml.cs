@@ -287,10 +287,12 @@ public partial class AllTasksView : UserControl
         var manage = new MenuItem { Header = "All contacts…", Command = vm.ContactsCommand };
         AutomationProperties.SetAutomationId(manage, "AllTasks.Contacts");
         menu.Items.Add(manage);
+        if (_menu is { IsOpen: true } prev) prev.IsOpen = false;
         // From the keyboard, start on the ticked contact, else the first.
         if (fromKeyboard)
             menu.Opened += (_, _) =>
                 (menu.Items.OfType<MenuItem>().FirstOrDefault(i => i.IsChecked) ?? menu.Items[0] as MenuItem)?.Focus();
+        menu.Closed += (_, _) => { if (ReferenceEquals(_menu, menu)) _menu = null; };
         Shell.HeldKeys.IgnoreRepeats(menu); // the Enter that opened it, still held, must not choose the focused contact
         _menu = menu;
         menu.IsOpen = true;
@@ -323,6 +325,11 @@ public partial class AllTasksView : UserControl
         var manage = new MenuItem { Header = "Manage categories…", Command = vm.ManageCategoriesCommand };
         AutomationProperties.SetAutomationId(manage, "AllTasks.Category.Manage");
         menu.Items.Add(manage);
+        if (_menu is { IsOpen: true } prev) prev.IsOpen = false;
+        if (InputManager.Current.MostRecentInputDevice is KeyboardDevice)
+            menu.Opened += (_, _) =>
+                (menu.Items.OfType<MenuItem>().FirstOrDefault(i => i.IsChecked) ?? menu.Items.OfType<MenuItem>().FirstOrDefault())?.Focus();
+        menu.Closed += (_, _) => { if (ReferenceEquals(_menu, menu)) _menu = null; };
         Shell.HeldKeys.IgnoreRepeats(menu);
         _menu = menu;
         menu.IsOpen = true;
@@ -332,6 +339,11 @@ public partial class AllTasksView : UserControl
     {
         if (Vm is not { } vm) return;
         if (e.Key == Key.Enter && vm.AddCategoryCommand.CanExecute(null)) { vm.AddCategoryCommand.Execute(null); e.Handled = true; }
-        else if (e.Key == Key.Escape) { vm.IsAddingCategory = false; e.Handled = true; }
+        else if (e.Key == Key.Escape)
+        {
+            vm.IsAddingCategory = false;
+            Shell.DeferredFocus.InActiveWindow(this, CategoryFilterButton);
+            e.Handled = true;
+        }
     }
 }

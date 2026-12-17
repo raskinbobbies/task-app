@@ -225,7 +225,7 @@ public class FocusAfterActionsTests
 
         await t.LeaveAndComeBack(() => { t.Service.Done(shown); return Task.CompletedTask; }); // the reload swaps the card
 
-        await t.Until(() => t.Now.TopId != shown && !t.Menu(t.Window.NowView).IsOpen && t.FocusedId == "Now.Summary");
+        await t.Until(() => t.Now.TopId != shown && t.Menu(t.Window.NowView)?.IsOpen != true && t.FocusedId == "Now.Summary");
         await t.Key(Key.Enter, repeat: true);
         Assert.Null(t.Service.Get(t.Now.TopId!.Value)!.SnoozedUntil);
 
@@ -255,7 +255,7 @@ public class FocusAfterActionsTests
         var shown = t.Now.TopId!.Value;
         t.Service.Done(shown);
         await t.Now.RefreshAsync();
-        await t.Until(() => t.Now.TopId != shown && !t.Menu(t.Window.NowView).IsOpen && t.FocusedId == "Now.Summary");
+        await t.Until(() => t.Now.TopId != shown && t.Menu(t.Window.NowView)?.IsOpen != true && t.FocusedId == "Now.Summary");
 
         await t.SeeCard(); // M waits until the new card has been on screen a moment
         await t.Focus("Now.Start");

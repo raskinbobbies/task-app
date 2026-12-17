@@ -26,6 +26,7 @@ public sealed partial class TaskService
             var target = Require(targetId);
             if (!source.IsOpen) throw new InvalidOperationException("Only an open task can be folded.");
             if (!target.IsOpen) throw new InvalidOperationException("A task can only be folded into an open task.");
+            if (source.Direction != target.Direction) throw new InvalidOperationException("Cannot fold tasks with different directions.");
 
             var sourceEvents = store.Events(sourceId);
             var sourceTimes = new Dictionary<string, DateTimeOffset>(StringComparer.Ordinal);
@@ -75,13 +76,22 @@ public sealed partial class TaskService
                 || nowSource.ClosedAt != undo.SourceAfter.ClosedAt)
                 return false;
 
+            foreach (var sid in undo.MovedSourceIds)
+            {
+                var owner = store.FindBySourceId(sid);
+                if (owner is not null && owner.Id != undo.TargetId && owner.Id != undo.SourceId)
+                    return false;
+            }
+
             var movedSet = undo.MovedSourceIds.ToHashSet(StringComparer.Ordinal);
             var remaining = nowTarget.SourceIds.Where(s => !movedSet.Contains(s)).ToList();
             var targetNewest = nowTarget.NewestSourceAt == undo.TargetAfter.NewestSourceAt
                 ? undo.TargetBefore.NewestSourceAt : nowTarget.NewestSourceAt;
-            if (remaining.Count != nowTarget.SourceIds.Count || targetNewest != nowTarget.NewestSourceAt)
-                Save(nowTarget with { SourceIds = remaining, NewestSourceAt = targetNewest }, TaskEventCause.Undo);
-            if (nowTarget.LastTouchedAt == undo.TargetAfter.LastTouchedAt) Restore(undo.TargetBefore);
+            var targetTouched = nowTarget.LastTouchedAt == undo.TargetAfter.LastTouchedAt
+                ? undo.TargetBefore.LastTouchedAt : nowTarget.LastTouchedAt;
+            if (remaining.Count != nowTarget.SourceIds.Count || targetNewest != nowTarget.NewestSourceAt
+                || targetTouched != nowTarget.LastTouchedAt)
+                Save(nowTarget with { SourceIds = remaining, NewestSourceAt = targetNewest, LastTouchedAt = targetTouched }, TaskEventCause.Undo);
             foreach (var seq in undo.TargetCommentSeqs) store.DeleteComment(undo.TargetId, seq);
 
             var restoredSource = Restore(undo.SourceBefore);

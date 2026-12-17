@@ -31,7 +31,11 @@ public sealed class AsyncCommand(Func<object?, Task> run, Func<bool>? canRun = n
 
     public bool CanExecute(object? parameter) => !_running && (canRun?.Invoke() ?? true);
 
-    public async void Execute(object? parameter) => await ExecuteAsync(parameter);
+    public async void Execute(object? parameter)
+    {
+        try { await ExecuteAsync(parameter); }
+        catch (Exception ex) { UiLog.Error("command", ex); }
+    }
 
     public async Task ExecuteAsync(object? parameter = null)
     {

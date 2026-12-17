@@ -37,7 +37,7 @@ public sealed partial class MemoryStore
                        c.display_name
                 FROM tasks t LEFT JOIN contacts c ON c.id = t.contact_id
                 WHERE t.direction = 0
-                  AND (t.state IN ({(int)TaskState.Done}, {(int)TaskState.Dropped}) OR t.model_effort IS NOT NULL)
+                  AND (t.state = {(int)TaskState.Done} OR (t.state = {(int)TaskState.Dropped} AND t.not_mine = 1) OR t.model_effort IS NOT NULL)
                   AND ($since IS NULL OR t.last_touched_at > $since)
                 ORDER BY t.last_touched_at, t.id;
                 """,

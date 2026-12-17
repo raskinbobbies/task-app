@@ -279,10 +279,11 @@ public class TaskEventPathTests : IDisposable
                     // Only a comment is ever deleted (TaskStore.DeleteComment); nothing else touches history.
                     : m.Groups["events"].Success ? name == "TaskStore.cs" && m.Value.StartsWith("DELETE", StringComparison.Ordinal) &&
                                                    m.Groups["rest"].Value.Contains("kind = 'comment'", StringComparison.Ordinal)
-                    // Contact relinks (ContactEditor, ContactResolver) aren't history; v6 filled a new column and v9 settled touch times.
+                    // Contact relinks (ContactEditor, ContactResolver) aren't history; v6 filled a new column, v9 settled touch times and v18 backfilled category_manual.
                     : Regex.IsMatch(set, @"^contact_id\s*=\s*\$\w+$") ||
                       (name == "TaskStore.cs" && (set.StartsWith("newest_source_at = MAX(asked_at", StringComparison.Ordinal) ||
-                                                  set == "last_touched_at = created_at"));
+                                                  set == "last_touched_at = created_at" ||
+                                                  set == "category_manual = 1"));
                 if (!allowed) found.Add($"{name}: {m.Value}");
                 seen++;
             }

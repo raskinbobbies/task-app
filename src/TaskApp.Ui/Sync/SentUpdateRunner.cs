@@ -22,7 +22,7 @@ public sealed class SentUpdateRunner : IAsyncDisposable
 
     private readonly CoreGateway _core;
     private readonly ISentUpdateClassifier _classifier;
-    private readonly IRunPolicy _policy;
+    private readonly Func<bool> _canRun;
     private readonly int _capacity;
     private readonly int _maxFailures;
     private readonly IReadOnlyList<TimeSpan> _busyBackoffs;
@@ -41,13 +41,14 @@ public sealed class SentUpdateRunner : IAsyncDisposable
         IRunPolicy policy,
         int capacity = DefaultCapacity,
         int maxFailuresPerMessage = DefaultMaxFailuresPerMessage,
-        IReadOnlyList<TimeSpan>? busyBackoffs = null)
+        IReadOnlyList<TimeSpan>? busyBackoffs = null,
+        Func<bool>? canRun = null)
     {
         if (capacity <= 0) throw new ArgumentOutOfRangeException(nameof(capacity));
         if (maxFailuresPerMessage <= 0) throw new ArgumentOutOfRangeException(nameof(maxFailuresPerMessage));
         _core = core;
         _classifier = classifier;
-        _policy = policy;
+        _canRun = canRun is null ? () => policy.Evaluate().Allowed : () => canRun() && policy.Evaluate().Allowed;
         _capacity = capacity;
         _maxFailures = maxFailuresPerMessage;
         _busyBackoffs = busyBackoffs ?? DefaultBusyBackoffs;
@@ -153,7 +154,7 @@ public sealed class SentUpdateRunner : IAsyncDisposable
 
     private async Task ProcessOneAsync(SourceMessage sent, CancellationToken ct)
     {
-        if (!_policy.Evaluate().Allowed)
+        if (!_canRun())
             return;
 
         var target = await _core.RunAsync(s => s.FindSentUpdateTarget(sent)).ConfigureAwait(false);
@@ -166,7 +167,7 @@ public sealed class SentUpdateRunner : IAsyncDisposable
 
         for (var attempt = 0; ; attempt++)
         {
-            if (!_policy.Evaluate().Allowed)
+            if (!_canRun())
                 return;
 
             ct.ThrowIfCancellationRequested();

@@ -349,6 +349,7 @@ public sealed class PlanViewModel : Observable
             var read = _calendar(timeout.Token);
             _ = read.ContinueWith(t => _ = t.Exception, TaskContinuationOptions.OnlyOnFaulted);
             if (await Task.WhenAny(read, Task.Delay(_calendarTimeout, timeout.Token)) != read) return ([], NoCalendarText);
+            timeout.Cancel();
             return (await read, null);
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)

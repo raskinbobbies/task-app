@@ -216,7 +216,7 @@ public sealed class AskCopilotViewModel : Observable
         : Task.CompletedTask;
 
     private Task SetWaiting() => _task is { } task && OfferWaiting
-        ? Write(task, s => s.SetProgress(task.Id, TaskProgress.Waiting), () => _status = CopilotTaskStatus.Unknown, WaitingText)
+        ? Write(task, s => s.Get(task.Id) is { IsOpen: true } ? s.SetProgress(task.Id, TaskProgress.Waiting) : null, () => _status = CopilotTaskStatus.Unknown, WaitingText)
         : Task.CompletedTask;
 
     /// <summary>One write, one click. A failure keeps the proposal as it was and says so.</summary>

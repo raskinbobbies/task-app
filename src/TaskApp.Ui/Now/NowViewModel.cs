@@ -88,6 +88,7 @@ public sealed class NowViewModel : Observable
     private Guid? _lastSurfaced;
     private bool _energyLow;
     private int _triageCount, _waitingCount, _askedAgainCount, _copilotWaiting;
+    private string _triageBannerSenders = string.Empty;
     private string? _loadError;
     private string? _actionError;
     private DateTimeOffset _nextRefreshAt;
@@ -100,7 +101,7 @@ public sealed class NowViewModel : Observable
     private IReadOnlyDictionary<Guid, string?> _chasedFrom = new Dictionary<Guid, string?>();
     private bool _quickWinsFellBack;
     private bool _storeTemporary;
-    private (TaskItem Before, string Label, DateTimeOffset Until, TaskEvent? Comment)? _undo;
+    private (TaskItem Before, TaskItem After, string Label, DateTimeOffset Until, TaskEvent? Comment)? _undo;
 
     // One refresh runs at a time. A request while one runs bumps the sequence; the running one then drops its
     // (stale) result and runs again, so the last request always wins and results never land out of order.
@@ -117,32 +118,32 @@ public sealed class NowViewModel : Observable
         _core = core;
         _clock = clock;
         Preview = new MailPreviewViewModel("now", clock);
-        DoneForNow = new DoneForNowViewModel("now", SubmitDoneForNowAsync, () => ShowCard && !IsWaiting);
+        DoneForNow = new DoneForNowViewModel("now", SubmitDoneForNowAsync, () => !_acting && ShowCard && !IsWaiting);
         DoneForNow.PropertyChanged += OnDoneForNowChanged;
-        StartFocusCommand = new AsyncCommand(() => StartFocus(openWorkspace: true), () => ShowCard && !IsWaiting);
-        KeepGoingCommand = new AsyncCommand(() => StartFocus(openWorkspace: false), () => ShowCard && !IsWaiting);
+        StartFocusCommand = new AsyncCommand(() => StartFocus(openWorkspace: true), () => !_acting && ShowCard && !IsWaiting);
+        KeepGoingCommand = new AsyncCommand(() => StartFocus(openWorkspace: false), () => !_acting && ShowCard && !IsWaiting);
         StopFocusCommand = new AsyncCommand(StopFocus);
-        DoneCommand = new AsyncCommand(() => Act((s, id) => s.Done(id), "Done"), () => ShowCard);
-        DismissCommand = new AsyncCommand(() => Act((s, id) => s.Drop(id), "Dismissed"), () => ShowCard && !IsWaiting);
+        DoneCommand = new AsyncCommand(() => Act((s, id) => s.Done(id), "Done"), () => !_acting && ShowCard);
+        DismissCommand = new AsyncCommand(() => Act((s, id) => s.Drop(id), "Dismissed"), () => !_acting && ShowCard && !IsWaiting);
         NotMineCommand = new AsyncCommand(() =>
         {
             var drop = IsWaiting; // read here, on the UI thread: a waiting task is dropped, an owed one is "not for me"
             return Act((s, id) => drop ? s.Drop(id) : s.NotMine(id), drop ? "Dropped" : "Not for me");
-        }, () => ShowCard);
+        }, () => !_acting && ShowCard);
         ChaseCommand = new AsyncCommand(Chase, () => !_acting && CanChase);
         OpenLatestWaitingCommand = new AsyncCommand(OpenLatestWaiting, () => !_acting && CanChase);
         StillWaitingCommand = new AsyncCommand(() => Act((s, id) => s.StillWaiting(id), "Still waiting", keepFocus: true), () => !_acting && ShowCard && IsWaiting);
-        SnoozeCommand = new AsyncCommand(p => Snooze(p as SnoozeChoice), () => ShowCard && !IsWaiting);
-        SnoozeTomorrowCommand = new AsyncCommand(() => SnoozeToDay(FirstPickableDay), () => ShowCard && !IsWaiting);
-        SetEffortCommand = new AsyncCommand(p => SetEffort(p as EffortChoice), () => ShowCard && !IsWaiting);
+        SnoozeCommand = new AsyncCommand(p => Snooze(p as SnoozeChoice), () => !_acting && ShowCard && !IsWaiting);
+        SnoozeTomorrowCommand = new AsyncCommand(() => SnoozeToDay(FirstPickableDay), () => !_acting && ShowCard && !IsWaiting);
+        SetEffortCommand = new AsyncCommand(p => SetEffort(p as EffortChoice), () => !_acting && ShowCard && !IsWaiting);
         OpenTriageCommand = new AsyncCommand(() => { TriageRequested?.Invoke(); return Task.CompletedTask; });
-        UndoCommand = new AsyncCommand(Undo, () => _undo is not null);
+        UndoCommand = new AsyncCommand(Undo, () => !_acting && _undo is not null);
         RetryCommand = new AsyncCommand(RefreshAsync, () => HasLoadError);
         OpenInOutlookCommand = new AsyncCommand(OpenInOutlook, () => !_acting && CanOpenInOutlook);
         OpenLatestInThreadCommand = new AsyncCommand(OpenLatestInThread, () => !_acting && CanOpenInOutlook);
         NotYetCommand = new AsyncCommand(() => Act((s, id) => s.NotYet(id), "Not yet", keepFocus: true), () => !_acting && ShowReply);
         ShowReplyCommand = new AsyncCommand(ShowMyReply, () => !_acting && CanShowReply);
-        SetStatusCommand = new AsyncCommand(p => SetStatus(p as StatusChoice), () => ShowCard && !IsWaiting);
+        SetStatusCommand = new AsyncCommand(p => SetStatus(p as StatusChoice), () => !_acting && ShowCard && !IsWaiting);
         OpenDetailCommand = new AsyncCommand(() =>
         {
             if (TopId is { } id) DetailRequested?.Invoke(id);
@@ -625,9 +626,14 @@ public sealed class NowViewModel : Observable
     public bool HasUndo => _undo is not null && !HasStatus;
     public string UndoLabel => _undo?.Label ?? string.Empty;
 
-    /// <summary>Header Triage button and "Then" hide while a focus runs or has just ended.</summary>
+    /// <summary>Header Triage button, Triage banner, and "Then" hide while a focus runs or has just ended.</summary>
     public bool ShowChrome => _focus == FocusState.Idle;
-    public bool ShowTriageLink => ShowChrome;
+
+    /// <summary>Prominent triage banner directly above the hero card when new asks wait in idle Now.</summary>
+    public bool ShowTriageBanner => ShowChrome && HasTriage && !ShowLoadError;
+
+    /// <summary>Quiet header Triage button when no triage items wait (the banner takes over when items wait).</summary>
+    public bool ShowTriageLink => ShowChrome && !HasTriage;
 
     public string TrayTooltip => TrayText.Tooltip(_top?.Item.Summary, IsRunning ? _focusRemaining : null);
 
@@ -647,12 +653,31 @@ public sealed class NowViewModel : Observable
         {
             if (!Set(ref _triageCount, value)) return;
             Raise(nameof(HasTriage));
+            Raise(nameof(ShowTriageBanner));
+            Raise(nameof(ShowTriageLink));
+            Raise(nameof(TriageBannerTitle));
             Raise(nameof(TriageText));
             Raise(nameof(TriageSpoken));
         }
     }
 
     public bool HasTriage => TriageCount > 0;
+
+    /// <summary>Bold title on the triage banner ("1 new ask to triage" / "4 new asks to triage").</summary>
+    public string TriageBannerTitle => TriageCount == 1 ? "1 new ask to triage" : $"{TriageCount} new asks to triage";
+
+    /// <summary>Distinct requester preview for the triage banner (e.g. "from Sam Patel, Jordan Lee, +2"). Empty when none.</summary>
+    public string TriageBannerSenders
+    {
+        get => _triageBannerSenders;
+        private set
+        {
+            if (Set(ref _triageBannerSenders, value))
+                Raise(nameof(HasTriageBannerSenders));
+        }
+    }
+
+    public bool HasTriageBannerSenders => !string.IsNullOrEmpty(_triageBannerSenders);
 
     /// <summary>Open tasks waiting on someone (both asks you sent and your own tasks marked Waiting on someone).</summary>
     public int WaitingCount
@@ -820,7 +845,7 @@ public sealed class NowViewModel : Observable
         var seen = _windowVisible && _focus == FocusState.Idle;
         try
         {
-            var (ranked, rest, triage, waitingCount, askedAgainCount, wake, done, fellBack, ever, since, latestComments, offers, chasedFrom, copilot) = await _core.RunAsync(s =>
+            var (ranked, rest, triage, triageSenders, waitingCount, askedAgainCount, wake, done, fellBack, ever, since, latestComments, offers, chasedFrom, copilot) = await _core.RunAsync(s =>
             {
                 var withWaiting = seen && s.Options.TrackWaiting;
                 IReadOnlyList<RankedTask> rest = [];
@@ -837,7 +862,9 @@ public sealed class NowViewModel : Observable
                 var fellBack = owed is { Count: > 0 } && !owed.Any(r => r.Item.Effort == Effort.Quick);
                 // Without waiting tasks the owed ranking just made is the card's own: no second RankActive.
                 var ranked = !withWaiting && owed is not null && !fellBack ? owed : Rank(energyLow && !fellBack);
-                var (triage, wake, done) = (s.TriageQueue().Count, s.NextSnoozeWake(), s.DoneToday().Count);
+                var triageQueue = s.TriageQueue();
+                var (triage, wake, done) = (triageQueue.Count, s.NextSnoozeWake(), s.DoneToday().Count);
+                var triageSenders = FormatTriageSenders(triageQueue, s);
                 var activeAll = withWaiting ? rest : ranked;
                 var waitingCount = s.RankWaiting().Count + activeAll.Count(r => r.Item.Progress == TaskProgress.Waiting);
                 var askedAgainCount = s.SearchOpen(null, null, false).Count(h => h.Item.AskedAgain);
@@ -858,14 +885,16 @@ public sealed class NowViewModel : Observable
                 var offers = ranked.Where(r => r == ranked[0] || r.Item.Id == keep)
                     .Select(r => (r.Item.Id, Offer: ReplyOffer.For(s, r.Item, _clock)))
                     .Where(o => o.Offer is not null).ToDictionary(o => o.Id, o => o.Offer!);
-                var chasedFrom = ranked.Where(r => r.Item.AskedAgain && (r == ranked[0] || r.Item.Id == keep))
+                var chasedFrom = ranked.Where(r => r == ranked[0] || r.Item.Id == keep)
+                    .DistinctBy(r => r.Item.Id)
                     .ToDictionary(r => r.Item.Id, r => TaskText.RequesterOf(s, r.Item));
-                return (ranked, rest, triage, waitingCount, askedAgainCount, wake, done, fellBack, ever, since, latestComments, offers, chasedFrom, s.PendingProposalCount());
+                return (ranked, rest, triage, triageSenders, waitingCount, askedAgainCount, wake, done, fellBack, ever, since, latestComments, offers, chasedFrom, s.PendingProposalCount());
             });
             if (IsStale(seq)) return; // a newer request is queued; its result replaces this one
             _loaded = true;
             (_doneToday, _nextWake, _quickWinsFellBack, _hasEverHadTask, _since, _latestComments, _offers, _chasedFrom) = (done, wake, fellBack, ever, since, latestComments, offers, chasedFrom);
             TriageCount = triage;
+            TriageBannerSenders = triageSenders;
             WaitingCount = waitingCount;
             AskedAgainCount = askedAgainCount;
             CopilotWaiting = copilot;
@@ -880,6 +909,26 @@ public sealed class NowViewModel : Observable
             SetLoadError(LoadErrorText);
             ScheduleNext(null);
         }
+    }
+
+    private static string FormatTriageSenders(IReadOnlyList<TaskItem> queue, TaskService service)
+    {
+        if (queue.Count == 0) return string.Empty;
+        var names = new List<string>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var item in queue)
+        {
+            var name = TaskText.RequesterOf(service, item)?.Trim();
+            if (string.IsNullOrEmpty(name)) continue;
+            if (seen.Add(name)) names.Add(name);
+        }
+        return names.Count switch
+        {
+            0 => string.Empty,
+            1 => $"from {names[0]}",
+            2 => $"from {names[0]}, {names[1]}",
+            _ => $"from {names[0]}, {names[1]}, +{names.Count - 2}",
+        };
     }
 
     private void ScheduleNext(DateTimeOffset? wake)
@@ -947,7 +996,9 @@ public sealed class NowViewModel : Observable
         {
             _lastSurfaced = top.Item.Id;
             var id = top.Item.Id;
-            _ = _core.RunAsync(s => s.MarkSurfaced(id));
+            _ = _core.RunAsync(s => s.MarkSurfaced(id)).ContinueWith(
+                t => UiLog.Error("now mark surfaced", t.Exception!.GetBaseException()),
+                TaskContinuationOptions.OnlyOnFaulted);
         }
     }
 
@@ -1249,7 +1300,7 @@ public sealed class NowViewModel : Observable
 
     private async Task SubmitDoneForNowAsync(DoneForNowRequest request)
     {
-        if (!ShowCard || IsWaiting) return;
+        if (_acting || !ShowCard || IsWaiting) return;
         var id = _top!.Item.Id;
         var until = DoneForNowViewModel.ResolveUntil(_clock.GetUtcNow(), _core.Service.Options.MorningHour, _clock.LocalTimeZone, request.When);
         SetActionError(null);
@@ -1259,16 +1310,16 @@ public sealed class NowViewModel : Observable
         RaiseActing();
         try
         {
-            var (before, comment) = await _core.ActAsync(s =>
+            var (before, after, comment) = await _core.ActAsync(s =>
             {
                 var before = s.Get(id) ?? throw new KeyNotFoundException($"No task {id}.");
                 var comment = string.IsNullOrWhiteSpace(request.Note) ? null : s.AddComment(id, request.Note);
                 s.SetProgress(id, request.Progress);
-                s.Snooze(id, until);
-                return (before, comment);
+                var after = s.Snooze(id, until);
+                return (before, after, comment);
             });
             if (TopId == id) SetFocus(FocusState.Idle);
-            SetUndo((before, "Shifted", _clock.GetUtcNow() + UndoFor, comment));
+            SetUndo((before, after, "Shifted", _clock.GetUtcNow() + UndoFor, comment));
         }
         catch (Exception ex)
         {
@@ -1288,7 +1339,7 @@ public sealed class NowViewModel : Observable
     /// <summary>On success, offers Undo for <see cref="UndoFor"/> with <paramref name="label"/> ("Done").</summary>
     private async Task Act(Func<TaskService, Guid, TaskItem> action, string label, bool keepFocus = false)
     {
-        if (!ShowCard) return;
+        if (_acting || !ShowCard) return;
         var id = _top!.Item.Id;
         SetActionError(null);
         SetUndo(null);
@@ -1297,14 +1348,14 @@ public sealed class NowViewModel : Observable
         RaiseActing();
         try
         {
-            var before = await _core.ActAsync(s =>
+            var (before, after) = await _core.ActAsync(s =>
             {
                 var before = s.Get(id) ?? throw new KeyNotFoundException($"No task {id}.");
-                action(s, id);
-                return before;
+                var after = action(s, id);
+                return (before, after);
             });
             if (TopId == id && !keepFocus) SetFocus(FocusState.Idle);
-            SetUndo((before, label, _clock.GetUtcNow() + UndoFor, null));
+            SetUndo((before, after, label, _clock.GetUtcNow() + UndoFor, null));
         }
         catch (Exception ex)
         {
@@ -1323,34 +1374,49 @@ public sealed class NowViewModel : Observable
     // An action is with Core (or has come back): every command that waits for it re-reads whether it can run.
     private void RaiseActing()
     {
-        foreach (var c in new[] { OpenInOutlookCommand, OpenLatestInThreadCommand, ChaseCommand, OpenLatestWaitingCommand, StillWaitingCommand }) c.RaiseCanExecuteChanged();
+        DoneForNow.RaiseCanExecuteChanged();
+        foreach (var c in new[] { StartFocusCommand, KeepGoingCommand, DoneCommand, DismissCommand, NotMineCommand,
+                     SnoozeCommand, SnoozeTomorrowCommand, SetEffortCommand, SetStatusCommand, UndoCommand,
+                     OpenInOutlookCommand, OpenLatestInThreadCommand, ChaseCommand, OpenLatestWaitingCommand,
+                     StillWaitingCommand, NotYetCommand, ShowReplyCommand })
+            c.RaiseCanExecuteChanged();
     }
 
     private async Task Undo()
     {
-        if (_undo is not { } u) return;
+        if (_acting || _undo is not { } u) return;
         SetUndo(null);
         SetActionError(null);
+        _acting = true;
         _ownChanges++;
+        RaiseActing();
         try
         {
-            await _core.ActAsync(s =>
+            var restored = await _core.ActAsync(s =>
             {
-                var restored = s.Restore(u.Before);
+                if (s.Get(u.Before.Id) is not { } now || !WaitingActions.StillAsLeft(now, u.After)) return false;
+                s.Restore(u.Before);
                 if (u.Comment is { } c) s.DeleteComment(u.Before.Id, c.Seq);
-                return restored;
+                return true;
             });
+            if (!restored) SetActionError(WaitingActions.StaleUndoText);
         }
         catch (Exception ex)
         {
             UiLog.Error("now undo", ex);
+            if (_undo is null) SetUndo(u);
             SetActionError(SaveErrorText);
+        }
+        finally
+        {
+            _acting = false;
+            RaiseActing();
         }
         try { await RefreshAsync(); TaskChanged?.Invoke(); }
         finally { _ownChanges--; }
     }
 
-    private void SetUndo((TaskItem Before, string Label, DateTimeOffset Until, TaskEvent? Comment)? undo)
+    private void SetUndo((TaskItem Before, TaskItem After, string Label, DateTimeOffset Until, TaskEvent? Comment)? undo)
     {
         if (_undo is null && undo is null) return;
         _undo = undo;

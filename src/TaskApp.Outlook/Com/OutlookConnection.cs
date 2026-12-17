@@ -27,6 +27,7 @@ public sealed class OutlookConnection : IDisposable
     private readonly StaQueue _queue = new();
     private readonly Thread _thread;
     private readonly bool _launchIfNotRunning;
+    private readonly object _lifecycleGate = new();
     private object? _app;
     private Action<dynamic>? _onAttached;
     private Action? _onDetaching;
@@ -34,8 +35,11 @@ public sealed class OutlookConnection : IDisposable
     /// <summary>Registers STA-thread lifecycle hooks invoked when Outlook attaches/reconnects and before detaching/disposing.</summary>
     internal void OnConnectionLifecycle(Action<dynamic> onAttached, Action onDetaching)
     {
-        _onAttached += onAttached;
-        _onDetaching += onDetaching;
+        lock (_lifecycleGate)
+        {
+            _onAttached += onAttached;
+            _onDetaching += onDetaching;
+        }
     }
 
     public OutlookConnection(bool launchIfNotRunning = false, TimeProvider? clock = null)
@@ -213,7 +217,9 @@ public sealed class OutlookConnection : IDisposable
                 "Couldn't attach to Outlook. Outlook and this app may be running at different privilege levels (one as administrator).", e);
         }
         if (_app is null) throw new OutlookUnavailableException(OutlookStatus.Failed, "Outlook returned no application object.");
-        try { _onAttached?.Invoke(_app); }
+        Action<dynamic>? onAttached;
+        lock (_lifecycleGate) onAttached = _onAttached;
+        try { onAttached?.Invoke(_app); }
         catch (Exception e) { Trace.TraceWarning($"Outlook attach hook failed: {e.Message}"); }
         return _app;
     }
@@ -259,7 +265,9 @@ public sealed class OutlookConnection : IDisposable
 
     private void ResetApp()
     {
-        try { _onDetaching?.Invoke(); }
+        Action? onDetaching;
+        lock (_lifecycleGate) onDetaching = _onDetaching;
+        try { onDetaching?.Invoke(); }
         catch (Exception e) { Trace.TraceWarning($"Outlook detach hook failed: {e.Message}"); }
         Com.Release(_app);
         _app = null;

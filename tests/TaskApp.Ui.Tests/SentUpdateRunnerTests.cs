@@ -331,6 +331,29 @@ public sealed class SentUpdateRunnerTests : IAsyncLifetime
         Assert.Equal(TaskProgress.InProgress, _core.Service.Get(task.Id)!.Progress);
     }
 
+    [Fact]
+    public async Task CanRun_false_skips_classification_and_retries_when_true()
+    {
+        var task = SeedOpenEmailTask();
+        var canRun = false;
+        var classifier = new StubClassifier(_ => new SentUpdateResult(
+            SentUpdateOutcome.Ok, SentUpdateStatus.InProgress, "Working on Q1 numbers"));
+        _runner = new SentUpdateRunner(_core, classifier, new TogglePolicy(true), canRun: () => Volatile.Read(ref canRun));
+        _runner.Start();
+
+        var sent = SentReply("sent-reading-paused");
+        Assert.True(_runner.Enqueue(sent));
+        await Patience.UntilAsync(() => _runner.Enqueue(sent), "re-enqueued after canRun=false skip");
+        Assert.Equal(0, classifier.Calls);
+        Assert.False(_store.HasSentUpdate("sent-reading-paused"));
+
+        Volatile.Write(ref canRun, true);
+        await Patience.UntilAsync(() => _runner.Enqueue(sent) || _store.HasSentUpdate("sent-reading-paused"), "enqueued when canRun=true");
+        await Patience.UntilAsync(() => _store.HasSentUpdate("sent-reading-paused"), "applied once canRun=true");
+        Assert.Equal(1, classifier.Calls);
+        Assert.Equal(TaskProgress.InProgress, _core.Service.Get(task.Id)!.Progress);
+    }
+
     private sealed class StubClassifier : ISentUpdateClassifier
     {
         private readonly Func<string, string?, SentUpdateResult> _handle;

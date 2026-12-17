@@ -614,4 +614,36 @@ public class TaskServiceTests : IDisposable
         var owed = _svc.Ingest(w1, Fx.Ask(w1, "Incoming owed")).Task!;
         Assert.Null(owed.FollowsTaskId);
     }
+
+    [Fact]
+    public void State_transitions_clear_NotMine_and_reopening_transitions_clear_ClosedAt()
+    {
+        var t1 = Add(Fx.Task("For Done"));
+        _svc.NotMine(t1.Id);
+        var done = _svc.Done(t1.Id);
+        Assert.Equal(TaskState.Done, done.State);
+        Assert.False(done.NotMine);
+        Assert.NotNull(done.ClosedAt);
+
+        var t2 = Add(Fx.Task("For Drop"));
+        _svc.NotMine(t2.Id);
+        var dropped = _svc.Drop(t2.Id);
+        Assert.Equal(TaskState.Dropped, dropped.State);
+        Assert.False(dropped.NotMine);
+        Assert.NotNull(dropped.ClosedAt);
+
+        var t3 = Add(Fx.Task("For Keep"));
+        _svc.NotMine(t3.Id);
+        var kept = _svc.Keep(t3.Id);
+        Assert.Equal(TaskState.Active, kept.State);
+        Assert.False(kept.NotMine);
+        Assert.Null(kept.ClosedAt);
+
+        var t4 = Add(Fx.Task("For Snooze"));
+        _svc.NotMine(t4.Id);
+        var snoozed = _svc.Snooze(t4.Id, Fx.Wed10am.AddDays(1));
+        Assert.Equal(TaskState.Snoozed, snoozed.State);
+        Assert.False(snoozed.NotMine);
+        Assert.Null(snoozed.ClosedAt);
+    }
 }

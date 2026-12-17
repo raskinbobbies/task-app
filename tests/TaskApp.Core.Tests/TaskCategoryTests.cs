@@ -116,27 +116,129 @@ public class TaskCategoryTests
         var hr = svc.AddCategory("Hiring");
 
         var open = Fx.Task("Approve invoice");
+        var manual = Fx.Task("Review Q1 forecast");
+        var cleared = Fx.Task("User cleared task");
         var closed = Fx.Task("Old done task") with { State = TaskState.Done, ClosedAt = Now };
         var notMine = Fx.Task("Ignore this");
         store.Save(open);
+        store.Save(manual);
+        store.Save(cleared);
         store.Save(closed);
         store.Save(notMine);
         svc.SetCategory(notMine.Id, hr.Id);
         svc.NotMine(notMine.Id);
+        svc.SetCategory(manual.Id, fin.Id);
+        svc.SetCategory(cleared.Id, null);
 
         clock.Advance(TimeSpan.FromMinutes(5));
         Assert.True(svc.TryAssignAutoCategory(open.Id, fin.Id));
         var after = svc.Get(open.Id)!;
         Assert.Equal(fin.Id, after.CategoryId);
+        Assert.False(after.CategoryManual);
         Assert.Equal(open.LastTouchedAt, after.LastTouchedAt);
 
         Assert.False(svc.TryAssignAutoCategory(open.Id, hr.Id));       // never overwrites
+        Assert.False(svc.TryAssignAutoCategory(cleared.Id, fin.Id));   // respects explicit user clear
         Assert.False(svc.TryAssignAutoCategory(closed.Id, fin.Id));    // never tags closed
         Assert.False(svc.TryAssignAutoCategory(Guid.NewGuid(), fin.Id));
         Assert.False(svc.TryAssignAutoCategory(open.Id, Guid.NewGuid()));
 
+        // Auto-classified and NotMine tasks are excluded from few-shot examples; manual ones are included.
         var examples = svc.RecentCategorizedExamples(12);
         var only = Assert.Single(examples);
-        Assert.Equal(("Approve invoice", "Finance"), (only.Summary, only.CategoryName));
+        Assert.Equal(("Review Q1 forecast", "Finance"), (only.Summary, only.CategoryName));
+    }
+
+    [Fact]
+    public void Category_name_hygiene_strips_control_chars_collapses_whitespace_and_enforces_unicode_uniqueness()
+    {
+        using var store = TaskStore.InMemory();
+        var svc = new TaskService(store, new CoreOptions(), new FakeClock(Now));
+
+        Assert.Throws<InvalidOperationException>(() => svc.AddCategory("\u0000\u0007\u001B"));
+        var cleaned = svc.AddCategory("  Q1\t\r\n  Launch\u0007  Plan  ");
+        Assert.Equal("Q1 Launch Plan", cleaned.Name);
+
+        var cafe = svc.AddCategory("Café");
+        Assert.Throws<InvalidOperationException>(() => svc.AddCategory("CAFÉ"));
+        Assert.Throws<InvalidOperationException>(() => svc.AddCategory("café"));
+
+        var uber = svc.AddCategory("Über");
+        Assert.Throws<InvalidOperationException>(() => svc.RenameCategory(uber.Id, "café"));
+        Assert.Equal("CAFÉ", svc.RenameCategory(cafe.Id, "CAFÉ").Name);
+    }
+
+    [Fact]
+    public void SetCategory_updates_last_touched_at_so_most_recently_tagged_ranks_first()
+    {
+        using var store = TaskStore.InMemory();
+        var clock = new FakeClock(Now);
+        var svc = new TaskService(store, new CoreOptions(), clock);
+        var fin = svc.AddCategory("Finance");
+        var hr = svc.AddCategory("Hiring");
+
+        var t1 = Fx.Task("Older task");
+        var t2 = Fx.Task("Newer task");
+        store.Save(t1);
+        store.Save(t2);
+
+        clock.Advance(TimeSpan.FromMinutes(1));
+        svc.SetCategory(t2.Id, hr.Id);
+        clock.Advance(TimeSpan.FromMinutes(1));
+        var touched = svc.SetCategory(t1.Id, fin.Id);
+
+        Assert.True(touched.CategoryManual);
+        Assert.Equal(clock.GetUtcNow(), touched.LastTouchedAt);
+        var examples = svc.RecentCategorizedExamples(12);
+        Assert.Equal(["Older task", "Newer task"], examples.Select(e => e.Summary).ToArray());
+    }
+
+    [Fact]
+    public void Migrating_v17_to_v18_marks_existing_categorized_tasks_manual_and_leaves_uncategorized_auto()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"taskapp-cat18-{Guid.NewGuid():N}.db");
+        var catId = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa";
+        var taggedId = "11111111-1111-1111-1111-111111111111";
+        var untaggedId = "22222222-2222-2222-2222-222222222222";
+        try
+        {
+            using (var db = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = path, Pooling = false }.ToString()))
+            {
+                db.Open();
+                using var cmd = db.CreateCommand();
+                cmd.CommandText = string.Join('\n', MigrationSteps().Take(17)) + $"""
+                    INSERT INTO task_categories (id, name, created_at)
+                    VALUES ('{catId}', 'Finance', '2025-12-01T08:00:00.0000000+00:00');
+                    INSERT INTO tasks (id, summary, source_kind, created_at, asked_at, effort, state, last_touched_at, category_id)
+                    VALUES ('{taggedId}', 'Tagged v17 task', 0, '2025-12-01T08:00:00.0000000+00:00',
+                            '2025-12-01T08:00:00.0000000+00:00', 1, 1, '2025-12-01T08:00:00.0000000+00:00', '{catId}');
+                    INSERT INTO tasks (id, summary, source_kind, created_at, asked_at, effort, state, last_touched_at, category_id)
+                    VALUES ('{untaggedId}', 'Untagged v17 task', 0, '2025-12-01T08:00:00.0000000+00:00',
+                            '2025-12-01T08:00:00.0000000+00:00', 1, 1, '2025-12-01T08:00:00.0000000+00:00', NULL);
+                    PRAGMA user_version = 17;
+                    """;
+                cmd.ExecuteNonQuery();
+            }
+
+            using var store = TaskStore.Open(path);
+            Assert.Equal(TaskStore.LatestVersion, store.SchemaVersion);
+            Assert.StartsWith($"schema v17 -> v{TaskStore.LatestVersion} in ", store.MigrationNote);
+            Assert.True(File.Exists($"{path}.v17.bak"));
+
+            var tagged = store.Get(Guid.Parse(taggedId))!;
+            var untagged = store.Get(Guid.Parse(untaggedId))!;
+            Assert.Equal(Guid.Parse(catId), tagged.CategoryId);
+            Assert.True(tagged.CategoryManual);
+            Assert.Null(untagged.CategoryId);
+            Assert.False(untagged.CategoryManual);
+
+            var examples = store.RecentCategorizedExamples(12);
+            Assert.Equal(["Tagged v17 task"], examples.Select(e => e.Summary).ToArray());
+        }
+        finally
+        {
+            foreach (var f in Directory.GetFiles(Path.GetTempPath(), Path.GetFileName(path) + "*"))
+                try { File.Delete(f); } catch { }
+        }
     }
 }

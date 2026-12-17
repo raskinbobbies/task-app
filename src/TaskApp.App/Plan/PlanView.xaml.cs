@@ -252,12 +252,10 @@ public partial class PlanView : UserControl
 
     private void OnListDragOver(object sender, DragEventArgs e)
     {
-        if (TryResolveDrop(sender, e, out var vm, out var draggedId, out var target))
+        if (TryResolveDrop(sender, e, out var vm, out var draggedId, out var target) &&
+            vm.CanMoveTaskTo(draggedId, target.TaskId, target.InsertAfter))
         {
-            if (vm.CanMoveTaskTo(draggedId, target.TaskId, target.InsertAfter))
-                ShowDropIndicator(target.RowRoot, target.InsertAfter);
-            else
-                ClearDropIndicator();
+            ShowDropIndicator(target.RowRoot, target.InsertAfter);
             e.Effects = DragDropEffects.Move;
         }
         else
@@ -333,6 +331,7 @@ public partial class PlanView : UserControl
         {
             if (list.ItemContainerGenerator.ContainerFromIndex(i) is not DependencyObject container) continue;
             if (FindNamedChild<FrameworkElement>(container, "RowRoot") is not { ActualHeight: > 0 } rowRoot) continue;
+            if (rowRoot.DataContext is not PlanRow { IsTask: true }) continue;
             var top = rowRoot.TranslatePoint(default, list).Y;
             var bottom = top + rowRoot.ActualHeight;
             var dist = y < top ? top - y : y > bottom ? y - bottom : 0;

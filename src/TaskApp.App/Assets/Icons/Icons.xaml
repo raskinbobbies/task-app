@@ -30,6 +30,8 @@
     <PathGeometry x:Key="Icon.Scan" Figures="M 3 7 V 5 a 2 2 0 0 1 2 -2 h 2 M 17 3 h 2 a 2 2 0 0 1 2 2 v 2 M 21 17 v 2 a 2 2 0 0 1 -2 2 h -2 M 7 21 H 5 a 2 2 0 0 1 -2 -2 v -2 M 7 8 h 8 M 7 12 h 10 M 7 16 h 6" po:Freeze="True"/>
     <!-- lucide: inbox -->
     <PathGeometry x:Key="Icon.Inbox" Figures="M 22 12 L 16 12 L 14 15 L 10 15 L 8 12 L 2 12 M 5.45 5.11 L 2 12 v 6 a 2 2 0 0 0 2 2 h 16 a 2 2 0 0 0 2 -2 v -6 l -3.45 -6.89 A 2 2 0 0 0 16.76 4 H 7.24 a 2 2 0 0 0 -1.79 1.11 Z" po:Freeze="True"/>
+    <!-- lucide: mail (Now triage banner) -->
+    <PathGeometry x:Key="Icon.Mail" Figures="M 4 4 H 20 A 2 2 0 0 1 22 6 V 18 A 2 2 0 0 1 20 20 H 4 A 2 2 0 0 1 2 18 V 6 A 2 2 0 0 1 4 4 Z M 22 7 L 13.03 12.7 a 1.94 1.94 0 0 1 -2.06 0 L 2 7" po:Freeze="True"/>
     <!-- lucide: folder-open -->
     <PathGeometry x:Key="Icon.FolderOpen" Figures="M 6 14 l 1.5 -2.9 A 2 2 0 0 1 9.24 10 H 20 a 2 2 0 0 1 1.94 2.5 l -1.54 6 a 2 2 0 0 1 -1.95 1.5 H 4 a 2 2 0 0 1 -2 -2 V 5 a 2 2 0 0 1 2 -2 h 3.9 a 2 2 0 0 1 1.69 0.9 l 0.81 1.2 a 2 2 0 0 0 1.67 0.9 H 18 a 2 2 0 0 1 2 2 v 2" po:Freeze="True"/>
     <!-- lucide: calendar -->

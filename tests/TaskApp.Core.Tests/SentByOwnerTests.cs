@@ -25,4 +25,19 @@ public sealed class SentByOwnerTests
         Assert.False(TaskService.SentByOwner(From("pat.kim@example.test"), options));
         Assert.False(TaskService.SentByOwner(From("alex.rivera@example.test"), new CoreOptions())); // none ever: fails, as before
     }
+
+    [Fact]
+    public void LastOwnerAddresses_fallback_also_excludes_owner_in_Recipients_and_AskedRecipient()
+    {
+        var options = new CoreOptions { LastOwnerAddresses = ["alex.rivera@example.test"] };
+        var msg = new SourceMessage("s1", SourceKind.Sent, "Alex", "alex.rivera@example.test",
+            ["Alex <alex.rivera@example.test>", "Pat Kim <pat.kim@example.test>"], [], "Sync", "Please send update", Fx.Wed10am, "c1");
+
+        var recipients = TaskService.Recipients(msg, options);
+        var only = Assert.Single(recipients);
+        Assert.Equal("pat.kim@example.test", only.Address);
+
+        Assert.Null(TaskService.AskedRecipient("Alex", msg, recipients, options));
+        Assert.Equal("pat.kim@example.test", TaskService.AskedRecipient("Pat", msg, recipients, options)?.Address);
+    }
 }

@@ -50,7 +50,7 @@ public sealed class PipelineHost : IAsyncDisposable
         if (sent is not null && replies is not null)
         {
             if (sentUpdateClassifier is not null)
-                _sentUpdates = new SentUpdateRunner(core, sentUpdateClassifier, policy);
+                _sentUpdates = new SentUpdateRunner(core, sentUpdateClassifier, policy, canRun: () => CanRunModel);
             sources = sources.Append(replies.Register(sent, _sentUpdates is { } runner ? m => runner.Enqueue(m) : null));
         }
         Pipeline = new IngestPipeline(inbox, core.Service, _model, new ModelGate(_model, policy), sources, options, filter, clock,
@@ -63,14 +63,19 @@ public sealed class PipelineHost : IAsyncDisposable
                 line => UiLog.Info(line), UiLog.Error);
         if (taskCategoryClassifier is not null)
         {
-            _taskCategories = new TaskCategoryRunner(core, taskCategoryClassifier, policy, () => CanRunModel);
+            _taskCategories = new TaskCategoryRunner(core, taskCategoryClassifier, policy, () => !IsDisposed && HasModel && !Pipeline.ReadingPaused);
             _core.Service.TaskCreated += OnTaskCreated;
         }
     }
 
+    private bool IsDisposed
+    {
+        get { lock (_gate) return _disposed; }
+    }
+
     private void OnTaskCreated(TaskItem task)
     {
-        if (task.IsOpen && task.CategoryId is null)
+        if (task.IsOpen && task.CategoryId is null && !task.CategoryManual)
             _taskCategories?.Enqueue(task);
     }
 
@@ -145,13 +150,13 @@ public sealed class PipelineHost : IAsyncDisposable
     /// <summary>The loaded model's text generator, if any (used for local view-name suggestions and email preview summaries).</summary>
     public ITextGenerator? Generator => (_model.Current as IGeneratorSource)?.Generator;
 
-    /// <summary>Whether the model is allowed to run right now (not disposed, reading not paused, and the power policy allows it).</summary>
+    /// <summary>Whether the model is allowed to run right now (not disposed, model loaded, reading not paused, and the power policy allows it).</summary>
     public bool CanRunModel
     {
         get
         {
             lock (_gate) if (_disposed) return false;
-            return !Pipeline.ReadingPaused && _policy.Evaluate().Allowed;
+            return HasModel && !Pipeline.ReadingPaused && _policy.Evaluate().Allowed;
         }
     }
 
@@ -180,6 +185,7 @@ public sealed class PipelineHost : IAsyncDisposable
         (old as IDisposable)?.Dispose();
         if (old == extractor) return;
         Pipeline.ResumeNow(); // a wait left by the model that was replaced doesn't apply to this one
+        _taskCategories?.Trigger();
         Changed?.Invoke();
     }
 
@@ -313,6 +319,7 @@ public sealed class PipelineHost : IAsyncDisposable
             // A finished message may have added tasks: tell the UI to refresh.
             var last = Pipeline.Status.LastRunAt;
             if (last != _lastRunAt) { _lastRunAt = last; _core.NotifyChanged(); }
+            if (!Pipeline.ReadingPaused && HasModel) _taskCategories?.Trigger();
         }
         catch (Exception ex) { UiLog.Error("pipeline status", ex); }
         Changed?.Invoke();

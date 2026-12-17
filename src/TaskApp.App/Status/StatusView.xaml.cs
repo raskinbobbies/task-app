@@ -74,6 +74,7 @@ public partial class StatusView : UserControl
             AutomationProperties.SetAutomationId(item, choice.AutomationId);
             menu.Items.Add(item);
         }
+        if (menu.Items.Count == 0) return;
         // Not Keyboard.IsKeyDown: Space clicks on key-up.
         if (InputManager.Current.MostRecentInputDevice is KeyboardDevice) menu.Opened += (_, _) => (menu.Items[0] as MenuItem)?.Focus();
         // Choosing a length can take the Pause button away while the menu holds focus, so there is nothing to give it back to.

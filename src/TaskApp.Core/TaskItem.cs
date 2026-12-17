@@ -151,6 +151,9 @@ public sealed record TaskItem
     /// <summary>Optional user-defined category (<c>task_categories.id</c>); null when uncategorized.</summary>
     public Guid? CategoryId { get; init; }
 
+    /// <summary>True when the owner explicitly set or cleared <see cref="CategoryId"/>; auto-categorization skips these tasks.</summary>
+    public bool CategoryManual { get; init; }
+
     public bool IsOpen => State is TaskState.New or TaskState.Active or TaskState.Snoozed;
 
     /// <summary>
