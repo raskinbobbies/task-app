@@ -1,4 +1,3 @@
-using System.Globalization;
 using TaskApp.Core;
 
 namespace TaskApp.Outlook.Mapping;
@@ -10,16 +9,6 @@ namespace TaskApp.Outlook.Mapping;
 /// </summary>
 public static class ContactOrgReader
 {
-    private static readonly HashSet<string> Consumer = new(StringComparer.OrdinalIgnoreCase)
-    {
-        "gmail", "googlemail", "outlook", "hotmail", "live", "msn", "yahoo", "ymail", "icloud", "me", "mac", "aol",
-        "gmx", "proton", "protonmail",
-    };
-
-    private static readonly HashSet<string> SecondLevel = new(StringComparer.OrdinalIgnoreCase)
-    {
-        "co", "com", "org", "net", "ac", "gov", "edu",
-    };
 
     /// <summary>
     /// False when the guard doesn't allow the reads (try again later). True otherwise, with the details, or null when
@@ -74,16 +63,7 @@ public static class ContactOrgReader
     }
 
     /// <summary>"sam@mail.acme.example" (or a two-part ccTLD like ".co.uk") gives "Acme"; null for a consumer mail provider or no usable domain.</summary>
-    public static string? CompanyFromDomain(string email)
-    {
-        var at = email.LastIndexOf('@');
-        if (at < 0) return null;
-        var labels = email[(at + 1)..].Trim().TrimEnd('.').Split('.', StringSplitOptions.RemoveEmptyEntries);
-        if (labels.Length < 2) return null;
-        var i = labels.Length >= 3 && labels[^1].Length == 2 && SecondLevel.Contains(labels[^2]) ? labels.Length - 3 : labels.Length - 2;
-        var name = labels[i];
-        return Consumer.Contains(name) ? null : char.ToUpper(name[0], CultureInfo.InvariantCulture) + name[1..].ToLowerInvariant();
-    }
+    public static string? CompanyFromDomain(string email) => ContactDomainCompany.FromAddress(email);
 
     private static string? Clean(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 }

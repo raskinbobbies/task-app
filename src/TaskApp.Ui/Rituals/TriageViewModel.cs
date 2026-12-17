@@ -82,7 +82,7 @@ public sealed class TriageViewModel : Observable
         _ = ShowAsync();
     }
 
-    /// <summary>A backstop for a previewer that ignores its own limit: the Outlook one gives up after 1.5 s of its own (which
+    /// <summary>A backstop for a previewer that ignores its own limit: the Outlook one gives up after 4 s of its own (which
     /// includes any wait behind other Outlook work), so this only matters for a seam that doesn't.</summary>
     public static readonly TimeSpan PreviewLimit = MailPreviewViewModel.Limit;
 
@@ -97,6 +97,8 @@ public sealed class TriageViewModel : Observable
     public AsyncCommand UndoCommand { get; }
     public AsyncCommand KeepGoingCommand { get; }
     public AsyncCommand RetryCommand { get; }
+    /// <summary>Retries loading the current card's mail preview after a miss.</summary>
+    public AsyncCommand RetryPreviewCommand => _mail.RetryCommand;
     public AsyncCommand CloseCommand { get; }
     public AsyncCommand OpenInOutlookCommand { get; }
     public AsyncCommand OpenLatestInThreadCommand { get; }

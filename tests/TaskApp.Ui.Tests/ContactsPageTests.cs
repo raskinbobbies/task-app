@@ -272,6 +272,29 @@ public class ContactsPageTests : IDisposable
     }
 
     [Fact]
+    public async Task TeamOrOrg_derives_company_from_work_domain_and_falls_back_to_topic_for_generic_handles()
+    {
+        var sam = AddContact("Sam Rivers", "sam@acme.example"); // unenriched work domain -> "Acme" (beats Topic)
+        var gal = AddContact("Gal Chen", "gal@acme.example");
+        Org(gal, "Finance"); // GAL Department still wins over domain
+        var alex = AddContact("Alex Kim", "alex@" + "gmail.com"); // generic domain + Topic -> "Travel"
+        var pat = AddContact("Pat Reed", "pat@" + "yahoo.com"); // generic domain, no Topic -> "Other"
+        var jo = AddContact("Jo Park", "jo@" + "gmail.com"); // secondary work address -> "Northwind"
+        new ContactStore(_h.Store).AddKey(new ContactKey(jo.Id, ContactKeyKind.Address, "jo@northwind.test", ContactKeyOrigin.Auto, Harness.Wed10am));
+
+        var hiring = _h.Store.AddCategory("Hiring").Id;
+        var travel = _h.Store.AddCategory("Travel").Id;
+        _h.Store.Save(_h.Add("Review offer", requester: "Sam Rivers") with { ContactId = sam.Id, CategoryId = hiring });
+        _h.Store.Save(_h.Add("Book flights", requester: "Alex Kim") with { ContactId = alex.Id, CategoryId = travel });
+
+        var vm = new ContactsPageViewModel(_h.Core) { GroupMode = ContactGroupMode.TeamOrOrg };
+        await vm.OpenAsync();
+
+        Assert.Equal([sam.Id, gal.Id, jo.Id, alex.Id, pat.Id], vm.Rows.Select(r => r.Id));
+        Assert.Equal(["Acme", "Finance", "Northwind", "Travel", "Other"], vm.Rows.Select(r => r.Header?.Name));
+    }
+
+    [Fact]
     public async Task Address_book_pass_is_capped_and_a_failure_stamps_nothing()
     {
         Org(AddContact("Done Already", "done@example.test"), "Legal");

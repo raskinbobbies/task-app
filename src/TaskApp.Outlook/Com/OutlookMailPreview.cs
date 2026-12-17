@@ -16,7 +16,7 @@ namespace TaskApp.Outlook.Com;
 public sealed class OutlookMailPreview : IMailPreview
 {
     /// <summary>The card shows at once; a slow Outlook gives the quiet line instead of making it wait.</summary>
-    public static readonly TimeSpan DefaultTimeout = TimeSpan.FromMilliseconds(1500);
+    public static readonly TimeSpan DefaultTimeout = TimeSpan.FromSeconds(4);
 
     private readonly Func<Func<object, MailPreview?>, CancellationToken, TimeSpan, Task<MailPreview?>> _run;
     private readonly GuardGate _gate;

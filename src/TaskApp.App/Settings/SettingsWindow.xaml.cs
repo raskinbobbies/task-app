@@ -44,7 +44,7 @@ public partial class SettingsWindow : Window
 
     public event Action? ContactsRequested;
 
-    /// <summary>The "Run setup guide" button on General.</summary>
+    /// <summary>The "Replay onboarding &amp; tour" button on Updates &amp; Setup.</summary>
     public event Action? OnboardingRequested;
 
     private void OnContacts(object sender, RoutedEventArgs e) => ContactsRequested?.Invoke();
@@ -69,10 +69,10 @@ public partial class SettingsWindow : Window
         }, DispatcherPriority.Background);
     }
 
-    /// <summary>Opens General and focuses the New category box ("Manage categories…").</summary>
+    /// <summary>Opens Categories and focuses the New category box ("Manage categories…").</summary>
     public void ShowCategories()
     {
-        _vm.SelectedTab = SettingsTab.General;
+        _vm.SelectedTab = SettingsTab.Categories;
         Shell.DeferredFocus.InActiveWindow(this, () => { NewCategoryBox.BringIntoView(); Keyboard.Focus(NewCategoryBox); }, DispatcherPriority.Background);
     }
 

@@ -10,16 +10,17 @@ namespace TaskApp.Ui;
 /// stored, written to the database, a log or settings. Another task, or <see cref="Clear"/>, drops the displayed preview
 /// and cancels any read or summary still on its way; <see cref="Dispose"/> clears the bounded in-memory summary cache too.
 /// </summary>
-public sealed class MailPreviewViewModel(string what, TimeProvider? clock = null) : Observable, IDisposable
+public sealed class MailPreviewViewModel : Observable, IDisposable
 {
-    /// <summary>A backstop for a previewer that ignores its own limit: the Outlook one gives up after 1.5 s of its own (which
+    /// <summary>A backstop for a previewer that ignores its own limit: the Outlook one gives up after 4 s of its own (which
     /// includes any wait behind other Outlook work), so this only matters for a seam that doesn't.</summary>
-    public static readonly TimeSpan Limit = TimeSpan.FromSeconds(3);
+    public static readonly TimeSpan Limit = TimeSpan.FromSeconds(6);
     public static readonly TimeSpan SummaryLimit = TimeSpan.FromSeconds(15);
     public const int MinSummaryBodyChars = 160;
     public const int MaxCachedSummaries = 64;
 
-    private readonly TimeProvider _clock = clock ?? TimeProvider.System;
+    private readonly string _what;
+    private readonly TimeProvider _clock;
     private readonly object _cacheGate = new();
     private readonly Dictionary<string, LinkedListNode<(string EntryId, string Summary)>> _summaryCache = new(StringComparer.Ordinal);
     private readonly LinkedList<(string EntryId, string Summary)> _summaryOrder = new();
@@ -28,6 +29,7 @@ public sealed class MailPreviewViewModel(string what, TimeProvider? clock = null
     private Func<string, string?>? _subjectOf;
     private Guid? _for;            // the task the preview below was asked for
     private string? _mailId;
+    private string? _subject;
     private string? _requester;
     private bool _isLatest = true;
     private bool _isSent;
@@ -37,6 +39,18 @@ public sealed class MailPreviewViewModel(string what, TimeProvider? clock = null
     private CancellationTokenSource? _limit;
     private CancellationTokenSource? _summaryLimit;
     private bool _disposed;
+
+    public MailPreviewViewModel(string what, TimeProvider? clock = null)
+    {
+        _what = what;
+        _clock = clock ?? TimeProvider.System;
+        RetryCommand = new AsyncCommand(() => { Retry(); return Task.CompletedTask; }, () => CanRetry);
+    }
+
+    /// <summary>Retries loading the mail preview after a miss.</summary>
+    public AsyncCommand RetryCommand { get; }
+
+    private bool CanRetry => !_disposed && _missed && _previewer is not null && _for is not null && _mailId is not null;
 
     /// <summary>Wires the reader. Null (a fake-mail run) shows neither the preview nor the quiet line. Drops what is held;
     /// the owner calls <see cref="Load"/> again.</summary>
@@ -104,6 +118,7 @@ public sealed class MailPreviewViewModel(string what, TimeProvider? clock = null
         if (_disposed || _previewer is not { } previewer || mailId is null) { Clear(); return; }
         if (_for == taskId && _mailId == mailId)
         {
+            _subject = subject;
             if (_requester != requester || _isLatest != isLatest || _isSent != isSent)
             {
                 (_requester, _isLatest, _isSent) = (requester, isLatest, isSent);
@@ -112,7 +127,20 @@ public sealed class MailPreviewViewModel(string what, TimeProvider? clock = null
             return;
         }
         Clear();
-        (_for, _mailId, _requester, _isLatest, _isSent) = (taskId, mailId, requester, isLatest, isSent);
+        StartLoad(previewer, taskId, mailId, subject, requester, isLatest, isSent);
+    }
+
+    private void Retry()
+    {
+        if (!CanRetry || _previewer is not { } previewer || _for is not { } id || _mailId is not { } mailId) return;
+        var (subject, requester, isLatest, isSent) = (_subject, _requester, _isLatest, _isSent);
+        Clear();
+        StartLoad(previewer, id, mailId, subject, requester, isLatest, isSent);
+    }
+
+    private void StartLoad(IMailPreview previewer, Guid taskId, string mailId, string? subject, string? requester, bool isLatest, bool isSent)
+    {
+        (_for, _mailId, _subject, _requester, _isLatest, _isSent) = (taskId, mailId, subject, requester, isLatest, isSent);
         var limit = _limit = new CancellationTokenSource(Limit);
         var token = limit.Token; // taken now: the source is disposed when the read ends
         _ = Fetch();
@@ -122,7 +150,7 @@ public sealed class MailPreviewViewModel(string what, TimeProvider? clock = null
             MailPreview? got = null;
             try { got = await Task.Run(() => previewer.GetAsync(mailId, token), token); }
             catch (OperationCanceledException) { } // the task moved on, or the limit passed: not a failure to log
-            catch (Exception ex) { UiLog.Info($"{what} preview: failed ({ex.GetType().Name})"); }
+            catch (Exception ex) { UiLog.Info($"{_what} preview: failed ({ex.GetType().Name})"); }
             finally { limit.Dispose(); }
             if (_disposed || !ReferenceEquals(_limit, limit) || _for != taskId || _mailId != mailId) return;
             _preview = got;
@@ -162,7 +190,7 @@ public sealed class MailPreviewViewModel(string what, TimeProvider? clock = null
                 }, summaryToken);
             }
             catch (OperationCanceledException) { }
-            catch (Exception ex) { UiLog.Info($"{what} preview summary: failed ({ex.GetType().Name})"); }
+            catch (Exception ex) { UiLog.Info($"{_what} preview summary: failed ({ex.GetType().Name})"); }
             finally { summaryLimit.Dispose(); }
 
             if (_disposed || !ReferenceEquals(_summaryLimit, summaryLimit) || _for != taskId || _mailId != mailId) return;
@@ -181,11 +209,17 @@ public sealed class MailPreviewViewModel(string what, TimeProvider? clock = null
         catch (ObjectDisposedException) { }
         CancelSummary();
         var had = _for is not null || _preview is not null || _summary is not null || _missed;
-        (_limit, _preview, _summary, _missed, _for, _mailId, _requester, _isLatest, _isSent) = (null, null, null, false, null, null, null, true, false);
+        (_limit, _preview, _summary, _missed, _for, _mailId, _subject, _requester, _isLatest, _isSent) = (null, null, null, false, null, null, null, null, true, false);
         if (had) RaiseAll();
     }
 
-    public void Dispose() { _disposed = true; Clear(); ClearSummaryCache(); }
+    public void Dispose()
+    {
+        _disposed = true;
+        Clear();
+        ClearSummaryCache();
+        RetryCommand.RaiseCanExecuteChanged();
+    }
 
     private void CancelSummary()
     {
@@ -240,5 +274,6 @@ public sealed class MailPreviewViewModel(string what, TimeProvider? clock = null
     {
         foreach (var name in new[] { nameof(PreviewHeader), nameof(PreviewText), nameof(HasPreview), nameof(SummaryText), nameof(HasSummary), nameof(PreviewNote), nameof(HasPreviewNote), nameof(IsShown), nameof(For) })
             Raise(name);
+        RetryCommand.RaiseCanExecuteChanged();
     }
 }

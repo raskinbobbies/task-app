@@ -47,7 +47,7 @@ public sealed class CategoryRow(Guid id, string name) : Observable
 
 /// <summary>The Settings tabs, in the order of the left nav rail (<see cref="SettingsViewModel.SelectedTabIndex"/> is the
 /// number).</summary>
-public enum SettingsTab { General, Shortcuts, You, Mail, ModelAndData }
+public enum SettingsTab { General, Categories, Shortcuts, You, Mail, ModelAndData, UpdatesAndSetup }
 
 /// <summary>Thrown by the save callback when settings.json no longer parses (a hand edit with a typo), so the window
 /// doesn't write over it. The message is shown as is.</summary>
@@ -126,6 +126,7 @@ public sealed class SettingsViewModel : Observable, IDisposable
         _workspaceOpener = workspaceOpener;
         _core = core;
         Updates = updates ?? new UpdateViewModel(new NoOpUpdateClient(), _ => false, AppVersion.CurrentTag, post);
+        Updates.PropertyChanged += OnUpdatesChanged;
         ShowTrackWaiting = showTrackWaiting ?? WaitingSwitch.Shown;
         // The app's reader outlives this window; without one (tests) the window has a reader of its own.
         ReadOlder = olderMail is not null ? new ReadOlderMailViewModel(olderMail) : new ReadOlderMailViewModel(readOlderMail, post);
@@ -257,6 +258,7 @@ public sealed class SettingsViewModel : Observable, IDisposable
     public bool GeneralHasProblem => EndOfDayError is not null || SignIn.HasProblem;
     public bool ShortcutsHasProblem => Hotkeys.Any(h => !string.IsNullOrEmpty(h.Error));
     public bool YouHasProblem => OwnAddresses.HasProblem;
+    public string? UpdatesTabBadge => Updates.HasUpdate ? "Update" : null;
 
     internal void RaiseShortcutsProblem() => Raise(nameof(ShortcutsHasProblem));
 
@@ -338,7 +340,7 @@ public sealed class SettingsViewModel : Observable, IDisposable
         }
     }
 
-    public const string MorningCopilotCheckInLabel = "Morning Copilot check-in";
+    public const string MorningCopilotCheckInLabel = "Daily Copilot check-in";
     public const string MorningCopilotCheckInHelp = "Show a quiet once-a-day banner on Now to copy the daily Copilot prompt while Outlook scans.";
 
     /// <summary>"Offer Done when I reply to a task": reads only the subjects, times and threads of the owner's sent mail.</summary>
@@ -742,6 +744,7 @@ public sealed class SettingsViewModel : Observable, IDisposable
     public bool HasCategories => Categories.Count > 0;
     public bool HasNoCategories => Categories.Count == 0;
     public const string CategoriesHelp = "Group and filter tasks in All tasks. Deleting a category keeps its tasks.";
+    public const string CategoriesAutoNote = "Once you tag a few tasks per category, local AI auto-categorises new asks.";
     public const string NoCategoriesText = "No categories yet.";
 
     public string NewCategoryName
@@ -955,11 +958,17 @@ public sealed class SettingsViewModel : Observable, IDisposable
         && a.SkippedFolders.SequenceEqual(b.SkippedFolders) && a.CopilotTenantHosts.SequenceEqual(b.CopilotTenantHosts) && Workweek.Same(a.Workdays, b.Workdays)
         && a with { OwnerAliases = b.OwnerAliases, OwnerAddresses = b.OwnerAddresses, SkippedFolders = b.SkippedFolders, CopilotTenantHosts = b.CopilotTenantHosts, Workdays = b.Workdays, MainWindow = b.MainWindow, Extra = b.Extra } == b;
 
+    private void OnUpdatesChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(UpdateViewModel.HasUpdate)) Raise(nameof(UpdatesTabBadge));
+    }
+
     /// <summary>Stops the save timer. Call <see cref="Flush"/> first to keep pending changes.</summary>
     public void Dispose()
     {
         ReadOlder.Dispose();
         ModelButton?.Dispose();
+        Updates.PropertyChanged -= OnUpdatesChanged;
         if (_install is not null) _install.PropertyChanged -= OnInstallChanged;
         lock (_gate)
         {

@@ -645,6 +645,34 @@ public sealed class ContactsPageViewModel : Observable
         Raise(nameof(EmptyText));
     }
 
+    /// <summary>Shared group key for both the Contacts list and map: org/domain first, then context/topic for generic handles, then "Other".</summary>
+    internal static string GroupKey(ContactPageRow row, IReadOnlyList<ContactPageRow> rows, ContactGroupMode mode)
+    {
+        if (mode == ContactGroupMode.Topic)
+            return NonEmpty(row.Topic) ?? "Uncategorized";
+
+        return ExplicitOrgKey(row)
+            ?? ManagerReportOrgKey(row, rows)
+            ?? DomainCompanyKey(row)
+            ?? NonEmpty(row.Topic)
+            ?? "Other";
+    }
+
+    private static string? ExplicitOrgKey(ContactPageRow row) =>
+        NonEmpty(row.Org?.Department) ?? NonEmpty(row.Org?.Company);
+
+    private static string? DomainCompanyKey(ContactPageRow row) =>
+        ContactDomainCompany.FromAddress(row.Email)
+        ?? ContactDomainCompany.FromAddresses(row.Addresses.OrderBy(a => a, StringComparer.OrdinalIgnoreCase));
+
+    // A manager with no org details yet (say, just tracked from a ghost node) joins their first report's team.
+    private static string? ManagerReportOrgKey(ContactPageRow row, IReadOnlyList<ContactPageRow> rows) =>
+        rows.Where(o => o.Org?.ManagerAddress is { } a && row.Addresses.Contains(a))
+            .Select(o => ExplicitOrgKey(o) ?? DomainCompanyKey(o))
+            .FirstOrDefault(k => k is not null);
+
+    private static string? NonEmpty(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+
     /// <summary>Arranges filtered, sorted rows into groups (A to Z, the catch-all last) and marks each group's first row.</summary>
     private List<ContactPageRow> Grouped(List<ContactPageRow> sorted)
     {
@@ -656,7 +684,7 @@ public sealed class ContactsPageViewModel : Observable
         var team = _groupMode == ContactGroupMode.TeamOrOrg;
         var fallback = team ? "Other" : "Uncategorized";
         var groups = sorted
-            .GroupBy(r => (team ? r.Org?.Department ?? r.Org?.Company : r.Topic) ?? fallback, StringComparer.CurrentCultureIgnoreCase)
+            .GroupBy(r => GroupKey(r, sorted, _groupMode), StringComparer.CurrentCultureIgnoreCase)
             .OrderBy(g => string.Equals(g.Key, fallback, StringComparison.CurrentCultureIgnoreCase))
             .ThenBy(g => g.Key, StringComparer.CurrentCultureIgnoreCase);
         var result = new List<ContactPageRow>(sorted.Count);

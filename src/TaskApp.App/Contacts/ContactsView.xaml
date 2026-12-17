@@ -84,6 +84,15 @@
                 </MultiDataTrigger>
             </Style.Triggers>
         </Style>
+        <Style x:Key="MapZoomButton" TargetType="Button" BasedOn="{StaticResource Button.Subtle}">
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="Padding" Value="7,3"/>
+            <Setter Property="MinHeight" Value="0"/>
+            <Setter Property="FontSize" Value="{DynamicResource Font.Caption}"/>
+            <Setter Property="FontWeight" Value="Medium"/>
+            <Setter Property="ui:ButtonIcon.CornerRadius" Value="{StaticResource Radius.Small}"/>
+            <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRing.Small}"/>
+        </Style>
     </UserControl.Resources>
     <DockPanel KeyboardNavigation.TabNavigation="Local">
         <Button x:Name="BackButton" Style="{StaticResource Button.Back}" AutomationProperties.AutomationId="Contacts.Back"
@@ -273,7 +282,10 @@
                               PreviewMouseLeftButtonUp="OnMapMouseUp"
                               LostMouseCapture="OnMapLostMouseCapture"
                               PreviewMouseWheel="OnMapPreviewMouseWheel">
-                    <Grid Width="{Binding Map.Width, Mode=OneWay}" Height="{Binding Map.Height, Mode=OneWay}" Margin="8" HorizontalAlignment="Center" VerticalAlignment="Top" Background="Transparent">
+                    <Grid x:Name="MapCanvasHost" Width="{Binding Map.Width, Mode=OneWay}" Height="{Binding Map.Height, Mode=OneWay}" Margin="8" HorizontalAlignment="Center" VerticalAlignment="Top" Background="Transparent">
+                        <Grid.LayoutTransform>
+                            <ScaleTransform x:Name="MapScale" ScaleX="1" ScaleY="1"/>
+                        </Grid.LayoutTransform>
                         <ItemsControl ItemsSource="{Binding Map.Edges, Mode=OneWay}" Focusable="False" IsHitTestVisible="False">
                             <ItemsControl.ItemsPanel><ItemsPanelTemplate><Grid/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
                             <ItemsControl.ItemTemplate>
@@ -377,6 +389,40 @@
                         </ItemsControl>
                     </Grid>
                 </ScrollViewer>
+                <Border x:Name="MapZoomBar" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,18,18"
+                        Background="{DynamicResource Brush.Card}" BorderThickness="1"
+                        CornerRadius="{StaticResource Radius.Control}" Padding="3"
+                        AutomationProperties.AutomationId="Contacts.Map.ZoomBar" AutomationProperties.Name="Map zoom controls">
+                    <Border.Style>
+                        <Style TargetType="Border">
+                            <Setter Property="BorderBrush" Value="{DynamicResource Brush.ButtonBorder}"/>
+                            <Setter Property="Visibility" Value="Visible"/>
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding IsEmpty}" Value="True">
+                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                </DataTrigger>
+                                <DataTrigger Binding="{Binding Path=(SystemParameters.HighContrast)}" Value="True">
+                                    <Setter Property="BorderBrush" Value="{DynamicResource Brush.Stroke}"/>
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </Border.Style>
+                    <StackPanel Orientation="Horizontal">
+                        <Button x:Name="ZoomOutButton" Style="{StaticResource MapZoomButton}" Content="&#x2212;" MinWidth="24"
+                                Click="OnZoomOutClick" ToolTip="Zoom out (Ctrl+Scroll)"
+                                AutomationProperties.AutomationId="Contacts.Map.ZoomOut" AutomationProperties.Name="Zoom out"/>
+                        <Button x:Name="ZoomResetButton" Style="{StaticResource MapZoomButton}" Content="100%" MinWidth="44"
+                                Click="OnZoomResetClick" ToolTip="Reset zoom to 100%"
+                                AutomationProperties.AutomationId="Contacts.Map.ZoomReset" AutomationProperties.Name="Reset zoom to 100%"/>
+                        <Button x:Name="ZoomInButton" Style="{StaticResource MapZoomButton}" Content="+" MinWidth="24"
+                                Click="OnZoomInClick" ToolTip="Zoom in (Ctrl+Scroll)"
+                                AutomationProperties.AutomationId="Contacts.Map.ZoomIn" AutomationProperties.Name="Zoom in"/>
+                        <Border Width="1" Margin="3,4" Background="{DynamicResource Brush.Line}"/>
+                        <Button x:Name="ZoomFitButton" Style="{StaticResource MapZoomButton}" Content="Fit"
+                                Click="OnZoomFitClick" ToolTip="Fit map to window width"
+                                AutomationProperties.AutomationId="Contacts.Map.ZoomFit" AutomationProperties.Name="Fit map to width"/>
+                    </StackPanel>
+                </Border>
             </Grid>
         </DockPanel>
 

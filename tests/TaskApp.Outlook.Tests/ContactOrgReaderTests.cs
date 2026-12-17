@@ -61,6 +61,8 @@ public class ContactOrgReaderTests
     [InlineData("hotmail.co.uk", null)]
     [InlineData("yahoo.com", null)]
     [InlineData("icloud.com", null)]
+    [InlineData("fastmail.com", null)]
+    [InlineData("zoho.com", null)]
     public void Company_from_domain(string domain, string? expected) =>
         Assert.Equal(expected, ContactOrgReader.CompanyFromDomain("sam@" + domain));
 

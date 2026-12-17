@@ -10,14 +10,33 @@ public class ContactsMapTests : IDisposable
 
     public void Dispose() => _h.Dispose();
 
-    private Contact Add(string name, string? department = null, string? manager = null, string? company = null)
+    private Contact Add(string name, string? department = null, string? manager = null, string? company = null, double? weight = null, string? email = null, bool setOrg = true)
     {
         var contacts = new ContactStore(_h.Store);
-        var c = new Contact { Id = Guid.NewGuid(), DisplayName = name, CreatedAt = Harness.Wed10am, UpdatedAt = Harness.Wed10am };
+        var c = new Contact { Id = Guid.NewGuid(), DisplayName = name, Weight = weight, CreatedAt = Harness.Wed10am, UpdatedAt = Harness.Wed10am };
         contacts.Add(c);
-        contacts.AddKey(new ContactKey(c.Id, ContactKeyKind.Address, Address(name), ContactKeyOrigin.Auto, Harness.Wed10am));
-        contacts.SetOrgInfo(c.Id, department, null, company, manager, Harness.Wed10am);
+        var addr = email ?? Address(name);
+        if (addr.Length > 0)
+            contacts.AddKey(new ContactKey(c.Id, ContactKeyKind.Address, addr, ContactKeyOrigin.Auto, Harness.Wed10am));
+        if (setOrg)
+            contacts.SetOrgInfo(c.Id, department, null, company, manager, Harness.Wed10am);
         return c;
+    }
+
+    private void AddTask(Contact contact, bool waiting = false, string? category = null)
+    {
+        var categoryId = category is null ? (Guid?)null : _h.Store.AddCategory(category).Id;
+        var item = new TaskItem
+        {
+            Id = Guid.NewGuid(), Summary = $"Task for {contact.DisplayName}", Requester = contact.DisplayName, ContactId = contact.Id,
+            CategoryId = categoryId,
+            SourceKind = waiting ? SourceKind.Sent : SourceKind.Email,
+            SourceIds = waiting ? [$"sent-{Guid.NewGuid():N}"] : [],
+            Direction = waiting ? TaskDirection.Waiting : default,
+            State = TaskState.Active, CreatedAt = Harness.Wed10am, AskedAt = Harness.Wed10am, LastTouchedAt = Harness.Wed10am,
+            ChaseAt = waiting ? Harness.Wed10am.AddDays(1) : null,
+        };
+        _h.Store.Save(item, TaskEventCause.Owner, Harness.Wed10am);
     }
 
     private static string Address(string name) => $"{name.ToLowerInvariant()}@example.test";
@@ -33,7 +52,7 @@ public class ContactsMapTests : IDisposable
     private static MapNode Node(ContactsPageViewModel vm, string title) => vm.Map.Nodes.Single(n => n.Title == title);
 
     [Fact]
-    public async Task Team_tree_has_company_root_groups_and_reports_below_their_manager()
+    public async Task Team_tree_has_no_fake_company_root_and_places_reports_below_their_manager()
     {
         Add("Ben", "Finance", company: "Contoso");
         Add("Ana", "Finance", Address("Ben"), "Contoso");
@@ -41,24 +60,25 @@ public class ContactsMapTests : IDisposable
         Add("Dev", "Legal");
         var vm = await OpenMap();
 
-        var root = vm.Map.Nodes[0];
+        Assert.DoesNotContain(vm.Map.Nodes, n => n.Kind == MapNodeKind.Root);
+        Assert.DoesNotContain(vm.Map.Nodes, n => n.Title == "Contoso");
+
+        var groups = vm.Map.Nodes.Where(n => n.Kind == MapNodeKind.Group).ToList();
         var finance = Node(vm, "Finance");
         var legal = Node(vm, "Legal");
         var ben = Node(vm, "Ben");
         var ana = Node(vm, "Ana");
         var cy = Node(vm, "Cy");
 
-        Assert.Equal((MapNodeKind.Root, "Contoso"), (root.Kind, root.Title));
-        Assert.Equal(["Finance", "Legal"], root.Children.Select(n => n.Title));
+        Assert.Equal(["Finance", "Legal"], groups.Select(n => n.Title));
         Assert.Equal("3 people", finance.Subtitle);
         Assert.True(finance.Height >= 80);
         Assert.Equal(["Ben"], finance.Children.Select(n => n.Title));
         Assert.Equal(["Ana"], ben.Children.Select(n => n.Title));
         Assert.Equal(["Cy"], ana.Children.Select(n => n.Title));
 
-        // Top-to-bottom vertical layers: Root -> Groups -> Manager -> Direct reports.
-        Assert.Equal(0, root.Y);
-        Assert.True(finance.Y > root.Y + root.Height);
+        // Top-to-bottom vertical layers per team: Group -> Manager -> Direct reports.
+        Assert.Equal(0, finance.Y);
         Assert.Equal(finance.Y, legal.Y);
         Assert.True(legal.X > finance.X + finance.Width);
         Assert.True(ben.Y > finance.Y + finance.Height);
@@ -66,12 +86,86 @@ public class ContactsMapTests : IDisposable
         Assert.True(cy.Y > ana.Y + ana.Height);
 
         // Parent cards are horizontally centered over their subtree.
-        Assert.Equal(vm.Map.Width / 2, root.X + root.Width / 2, precision: 2);
         Assert.Equal(ben.X + ben.Width / 2, finance.X + finance.Width / 2, precision: 2);
         Assert.Equal(ana.X + ana.Width / 2, ben.X + ben.Width / 2, precision: 2);
 
-        Assert.Equal(vm.Map.Nodes.Count - 1, vm.Map.Edges.Count);
+        Assert.Equal(vm.Map.Nodes.Count - groups.Count, vm.Map.Edges.Count);
         Assert.All(vm.Map.Edges, e => { Assert.Contains(" C ", e.Data); Assert.False(e.Dashed); });
+    }
+
+    [Fact]
+    public async Task Teams_and_members_sort_by_activity_descending_with_Other_last()
+    {
+        var alpha = Add("AlphaOne", "Alpha");
+        var zetaLow = Add("ZetaLow", "Zeta", weight: 1.0);
+        var zetaHigh = Add("ZetaHigh", "Zeta", weight: 3.0);
+        var zetaBusy = Add("ZetaBusy", "Zeta", weight: 1.0);
+        var other = Add("OtherBusy", email: "");
+
+        AddTask(alpha);
+        AddTask(zetaBusy);
+        AddTask(zetaBusy, waiting: true);
+        AddTask(zetaBusy);
+        // Even with many tasks, "Other" stays last.
+        for (var i = 0; i < 6; i++) AddTask(other);
+
+        var vm = await OpenMap();
+        var groups = vm.Map.Nodes.Where(n => n.Kind == MapNodeKind.Group).ToList();
+        Assert.Equal(["Zeta", "Alpha", "Other"], groups.Select(g => g.Title));
+
+        var zeta = Node(vm, "Zeta");
+        Assert.Equal(0, zeta.Y);
+        Assert.Equal(["ZetaBusy", "ZetaHigh", "ZetaLow"], zeta.Children.Select(c => c.Title));
+    }
+
+    [Fact]
+    public async Task Many_teams_wrap_into_vertical_bands_with_highest_activity_at_top()
+    {
+        for (var i = 0; i < 8; i++)
+        {
+            var c = Add($"Member{i}", $"Team{i:D2}");
+            for (var t = 0; t < i; t++) AddTask(c);
+        }
+        var other = Add("Unassigned", email: "");
+        for (var t = 0; t < 10; t++) AddTask(other);
+
+        var map = (await OpenMap()).Map;
+        var groups = map.Nodes.Where(n => n.Kind == MapNodeKind.Group).ToList();
+
+        Assert.Equal("Team07", groups[0].Title);
+        Assert.Equal("Other", groups[^1].Title);
+        Assert.Equal(0, groups[0].Y);
+        Assert.True(groups[^1].Y > groups[0].Y);
+        Assert.True(map.Width <= 1080, $"Expected wrapped width <= 1080, got {map.Width}");
+        AssertNoOverlapAndInBounds(map);
+    }
+
+    [Fact]
+    public async Task Large_flat_peer_list_wraps_rows_instead_of_growing_infinitely_wide()
+    {
+        for (var i = 0; i < 10; i++) Add($"Peer{i:D2}");
+
+        var map = (await OpenMap()).Map;
+        var people = map.Nodes.Where(n => n.Kind == MapNodeKind.Person).ToList();
+
+        Assert.Equal(10, people.Count);
+        Assert.Equal(3, people.Select(p => p.Y).Distinct().Count());
+        Assert.True(map.Width <= 1080, $"Expected wrapped peer width <= 1080, got {map.Width}");
+        AssertNoOverlapAndInBounds(map);
+    }
+
+    private static void AssertNoOverlapAndInBounds(ContactsMap map)
+    {
+        Assert.All(map.Nodes, n => Assert.True(n.X >= 0 && n.Y >= 0 && n.X + n.Width <= map.Width && n.Y + n.Height <= map.Height));
+        for (var i = 0; i < map.Nodes.Count; i++)
+        {
+            for (var j = i + 1; j < map.Nodes.Count; j++)
+            {
+                var (a, b) = (map.Nodes[i], map.Nodes[j]);
+                var separated = a.X + a.Width <= b.X || b.X + b.Width <= a.X || a.Y + a.Height <= b.Y || b.Y + b.Height <= a.Y;
+                Assert.True(separated, $"Cards '{a.Title}' and '{b.Title}' overlap");
+            }
+        }
     }
 
     [Fact]
@@ -127,7 +221,7 @@ public class ContactsMapTests : IDisposable
         Add("Ana", "Ops", "boss@example.test");
         var vm = await OpenMap();
         vm.GroupMode = ContactGroupMode.Topic;
-        Assert.Equal(["Topics", "Uncategorized", "Ana"], vm.Map.Nodes.Select(n => n.Title));
+        Assert.Equal(["Uncategorized", "Ana"], vm.Map.Nodes.Select(n => n.Title));
     }
 
     [Fact]
@@ -193,5 +287,26 @@ public class ContactsMapTests : IDisposable
         Assert.Equal(dana.Contact.Id, vm.SelectedRow?.Id);
         Assert.Equal(["Dana Lee"], Node(vm, "Ops").Children.Select(n => n.Title));
         Assert.Equal(["Ana"], Node(vm, "Dana Lee").Children.Select(n => n.Title));
+    }
+
+    [Fact]
+    public async Task TeamOrOrg_groups_by_department_then_email_domain_then_topic_then_Other()
+    {
+        var sam = Add("Sam", email: "sam@acme.example", setOrg: false);
+        var gal = Add("Gal", department: "Finance", email: "gal@acme.example");
+        var alex = Add("Alex", email: "alex@" + "gmail.com", setOrg: false);
+        var pat = Add("Pat", email: "pat@" + "outlook.com", setOrg: false);
+
+        AddTask(sam, category: "Hiring");
+        AddTask(alex, category: "Travel");
+
+        var vm = await OpenMap();
+        var groups = vm.Map.Nodes.Where(n => n.Kind == MapNodeKind.Group).ToList();
+
+        Assert.Equal(["Acme", "Travel", "Finance", "Other"], groups.Select(g => g.Title));
+        Assert.Equal(["Sam"], Node(vm, "Acme").Children.Select(n => n.Title));
+        Assert.Equal(["Gal"], Node(vm, "Finance").Children.Select(n => n.Title));
+        Assert.Equal(["Alex"], Node(vm, "Travel").Children.Select(n => n.Title));
+        Assert.Equal(["Pat"], Node(vm, "Other").Children.Select(n => n.Title));
     }
 }

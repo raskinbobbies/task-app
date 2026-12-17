@@ -173,8 +173,16 @@
                                         </Style>
                                     </TextBox.Style>
                                 </TextBox>
-                                <TextBlock Style="{StaticResource Text.Hint}" Text="{Binding PreviewNote}" VerticalAlignment="Top" TextWrapping="Wrap"
-                                           AutomationProperties.AutomationId="Triage.PreviewNote" Visibility="{Binding HasPreviewNote, Converter={StaticResource Show}}"/>
+                                <DockPanel VerticalAlignment="Top" Visibility="{Binding HasPreviewNote, Converter={StaticResource Show}}">
+                                    <Button x:Name="RetryPreviewButton" DockPanel.Dock="Right" Style="{StaticResource Button.Ghost.Small}"
+                                            Content="Retry" Padding="8,2" Margin="8,0,0,0" VerticalAlignment="Center"
+                                            FontSize="{DynamicResource Font.Caption}"
+                                            Command="{Binding RetryPreviewCommand}"
+                                            AutomationProperties.Name="Retry loading mail preview"
+                                            AutomationProperties.AutomationId="Triage.PreviewRetry"/>
+                                    <TextBlock Style="{StaticResource Text.Hint}" Text="{Binding PreviewNote}" VerticalAlignment="Center" TextWrapping="Wrap"
+                                               AutomationProperties.AutomationId="Triage.PreviewNote"/>
+                                </DockPanel>
                             </Grid>
                         </Grid>
                     </StackPanel>

@@ -15,7 +15,7 @@ public sealed class MailPreviewTests
         var preview = new OutlookMailPreview((_, _, l) => { limit = l; return Task.FromResult<MailPreview?>(Fine); });
 
         Assert.Same(Fine, await preview.GetAsync("AAA1", CancellationToken.None));
-        Assert.Equal(TimeSpan.FromMilliseconds(1500), limit);
+        Assert.Equal(TimeSpan.FromSeconds(4), limit);
     }
 
     [Fact]

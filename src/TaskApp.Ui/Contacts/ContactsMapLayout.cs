@@ -44,11 +44,14 @@ public sealed record ContactsMap(IReadOnlyList<MapNode> Nodes, IReadOnlyList<Map
     public static ContactsMap Empty { get; } = new([], [], 0, 0);
 }
 
-/// <summary>Deterministic top-to-bottom org chart: root at top, groups below, then managers and direct reports underneath.</summary>
+/// <summary>Deterministic top-to-bottom org chart: activity-sorted team/topic sections stacked in vertical bands, with managers and wrapped direct-report rows underneath.</summary>
 public static class ContactsMapLayout
 {
     public const string GhostSubtitle = "Manager in GAL · not tracked";
-    private const double HorizontalGap = 20, VerticalGap = 40;
+    private const double HorizontalGap = 20, VerticalGap = 40, WrappedRowGap = 24;
+    private const double SectionHorizontalGap = 40, SectionVerticalGap = 48;
+    private const double MaxRowWidth = 1080;
+    private const int MaxDirectPeersPerRow = 4;
     private const double GroupWidth = 200, GroupHeight = 80;
     private const double PersonWidth = 210, GhostHeight = 96;
 
@@ -58,40 +61,66 @@ public static class ContactsMapLayout
     {
         if (rows.Count == 0) return ContactsMap.Empty;
         var team = mode != ContactGroupMode.Topic;
+        var effectiveMode = team ? ContactGroupMode.TeamOrOrg : ContactGroupMode.Topic;
         var fallback = team ? "Other" : "Uncategorized";
-        string? OwnKey(ContactPageRow r) => team ? r.Org?.Department ?? r.Org?.Company : r.Topic;
-        // A manager with no org details yet (say, just tracked) joins their first report's team.
-        string KeyOf(ContactPageRow r) => OwnKey(r)
-            ?? (team ? rows.Where(o => o.Org?.ManagerAddress is { } a && r.Addresses.Contains(a)).Select(OwnKey).FirstOrDefault(k => k is not null) : null)
-            ?? fallback;
 
-        var company = rows.Select(r => r.Org?.Company).OfType<string>()
-            .GroupBy(c => c, StringComparer.CurrentCultureIgnoreCase)
-            .OrderByDescending(g => g.Count()).ThenBy(g => g.Key, StringComparer.CurrentCultureIgnoreCase)
-            .FirstOrDefault()?.Key;
-        var root = new MapNode { Kind = MapNodeKind.Root, Title = team ? company ?? "Contacts" : "Topics", Width = 180, Height = 46 };
-
-        var groups = rows.GroupBy(KeyOf, StringComparer.CurrentCultureIgnoreCase)
-            .OrderBy(g => string.Equals(g.Key, fallback, StringComparison.CurrentCultureIgnoreCase))
-            .ThenBy(g => g.Key, StringComparer.CurrentCultureIgnoreCase);
-        foreach (var group in groups)
-        {
-            var members = group.ToList();
-            var people = members.Count == 1 ? "1 person" : $"{members.Count} people";
-            var node = new MapNode
-            {
-                Kind = MapNodeKind.Group, Title = group.Key, Width = GroupWidth, Height = GroupHeight, Subtitle = people,
-                Detail = ContactPageRow.CountText(members.Sum(r => r.ActiveCount), members.Sum(r => r.WaitingCount)),
-            };
-            node.Children.AddRange(team ? Reporting(members, trackedAddresses) : members.Select(Person));
-            root.Children.Add(node);
-        }
+        var groups = rows.GroupBy(r => ContactsPageViewModel.GroupKey(r, rows, effectiveMode), StringComparer.CurrentCultureIgnoreCase)
+            .Select(g => (Name: g.Key, Members: SortMembers(g)))
+            .OrderBy(g => string.Equals(g.Name, fallback, StringComparison.CurrentCultureIgnoreCase))
+            .ThenByDescending(g => g.Members.Sum(r => r.ActiveCount + r.WaitingCount))
+            .ThenByDescending(g => g.Members.Max(r => r.PriorityWeight))
+            .ThenByDescending(g => g.Members.Count)
+            .ThenBy(g => g.Name, StringComparer.CurrentCultureIgnoreCase);
 
         var nodes = new List<MapNode>();
-        var width = Place(root, 0, 0, nodes);
+        var totalWidth = 0.0;
+        var bandY = 0.0;
+        var bandWidth = 0.0;
+        var bandHeight = 0.0;
+
+        foreach (var (name, members) in groups)
+        {
+            var people = members.Count == 1 ? "1 person" : $"{members.Count} people";
+            var groupNode = new MapNode
+            {
+                Kind = MapNodeKind.Group, Title = name, Width = GroupWidth, Height = GroupHeight, Subtitle = people,
+                Detail = ContactPageRow.CountText(members.Sum(r => r.ActiveCount), members.Sum(r => r.WaitingCount)),
+            };
+            groupNode.Children.AddRange(team ? Reporting(members, trackedAddresses) : members.Select(Person));
+
+            var subNodes = new List<MapNode>();
+            var subWidth = Place(groupNode, 0, 0, subNodes);
+            var subHeight = subNodes.Max(n => n.Y + n.Height);
+
+            if (bandWidth > 0 && bandWidth + SectionHorizontalGap + subWidth > MaxRowWidth)
+            {
+                bandY += bandHeight + SectionVerticalGap;
+                bandWidth = 0;
+                bandHeight = 0;
+            }
+
+            var bandX = bandWidth > 0 ? bandWidth + SectionHorizontalGap : 0;
+            foreach (var n in subNodes)
+            {
+                n.X += bandX;
+                n.Y += bandY;
+                nodes.Add(n);
+            }
+
+            bandWidth = bandX + subWidth;
+            bandHeight = Math.Max(bandHeight, subHeight);
+            totalWidth = Math.Max(totalWidth, bandWidth);
+        }
+
         var edges = nodes.SelectMany(n => n.Children.Select(c => Connect(n, c))).ToList();
-        return new ContactsMap(nodes, edges, width, nodes.Max(n => n.Y + n.Height));
+        return new ContactsMap(nodes, edges, totalWidth, nodes.Max(n => n.Y + n.Height));
     }
+
+    private static List<ContactPageRow> SortMembers(IEnumerable<ContactPageRow> members) =>
+        members
+            .OrderByDescending(r => r.ActiveCount + r.WaitingCount)
+            .ThenByDescending(r => r.PriorityWeight)
+            .ToList();
 
     private static List<MapNode> Reporting(List<ContactPageRow> members, IReadOnlySet<string> tracked)
     {
@@ -159,19 +188,34 @@ public static class ContactsMapLayout
             node.X = left;
             return node.Width;
         }
-        var childY = y + node.Height + VerticalGap;
         var first = nodes.Count;
-        var used = 0.0;
-        foreach (var child in node.Children)
-            used += Place(child, left + used + (used > 0 ? HorizontalGap : 0), childY, nodes) + (used > 0 ? HorizontalGap : 0);
-        if (node.Width > used)
+        var rowY = y + node.Height + VerticalGap;
+        var maxRowWidth = 0.0;
+        for (var start = 0; start < node.Children.Count; start += MaxDirectPeersPerRow)
+        {
+            var count = Math.Min(MaxDirectPeersPerRow, node.Children.Count - start);
+            var rowFirst = nodes.Count;
+            var rowUsed = 0.0;
+            for (var i = 0; i < count; i++)
+            {
+                var childLeft = left + rowUsed + (i > 0 ? HorizontalGap : 0);
+                var childWidth = Place(node.Children[start + i], childLeft, rowY, nodes);
+                rowUsed += (i > 0 ? HorizontalGap : 0) + childWidth;
+            }
+            maxRowWidth = Math.Max(maxRowWidth, rowUsed);
+            var rowBottom = rowY;
+            for (var i = rowFirst; i < nodes.Count; i++)
+                rowBottom = Math.Max(rowBottom, nodes[i].Y + nodes[i].Height);
+            rowY = rowBottom + WrappedRowGap;
+        }
+        if (node.Width > maxRowWidth)
         {
             // A parent wider than its children: shift them right so both share a centre line.
-            var shift = (node.Width - used) / 2;
+            var shift = (node.Width - maxRowWidth) / 2;
             for (var i = first; i < nodes.Count; i++) nodes[i].X += shift;
             node.X = left;
         }
-        else node.X = left + (used - node.Width) / 2;
-        return Math.Max(node.Width, used);
+        else node.X = left + (maxRowWidth - node.Width) / 2;
+        return Math.Max(node.Width, maxRowWidth);
     }
 }

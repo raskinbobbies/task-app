@@ -211,6 +211,17 @@ public class ContactsPageTests
         Assert.False(ContactsView.CanPanFrom(personBtn, mapScroll));
         Assert.False(ContactsView.CanPanFrom(trackBtn, mapScroll));
         Assert.False(ContactsView.CanPanFrom(scrollBar, mapScroll));
+
+        var mapScale = Assert.IsType<ScaleTransform>(t.Window.ContactsView.FindName("MapScale"));
+        Assert.Equal(1.0, mapScale.ScaleX);
+        t.Invoke("Contacts.Map.ZoomIn");
+        await t.Settle();
+        Assert.Equal(1.1, mapScale.ScaleX, precision: 2);
+        Assert.Equal("110%", t.Find<Button>("Contacts.Map.ZoomReset").Content);
+        t.Invoke("Contacts.Map.ZoomReset");
+        await t.Settle();
+        Assert.Equal(1.0, mapScale.ScaleX, precision: 2);
+        Assert.Equal("100%", t.Find<Button>("Contacts.Map.ZoomReset").Content);
     });
 
     [Fact]
@@ -228,6 +239,25 @@ public class ContactsPageTests
         Assert.Equal(220, ContactsView.WheelHorizontalOffset(100, delta: -120, scrollableWidth: 400));
         Assert.Equal(0, ContactsView.WheelHorizontalOffset(80, delta: 120, scrollableWidth: 400));
         Assert.Equal(400, ContactsView.WheelHorizontalOffset(350, delta: -120, scrollableWidth: 400));
+    }
+
+    [Fact]
+    public void ContactsView_map_zoom_clamps_steps_and_computes_fit_scale()
+    {
+        Assert.Equal(0.4, ContactsView.ClampZoom(0.1));
+        Assert.Equal(1.0, ContactsView.ClampZoom(1.0));
+        Assert.Equal(1.5, ContactsView.ClampZoom(2.2));
+
+        Assert.Equal(1.1, ContactsView.StepZoom(1.0, 1));
+        Assert.Equal(0.9, ContactsView.StepZoom(1.0, -1));
+        Assert.Equal(1.5, ContactsView.StepZoom(1.5, 1));
+        Assert.Equal(0.4, ContactsView.StepZoom(0.4, -1));
+
+        Assert.Equal(0.5, ContactsView.FitScale(contentWidth: 2000, viewportWidth: 1000), precision: 3);
+        Assert.Equal(1.0, ContactsView.FitScale(contentWidth: 600, viewportWidth: 1000), precision: 3);
+        Assert.Equal(0.4, ContactsView.FitScale(contentWidth: 4000, viewportWidth: 1000), precision: 3);
+        Assert.Equal(1.0, ContactsView.FitScale(contentWidth: 0, viewportWidth: 1000));
+        Assert.Equal(1.0, ContactsView.FitScale(contentWidth: 1000, viewportWidth: 0));
     }
 
     private sealed class Stage : IDisposable

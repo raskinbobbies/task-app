@@ -195,7 +195,7 @@ public class ViewLoadTests
             new NoHotkeys(), _ => { }, _ => { }, TimeProvider.System);
         var window = new TaskApp.App.Settings.SettingsWindow(vm, null);
         var tabs = Assert.IsType<TabControl>(window.FindName("Tabs"));
-        Assert.Equal(5, tabs.Items.Count);
+        Assert.Equal(7, tabs.Items.Count);
         // Bindings activate as a dispatcher task at DataBind priority; run just those (not the idle queue).
         window.Dispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.DataBind);
         Assert.Equal(0, tabs.SelectedIndex); // opens on General
@@ -209,11 +209,14 @@ public class ViewLoadTests
             for (var i = 0; i < tabs.Items.Count; i++)
                 Assert.Equal(i == (int)tab, ((TabItem)tabs.Items[i]).IsTabStop);
         }
-        tabs.SelectedIndex = 1; // the strip writes back to the view model
+        tabs.SelectedIndex = 2; // the strip writes back to the view model
         Assert.Equal(TaskApp.Ui.Settings.SettingsTab.Shortcuts, vm.SelectedTab);
         window.ShowYou();
         Assert.Equal(TaskApp.Ui.Settings.SettingsTab.You, vm.SelectedTab);
-        Assert.Equal(2, tabs.SelectedIndex);
+        Assert.Equal(3, tabs.SelectedIndex);
+        window.ShowCategories();
+        Assert.Equal(TaskApp.Ui.Settings.SettingsTab.Categories, vm.SelectedTab);
+        Assert.Equal(1, tabs.SelectedIndex);
         window.Close();
         vm.Dispose();
         return 0;

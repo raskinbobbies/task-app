@@ -1295,18 +1295,24 @@ public sealed class SettingsViewModelTests
         Assert.Equal(0, vm.SelectedTabIndex);
 
         vm.SelectedTab = SettingsTab.You;
-        Assert.Equal(2, vm.SelectedTabIndex);
+        Assert.Equal(3, vm.SelectedTabIndex);
         Assert.Contains(nameof(SettingsViewModel.SelectedTabIndex), changed);
 
-        vm.SelectedTabIndex = 3; // the left nav rail's two-way binding
+        vm.SelectedTabIndex = 1;
+        Assert.Equal(SettingsTab.Categories, vm.SelectedTab);
+
+        vm.SelectedTabIndex = 4; // the left nav rail's two-way binding
         Assert.Equal(SettingsTab.Mail, vm.SelectedTab);
 
-        vm.SelectedTabIndex = 4;
+        vm.SelectedTabIndex = 5;
         Assert.Equal(SettingsTab.ModelAndData, vm.SelectedTab);
+
+        vm.SelectedTabIndex = 6;
+        Assert.Equal(SettingsTab.UpdatesAndSetup, vm.SelectedTab);
 
         vm.SelectedTabIndex = -1; // nothing selected while the rail rebuilds: kept as it was
         vm.SelectedTabIndex = 9;
-        Assert.Equal(SettingsTab.ModelAndData, vm.SelectedTab);
+        Assert.Equal(SettingsTab.UpdatesAndSetup, vm.SelectedTab);
     }
 
     [Fact]

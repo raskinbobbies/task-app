@@ -168,4 +168,63 @@ public class MailPreviewEverywhereTests : IDisposable
         Assert.False(none.Preview.IsShown);
         Assert.Single(_preview.Asked);
     }
+
+    [Fact]
+    public async Task Retry_after_a_miss_re_fetches_clears_the_note_and_shows_the_preview()
+    {
+        var taskId = Guid.NewGuid();
+        using var vm = new MailPreviewViewModel("test", _h.Clock);
+        vm.UsePreview(_preview);
+
+        Assert.Equal(TimeSpan.FromSeconds(6), MailPreviewViewModel.Limit);
+
+        vm.Load(taskId, "AAA1", subject: "Budget", requester: "Jordan Lee", isLatest: true, isSent: false);
+        await Until(() => vm.HasPreviewNote);
+
+        Assert.Equal("Couldn't show this mail here", vm.PreviewNote);
+        Assert.False(vm.HasPreview);
+        Assert.True(vm.RetryCommand.CanExecute(null));
+        Assert.Equal(["AAA1"], _preview.Asked);
+
+        // Normal refresh stays idempotent even after a miss.
+        vm.Load(taskId, "AAA1", subject: "Budget", requester: "Jordan Lee", isLatest: true, isSent: false);
+        await Task.Delay(50);
+        Assert.Equal(["AAA1"], _preview.Asked);
+
+        // Retry fetches again and populates the preview.
+        _preview.Answers["AAA1"] = Mail("Jordan Lee", "Please approve by Friday.");
+        await vm.RetryCommand.ExecuteAsync();
+        await Until(() => vm.HasPreview);
+
+        Assert.Equal(2, _preview.Asked.Count(id => id == "AAA1"));
+        Assert.False(vm.HasPreviewNote);
+        Assert.Equal(string.Empty, vm.PreviewNote);
+        Assert.StartsWith("Latest mail · ", vm.PreviewHeader);
+        Assert.Equal("Please approve by Friday.", vm.PreviewText);
+        Assert.False(vm.RetryCommand.CanExecute(null));
+
+        // Executing RetryCommand when not missed does not trigger another fetch.
+        await vm.RetryCommand.ExecuteAsync();
+        await Task.Delay(50);
+        Assert.Equal(2, _preview.Asked.Count(id => id == "AAA1"));
+    }
+
+    [Fact]
+    public async Task Retry_after_Clear_does_not_fetch()
+    {
+        var taskId = Guid.NewGuid();
+        using var vm = new MailPreviewViewModel("test", _h.Clock);
+        vm.UsePreview(_preview);
+
+        vm.Load(taskId, "AAA1");
+        await Until(() => vm.HasPreviewNote);
+        Assert.True(vm.RetryCommand.CanExecute(null));
+
+        vm.Clear();
+        Assert.False(vm.RetryCommand.CanExecute(null));
+
+        await vm.RetryCommand.ExecuteAsync();
+        await Task.Delay(50);
+        Assert.Equal(["AAA1"], _preview.Asked);
+    }
 }

@@ -40,11 +40,13 @@ public class SettingsTests
         WaitFor(() => session.Window(task, "SettingsWindow") is { } w && Native.IsForeground(w.Properties.NativeWindowHandle.Value) ? w : null,
             "Settings to be in the foreground");
 
-    /// <summary>Settings is four tabs and only the selected one has controls in the UI Automation tree, so every
+    /// <summary>Settings has seven tabs and only the selected one has controls in the UI Automation tree, so every
     /// control is reached through its tab. Settings opens on General.</summary>
     private static string TabOf(string id) =>
-        id.StartsWith("Settings.Hotkey.", StringComparison.Ordinal) ? "Shortcuts"
+        id.StartsWith("Settings.Categories.", StringComparison.Ordinal) ? "Categories"
+        : id.StartsWith("Settings.Hotkey.", StringComparison.Ordinal) ? "Shortcuts"
         : id.StartsWith("Settings.Owner", StringComparison.Ordinal) ? "You"
+        : id.StartsWith("Settings.Updates.", StringComparison.Ordinal) || id is "Settings.CheckForUpdates" or "Settings.RunSetupGuide" ? "UpdatesSetup"
         : "General";
 
     /// <summary>Selects a tab (General, Shortcuts, You or MailData) unless it is already selected.</summary>

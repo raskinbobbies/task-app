@@ -58,8 +58,17 @@
                      Foreground="{DynamicResource Brush.Muted}" VerticalScrollBarVisibility="Auto"
                      AutomationProperties.Name="Start of the mail" AutomationProperties.AutomationId="MailPreview.Text"
                      Visibility="{Binding HasPreview, Converter={StaticResource PreviewShow}}"/>
-            <TextBlock x:Name="PreviewNote" Style="{StaticResource Text.Hint}" Text="{Binding PreviewNote}" TextWrapping="Wrap"
-                       AutomationProperties.AutomationId="MailPreview.Note" Visibility="{Binding HasPreviewNote, Converter={StaticResource PreviewShow}}"/>
+            <DockPanel Visibility="{Binding HasPreviewNote, Converter={StaticResource PreviewShow}}">
+                <Button x:Name="RetryPreviewButton" DockPanel.Dock="Right" Style="{StaticResource Button.Ghost.Small}"
+                        Content="Retry" Padding="8,2" Margin="8,0,0,0" VerticalAlignment="Center"
+                        FontSize="{DynamicResource Font.Caption}"
+                        Command="{Binding RetryCommand}"
+                        AutomationProperties.Name="Retry loading mail preview"
+                        AutomationProperties.AutomationId="MailPreview.Retry"/>
+                <TextBlock x:Name="PreviewNote" Style="{StaticResource Text.Hint}" Text="{Binding PreviewNote}" TextWrapping="Wrap"
+                           VerticalAlignment="Center"
+                           AutomationProperties.AutomationId="MailPreview.Note" Visibility="{Binding HasPreviewNote, Converter={StaticResource PreviewShow}}"/>
+            </DockPanel>
         </StackPanel>
     </Border>
 </UserControl>

@@ -230,11 +230,18 @@ public sealed class NowViewModel : Observable
     /// <summary>True after clicking "Copy prompt" today; resets automatically the next day.</summary>
     public bool MorningCopilotCopied => _morningCopilotCopiedOn == Today;
 
-    public string MorningCopilotTitle => MorningCopilotCopied
-        ? "Prompt copied to clipboard"
-        : _isScanningMail?.Invoke() == true
-            ? "Scanning morning mail"
-            : "Morning Copilot check-in";
+    public string MorningCopilotTitle
+    {
+        get
+        {
+            if (MorningCopilotCopied) return "Prompt copied to clipboard";
+            var hour = _clock.GetLocalNow().Hour;
+            if (_isScanningMail?.Invoke() == true)
+                return hour < 12 ? "Scanning morning mail" : "Scanning Outlook mail";
+            var period = hour < 12 ? "Morning" : hour < 18 ? "Afternoon" : "Evening";
+            return $"{period} Copilot check-in";
+        }
+    }
 
     public string MorningCopilotSubtitle => MorningCopilotCopied
         ? "Paste it into Copilot, then click Paste reply when it answers."

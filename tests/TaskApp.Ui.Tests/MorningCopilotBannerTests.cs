@@ -61,6 +61,40 @@ public class MorningCopilotBannerTests : IDisposable
         Assert.Equal("Copy today's prompt to pull Teams asks from Copilot.", vm.MorningCopilotSubtitle);
     }
 
+    [Theory]
+    [InlineData(9, "Morning Copilot check-in")]
+    [InlineData(14, "Afternoon Copilot check-in")]
+    [InlineData(19, "Evening Copilot check-in")]
+    public void Banner_title_reflects_local_time_of_day(int hour, string expectedTitle)
+    {
+        // Harness.Wed10am is 10:00 local.
+        _h.Clock.Advance(TimeSpan.FromHours(hour - 10));
+        var vm = MakeNow();
+
+        Assert.True(vm.ShowMorningCopilotBanner);
+        Assert.Equal(expectedTitle, vm.MorningCopilotTitle);
+        Assert.Equal("Copy today's prompt to pull Teams asks from Copilot.", vm.MorningCopilotSubtitle);
+    }
+
+    [Theory]
+    [InlineData(9, "Scanning morning mail")]
+    [InlineData(14, "Scanning Outlook mail")]
+    public void Banner_scanning_title_reflects_morning_vs_later(int hour, string expectedTitle)
+    {
+        _h.Clock.Advance(TimeSpan.FromHours(hour - 10));
+        var vm = MakeNow(isScanning: () => true);
+
+        Assert.True(vm.ShowMorningCopilotBanner);
+        Assert.Equal(expectedTitle, vm.MorningCopilotTitle);
+        Assert.Equal("Pull your Teams asks from Copilot while Outlook catches up.", vm.MorningCopilotSubtitle);
+    }
+
+    [Fact]
+    public void Settings_label_is_time_neutral()
+    {
+        Assert.Equal("Daily Copilot check-in", SettingsViewModel.MorningCopilotCheckInLabel);
+    }
+
     [Fact]
     public void Banner_hides_when_setting_is_disabled()
     {

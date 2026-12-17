@@ -22,26 +22,31 @@ public class SettingsTabsTests
         root.DescendantsAndSelf().Select(e => e.Attribute(AutomationId)?.Value).OfType<string>().ToArray();
 
     [Fact]
-    public void There_are_five_tabs_in_the_order_of_the_SettingsTab_enum_each_with_an_id_and_a_name()
+    public void There_are_seven_tabs_in_the_order_of_the_SettingsTab_enum_each_with_an_id_and_a_name()
     {
         var tabs = Tabs();
-        Assert.Equal(["General", "Shortcuts", "You", "Mail", "Model & data"], tabs.Select(t => t.Attribute("Header")!.Value));
-        Assert.Equal(["Settings.Tab.General", "Settings.Tab.Shortcuts", "Settings.Tab.You", "Settings.Tab.Mail", "Settings.Tab.ModelData"],
+        Assert.Equal(["General", "Categories", "Shortcuts", "You", "Mail", "Model & data", "Updates & Setup"],
+            tabs.Select(t => t.Attribute("Header")!.Value));
+        Assert.Equal(["Settings.Tab.General", "Settings.Tab.Categories", "Settings.Tab.Shortcuts", "Settings.Tab.You",
+            "Settings.Tab.Mail", "Settings.Tab.ModelData", "Settings.Tab.UpdatesSetup"],
             tabs.Select(t => t.Attribute(AutomationId)?.Value));
         Assert.All(tabs, t => Assert.False(string.IsNullOrWhiteSpace(t.Attribute(AutomationName)?.Value)));
     }
 
     [Theory]
     [InlineData(0, new[] { "Settings.Theme.System", "Settings.Theme.Light", "Settings.Theme.Dark",
-        "Settings.OfferTriage", "Settings.EndOfDayOn", "Settings.EndOfDay", "Settings.EndOfDay.Error", "Settings.Workday.{0}",
-        "Settings.Workdays.Note", "Settings.AskAfterMeetings", "Settings.OpenFocusOnStart" })]
-    [InlineData(1, new[] { "Settings.Hotkey.{0}", "Settings.Hotkey.{0}.Reset", "Settings.Hotkey.{0}.Error" })]
-    [InlineData(2, new[] { "Settings.OwnerName", "Settings.OwnerAliases", "Settings.OwnerAliases.Note", "Settings.OwnerAddresses", "Settings.OwnerAddresses.Error",
+        "Settings.OfferTriage", "Settings.MorningCopilotCheckIn", "Settings.EndOfDayOn", "Settings.EndOfDay", "Settings.EndOfDay.Error", "Settings.Workday.{0}",
+        "Settings.Workdays.Note", "Settings.SignIn", "Settings.AskAfterMeetings", "Settings.OpenFocusOnStart" })]
+    [InlineData(1, new[] { "Settings.Categories.New", "Settings.Categories.Add", "Settings.Categories.Error", "Settings.Categories.Empty", "Settings.Categories.List" })]
+    [InlineData(2, new[] { "Settings.Hotkey.{0}", "Settings.Hotkey.{0}.Reset", "Settings.Hotkey.{0}.Error" })]
+    [InlineData(3, new[] { "Settings.OwnerName", "Settings.OwnerAliases", "Settings.OwnerAliases.Note", "Settings.OwnerAddresses", "Settings.OwnerAddresses.Error",
         "Settings.OwnerAddresses.Empty", "Settings.OwnerAddresses.UseOutlook", "Settings.Contacts", "Settings.Memory" })]
-    [InlineData(3, new[] { "Settings.Pause.Status", "Settings.Pause.Resume", "Settings.ReadSubfolders", "Settings.ReadOlder.Days", "Settings.ReadOlder.ReadNow",
+    [InlineData(4, new[] { "Settings.Pause.Status", "Settings.Pause.Resume", "Settings.ReadSubfolders", "Settings.ReadOlder.Days", "Settings.ReadOlder.ReadNow",
         "Settings.ReadOlder.Status", "Settings.OfferDoneOnReply", "Settings.TrackWaiting" })]
-    [InlineData(4, new[] { "Settings.Export", "Settings.Model.Status", "Settings.Model.Path", "Settings.OpenModelFolder",
+    [InlineData(5, new[] { "Settings.Export", "Settings.Model.Status", "Settings.Model.Path", "Settings.OpenModelFolder",
         "Settings.DataFolder", "Settings.OpenDataFolder", "Settings.OpenLog" })]
+    [InlineData(6, new[] { "Settings.CheckForUpdates", "Settings.Updates.Version", "Settings.Updates.Status",
+        "Settings.Updates.Check", "Settings.Updates.Install", "Settings.RunSetupGuide" })]
     public void Every_control_sits_on_the_tab_the_UI_tests_select(int tab, string[] expected)
     {
         var ids = Ids(Tabs()[tab]);

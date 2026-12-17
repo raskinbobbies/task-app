@@ -258,6 +258,8 @@
                             <DockPanel Margin="12,6" VerticalAlignment="Center">
                                 <Ellipse x:Name="Problem" DockPanel.Dock="Right" Width="6" Height="6" Margin="8,0,0,0"
                                          Fill="{DynamicResource Brush.Error}" Visibility="Collapsed" VerticalAlignment="Center"/>
+                                <Ellipse x:Name="UpdateDot" DockPanel.Dock="Right" Width="6" Height="6" Margin="8,0,0,0"
+                                         Fill="{DynamicResource Brush.Accent}" Visibility="Collapsed" VerticalAlignment="Center"/>
                                 <ContentPresenter ContentSource="Header" RecognizesAccessKey="True" VerticalAlignment="Center">
                                     <ContentPresenter.Resources>
                                         <Style TargetType="TextBlock">
@@ -288,6 +290,15 @@
                                 <Setter TargetName="Problem" Property="Visibility" Value="Visible"/>
                                 <Setter Property="AutomationProperties.HelpText" Value="Has a problem. Open this tab to see it."/>
                                 <Setter Property="ToolTip" Value="Has a problem"/>
+                            </MultiDataTrigger>
+                            <MultiDataTrigger>
+                                <MultiDataTrigger.Conditions>
+                                    <Condition Binding="{Binding Tag, RelativeSource={RelativeSource Self}}" Value="Update"/>
+                                    <Condition Binding="{Binding IsSelected, RelativeSource={RelativeSource Self}}" Value="False"/>
+                                </MultiDataTrigger.Conditions>
+                                <Setter TargetName="UpdateDot" Property="Visibility" Value="Visible"/>
+                                <Setter Property="AutomationProperties.HelpText" Value="Update available. Open this tab to install."/>
+                                <Setter Property="ToolTip" Value="Update available"/>
                             </MultiDataTrigger>
                             <MultiDataTrigger>
                                 <MultiDataTrigger.Conditions>
@@ -429,33 +440,14 @@
                     <ToggleButton Style="{StaticResource Settings.Switch}" IsChecked="{Binding OpenFocusOnStart}" AutomationProperties.AutomationId="Settings.OpenFocusOnStart"
                                   Content="{x:Static vm:SettingsViewModel.OpenFocusOnStartLabel}"/>
                     <TextBlock Style="{StaticResource Settings.Help}" Text="{x:Static vm:SettingsViewModel.OpenFocusOnStartHelp}" TextWrapping="Wrap"/>
-
-                    <TextBlock Style="{StaticResource Settings.Heading}" Text="Setup"/>
-                    <TextBlock Style="{StaticResource Settings.Help}" Margin="0" Text="Walk through mail scan range and Focus pairing again."/>
-                    <Button Style="{StaticResource Button.Secondary}" HorizontalAlignment="Left" Margin="0,8,0,0"
-                            Content="Run setup guide" Click="OnOnboarding" AutomationProperties.AutomationId="Settings.RunSetupGuide"/>
-
-                    <TextBlock Style="{StaticResource Settings.Heading}" Text="Updates"/>
-                    <ToggleButton Style="{StaticResource Settings.Switch}" IsChecked="{Binding CheckForUpdates}"
-                                  AutomationProperties.AutomationId="Settings.CheckForUpdates"
-                                  Content="Check for updates automatically"/>
-                    <TextBlock Style="{StaticResource Settings.Help}" Text="{Binding Updates.CurrentVersionLabel}"
-                               AutomationProperties.AutomationId="Settings.Updates.Version"/>
-                    <TextBlock Style="{StaticResource Settings.Note}" Margin="0,4,0,0" Text="{Binding Updates.StatusText}"
-                               AutomationProperties.LiveSetting="Polite" AutomationProperties.AutomationId="Settings.Updates.Status"/>
-                    <WrapPanel Orientation="Horizontal" Margin="0,8,0,0">
-                        <Button Style="{StaticResource Button.Secondary}" Content="Check for updates" Margin="0,0,8,4"
-                                Command="{Binding Updates.CheckCommand}" AutomationProperties.AutomationId="Settings.Updates.Check"/>
-                        <Button Style="{StaticResource Button.Primary}" Content="Install &amp; restart" Margin="0,0,0,4"
-                                Command="{Binding Updates.InstallCommand}"
-                                Visibility="{Binding Updates.HasUpdate, Converter={StaticResource Settings.BoolVisible}}"
-                                AutomationProperties.AutomationId="Settings.Updates.Install"/>
-                    </WrapPanel>
-
+                </StackPanel>
+            </TabItem>
+            <TabItem Header="Categories" AutomationProperties.AutomationId="Settings.Tab.Categories" AutomationProperties.Name="Categories" Tag="{Binding HasCategoryError}">
+                <StackPanel Style="{StaticResource Settings.Page}">
+                    <TextBlock Style="{StaticResource Settings.Help}" Margin="0,4,0,0" Text="{x:Static vm:SettingsViewModel.CategoriesHelp}" TextWrapping="Wrap"/>
+                    <TextBlock Style="{StaticResource Settings.Help}" Margin="0,4,0,0" Text="{x:Static vm:SettingsViewModel.CategoriesAutoNote}" TextWrapping="Wrap"/>
                     <StackPanel Visibility="{Binding ShowCategories, Converter={StaticResource Settings.BoolVisible}}">
-                        <TextBlock Style="{StaticResource Settings.Heading}" Text="Categories"/>
-                        <TextBlock Style="{StaticResource Settings.Help}" Margin="0" Text="{x:Static vm:SettingsViewModel.CategoriesHelp}" TextWrapping="Wrap"/>
-                        <Grid Margin="0,8,0,0">
+                        <Grid Margin="0,12,0,0">
                             <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                             <TextBox x:Name="NewCategoryBox" Text="{Binding NewCategoryName, UpdateSourceTrigger=PropertyChanged}" MaxLength="60"
                                      ui:Placeholder.Text="New category (e.g. Finance)" PreviewKeyDown="OnNewCategoryKey"
@@ -589,7 +581,7 @@
                     </DockPanel>
 
                     <!-- Inbox subfolders: the switch, the source's note, and the skip list (a checklist; saved names show with Outlook closed). -->
-                    <TextBlock Style="{StaticResource Settings.Heading}" Text="Inbox subfolders"/>
+                    <TextBlock Style="{StaticResource Settings.Heading}" Margin="0,16,0,6" Text="Inbox subfolders"/>
                     <ToggleButton Style="{StaticResource Settings.Switch}" IsChecked="{Binding ReadSubfolders}" AutomationProperties.AutomationId="Settings.ReadSubfolders"
                                   Content="{x:Static vm:SubfoldersViewModel.SwitchLabel}"/>
                     <TextBlock Style="{StaticResource Settings.Help}" Text="{x:Static vm:SubfoldersViewModel.SwitchHelp}" TextWrapping="Wrap"/>
@@ -597,7 +589,7 @@
                                AutomationProperties.AutomationId="Settings.Subfolders.Note"/>
                     <StackPanel Visibility="{Binding ReadSubfolders, Converter={StaticResource Settings.BoolVisible}}">
                         <TextBlock Style="{StaticResource Settings.Label}" Text="{x:Static vm:SubfoldersViewModel.ListLabel}"/>
-                        <ScrollViewer MaxHeight="150" VerticalScrollBarVisibility="Auto" Focusable="False">
+                        <ScrollViewer MaxHeight="120" VerticalScrollBarVisibility="Auto" Focusable="False">
                             <ItemsControl ItemsSource="{Binding Subfolders.Folders}" Focusable="False" AutomationProperties.Name="{x:Static vm:SubfoldersViewModel.ListLabel}"
                                           AutomationProperties.AutomationId="Settings.Subfolders.List">
                                 <ItemsControl.ItemTemplate>
@@ -613,7 +605,7 @@
                         <TextBlock Style="{StaticResource Settings.Help}" Text="{x:Static vm:SubfoldersViewModel.ListHelp}" TextWrapping="Wrap"/>
                     </StackPanel>
 
-                    <TextBlock Style="{StaticResource Settings.Heading}" Text="Read older mail"/>
+                    <TextBlock Style="{StaticResource Settings.Heading}" Margin="0,16,0,6" Text="Read older mail"/>
                     <TextBlock Style="{StaticResource Settings.Help}" Margin="0"
                                Text="Reads your Inbox from the last few days. Mail Task already read is skipped. New tasks go to triage. It keeps going if you close Settings."/>
                     <Grid Style="{StaticResource Settings.Row}" Margin="0,12,0,0">
@@ -643,13 +635,13 @@
                                AutomationProperties.AutomationId="Settings.ReadOlder.Status"/>
 
                     <!-- Close on reply (F6): off by default; it reads the subjects, times and threads of sent mail, from the moment it goes on. -->
-                    <TextBlock Style="{StaticResource Settings.Heading}" Text="Sent mail"/>
+                    <TextBlock Style="{StaticResource Settings.Heading}" Margin="0,16,0,6" Text="Sent mail"/>
                     <ToggleButton Style="{StaticResource Settings.Switch}" IsChecked="{Binding OfferDoneOnReply}" AutomationProperties.AutomationId="Settings.OfferDoneOnReply"
                                   Content="{x:Static vm:SettingsViewModel.OfferDoneOnReplyLabel}"/>
                     <TextBlock Style="{StaticResource Settings.Help}" Text="{x:Static vm:SettingsViewModel.OfferDoneOnReplyHelp}" TextWrapping="Wrap"/>
 
                     <!-- Waiting on others (F7): while WaitingSwitch.Shown (released 2026-12-13; false hides it). On by default. Needs an address on the You tab. -->
-                    <StackPanel Margin="0,16,0,0" Visibility="{Binding ShowTrackWaiting, Converter={StaticResource Settings.BoolVisible}}">
+                    <StackPanel Margin="0,12,0,0" Visibility="{Binding ShowTrackWaiting, Converter={StaticResource Settings.BoolVisible}}">
                         <ToggleButton Style="{StaticResource Settings.Switch}" IsChecked="{Binding TrackWaiting}" AutomationProperties.AutomationId="Settings.TrackWaiting"
                                       Content="{x:Static vm:SettingsViewModel.TrackWaitingLabel}"/>
                         <TextBlock Style="{StaticResource Settings.Help}" Text="{Binding TrackWaitingNote}" TextWrapping="Wrap"
@@ -657,7 +649,7 @@
                     </StackPanel>
 
                     <!-- Copilot links (F11): the SharePoint sites the owner said are theirs on the From Copilot page. Only Remove is here; a Yes is given on the page. -->
-                    <TextBlock Style="{StaticResource Settings.Heading}" Text="Copilot links"/>
+                    <TextBlock Style="{StaticResource Settings.Heading}" Margin="0,16,0,6" Text="Copilot links"/>
                     <TextBlock Style="{StaticResource Settings.Help}" Margin="0" Text="{x:Static vm:SettingsViewModel.CopilotHostsHelp}" TextWrapping="Wrap"/>
                     <TextBlock Margin="0,8,0,0" Text="{x:Static vm:SettingsViewModel.NoCopilotHostsText}"
                                AutomationProperties.AutomationId="Settings.CopilotHosts.Empty">
@@ -730,6 +722,31 @@
                         <Button Style="{StaticResource Button.Secondary}" Margin="8,0,0,0" Content="Open log" Command="{Binding OpenLog}"
                                 AutomationProperties.AutomationId="Settings.OpenLog"/>
                     </StackPanel>
+                </StackPanel>
+            </TabItem>
+            <TabItem Header="Updates &amp; Setup" AutomationProperties.AutomationId="Settings.Tab.UpdatesSetup" AutomationProperties.Name="Updates and setup" Tag="{Binding UpdatesTabBadge}">
+                <StackPanel Style="{StaticResource Settings.Page}">
+                    <TextBlock Style="{StaticResource Settings.Heading}" Margin="0,4,0,6" Text="Updates"/>
+                    <ToggleButton Style="{StaticResource Settings.Switch}" IsChecked="{Binding CheckForUpdates}"
+                                  AutomationProperties.AutomationId="Settings.CheckForUpdates"
+                                  Content="Check for updates automatically"/>
+                    <TextBlock Style="{StaticResource Settings.Help}" Text="{Binding Updates.CurrentVersionLabel}"
+                               AutomationProperties.AutomationId="Settings.Updates.Version"/>
+                    <TextBlock Style="{StaticResource Settings.Note}" Margin="0,4,0,0" Text="{Binding Updates.StatusText}"
+                               AutomationProperties.LiveSetting="Polite" AutomationProperties.AutomationId="Settings.Updates.Status"/>
+                    <WrapPanel Orientation="Horizontal" Margin="0,8,0,0">
+                        <Button Style="{StaticResource Button.Secondary}" Content="Check for updates" Margin="0,0,8,4"
+                                Command="{Binding Updates.CheckCommand}" AutomationProperties.AutomationId="Settings.Updates.Check"/>
+                        <Button Style="{StaticResource Button.Primary}" Content="Install &amp; restart" Margin="0,0,0,4"
+                                Command="{Binding Updates.InstallCommand}"
+                                Visibility="{Binding Updates.HasUpdate, Converter={StaticResource Settings.BoolVisible}}"
+                                AutomationProperties.AutomationId="Settings.Updates.Install"/>
+                    </WrapPanel>
+
+                    <TextBlock Style="{StaticResource Settings.Heading}" Text="Setup"/>
+                    <TextBlock Style="{StaticResource Settings.Help}" Margin="0" Text="Walk through mail scan range and Focus pairing again."/>
+                    <Button Style="{StaticResource Button.Secondary}" HorizontalAlignment="Left" Margin="0,8,0,0"
+                            Content="Replay onboarding &amp; tour" Click="OnOnboarding" AutomationProperties.AutomationId="Settings.RunSetupGuide"/>
                 </StackPanel>
             </TabItem>
         </TabControl>

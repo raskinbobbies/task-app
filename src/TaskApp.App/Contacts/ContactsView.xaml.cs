@@ -14,6 +14,10 @@ namespace TaskApp.App.Contacts;
 /// <summary>The Contacts sidebar page. Logic lives in <see cref="ContactsPageViewModel"/>.</summary>
 public partial class ContactsView : UserControl
 {
+    internal const double MinZoom = 0.4;
+    internal const double MaxZoom = 1.5;
+    internal const double ZoomStep = 0.1;
+
     private ContactsPageViewModel? _bound;
     private ContextMenu? _menu;
     private bool _wasAdding;
@@ -21,6 +25,7 @@ public partial class ContactsView : UserControl
     private Point _panStart;
     private double _panStartH;
     private double _panStartV;
+    private double _zoom = 1.0;
 
     public ContactsView()
     {
@@ -137,9 +142,39 @@ public partial class ContactsView : UserControl
 
     private void OnMapPreviewMouseWheel(object sender, MouseWheelEventArgs e)
     {
+        if (Keyboard.Modifiers.HasFlag(ModifierKeys.Control))
+        {
+            if (e.Delta != 0)
+                SetZoom(StepZoom(_zoom, e.Delta > 0 ? 1 : -1));
+            e.Handled = true;
+            return;
+        }
         if (!ShouldScrollHorizontally(Keyboard.Modifiers, MapScroll.ScrollableWidth, MapScroll.ScrollableHeight)) return;
         MapScroll.ScrollToHorizontalOffset(WheelHorizontalOffset(MapScroll.HorizontalOffset, e.Delta, MapScroll.ScrollableWidth));
         e.Handled = true;
+    }
+
+    private void OnZoomOutClick(object sender, RoutedEventArgs e) => SetZoom(StepZoom(_zoom, -1));
+
+    private void OnZoomResetClick(object sender, RoutedEventArgs e) => SetZoom(1.0);
+
+    private void OnZoomInClick(object sender, RoutedEventArgs e) => SetZoom(StepZoom(_zoom, 1));
+
+    private void OnZoomFitClick(object sender, RoutedEventArgs e)
+    {
+        var mapWidth = (Vm?.Map.Width ?? 0) + 16;
+        var viewport = MapScroll.ViewportWidth > 0 ? MapScroll.ViewportWidth : MapScroll.ActualWidth;
+        SetZoom(FitScale(mapWidth, viewport));
+    }
+
+    private void SetZoom(double zoom)
+    {
+        _zoom = ClampZoom(zoom);
+        MapScale.ScaleX = _zoom;
+        MapScale.ScaleY = _zoom;
+        ZoomResetButton.Content = $"{Math.Round(_zoom * 100):0}%";
+        ZoomOutButton.IsEnabled = _zoom > MinZoom + 0.001;
+        ZoomInButton.IsEnabled = _zoom < MaxZoom - 0.001;
     }
 
     private void EndPan()
@@ -174,6 +209,15 @@ public partial class ContactsView : UserControl
 
     internal static double WheelHorizontalOffset(double currentOffset, int delta, double scrollableWidth) =>
         ClampOffset(currentOffset - delta, scrollableWidth);
+
+    internal static double ClampZoom(double zoom) =>
+        Math.Clamp(Math.Round(zoom, 2), MinZoom, MaxZoom);
+
+    internal static double StepZoom(double current, int steps) =>
+        ClampZoom(current + steps * ZoomStep);
+
+    internal static double FitScale(double contentWidth, double viewportWidth) =>
+        contentWidth <= 0 || viewportWidth <= 0 ? 1.0 : Math.Clamp(viewportWidth / contentWidth, MinZoom, 1.0);
 
     private void OpenMenu<T>(Button target, ICommand command, T current, string idPrefix, params (T Mode, string Label)[] options)
         where T : struct, Enum

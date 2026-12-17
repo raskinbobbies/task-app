@@ -214,5 +214,24 @@ public class TriagePreviewTests : IDisposable
         Assert.Empty(_preview.Asked);
     }
 
+    [Fact]
+    public async Task RetryPreviewCommand_re_fetches_after_a_miss_on_the_current_card()
+    {
+        _h.Add("Approve the invoice", TaskState.New, sourceId: "AAA1");
+        var vm = Vm();
+
+        await vm.StartAsync();
+        await Until(() => vm.HasPreviewNote);
+        Assert.True(vm.RetryPreviewCommand.CanExecute(null));
+
+        _preview.Answers["AAA1"] = Mail("Jordan Lee", "Please approve by Friday.");
+        await vm.RetryPreviewCommand.ExecuteAsync();
+        await Until(() => vm.HasPreview);
+
+        Assert.False(vm.HasPreviewNote);
+        Assert.Equal("Please approve by Friday.", vm.PreviewText);
+        Assert.Equal(2, _preview.Asked.Count(id => id == "AAA1"));
+    }
+
     public void Dispose() => _h.Dispose();
 }

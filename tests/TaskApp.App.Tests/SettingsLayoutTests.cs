@@ -13,12 +13,12 @@ using ThemeMode = TaskApp.Ui.Settings.ThemeMode;
 
 namespace TaskApp.App.Tests;
 
-/// <summary>Left-rail Settings layout: keyboard navigation, all 5 sections reachable, no clipping at 150 % text size,
-/// and Appearance persistence + live ThemeManager application.</summary>
+/// <summary>Left-rail Settings layout: keyboard navigation, all 7 sections reachable, compact page height, no clipping
+/// at 150 % text size, and Appearance persistence + live ThemeManager application.</summary>
 public class SettingsLayoutTests
 {
     [Fact]
-    public void Left_rail_switches_all_five_sections_with_Up_Down_Home_End_and_keeps_TabControl_roles() => WpfHost.Run(() =>
+    public void Left_rail_switches_all_seven_sections_with_Up_Down_Home_End_and_keeps_TabControl_roles() => WpfHost.Run(() =>
     {
         WpfHost.AppResources();
         var vm = CreateVm();
@@ -31,9 +31,10 @@ public class SettingsLayoutTests
             window.Show();
             window.UpdateLayout();
             var tabs = (TabControl)window.FindName("Tabs");
-            Assert.Equal(5, tabs.Items.Count);
+            Assert.Equal(7, tabs.Items.Count);
             Assert.Equal(
-                ["Settings.Tab.General", "Settings.Tab.Shortcuts", "Settings.Tab.You", "Settings.Tab.Mail", "Settings.Tab.ModelData"],
+                ["Settings.Tab.General", "Settings.Tab.Categories", "Settings.Tab.Shortcuts", "Settings.Tab.You",
+                    "Settings.Tab.Mail", "Settings.Tab.ModelData", "Settings.Tab.UpdatesSetup"],
                 tabs.Items.Cast<TabItem>().Select(AutomationProperties.GetAutomationId));
 
             var source = PresentationSource.FromVisual(tabs)!;
@@ -46,6 +47,8 @@ public class SettingsLayoutTests
 
             Assert.Equal(SettingsTab.General, vm.SelectedTab);
             Press(Key.Down);
+            Assert.Equal(SettingsTab.Categories, vm.SelectedTab);
+            Press(Key.Down);
             Assert.Equal(SettingsTab.Shortcuts, vm.SelectedTab);
             Press(Key.Down);
             Assert.Equal(SettingsTab.You, vm.SelectedTab);
@@ -53,14 +56,48 @@ public class SettingsLayoutTests
             Assert.Equal(SettingsTab.Mail, vm.SelectedTab);
             Press(Key.Down);
             Assert.Equal(SettingsTab.ModelAndData, vm.SelectedTab);
+            Press(Key.Down);
+            Assert.Equal(SettingsTab.UpdatesAndSetup, vm.SelectedTab);
             Press(Key.Down); // wraps around
             Assert.Equal(SettingsTab.General, vm.SelectedTab);
             Press(Key.Up); // wraps backwards
-            Assert.Equal(SettingsTab.ModelAndData, vm.SelectedTab);
+            Assert.Equal(SettingsTab.UpdatesAndSetup, vm.SelectedTab);
             Press(Key.Home);
             Assert.Equal(SettingsTab.General, vm.SelectedTab);
             Press(Key.End);
-            Assert.Equal(SettingsTab.ModelAndData, vm.SelectedTab);
+            Assert.Equal(SettingsTab.UpdatesAndSetup, vm.SelectedTab);
+        }
+        finally
+        {
+            window.Close();
+            vm.Dispose();
+        }
+        return 0;
+    });
+
+    [Fact]
+    public void Every_tab_fits_within_two_pages_of_height_in_the_default_window() => WpfHost.Run(() =>
+    {
+        WpfHost.AppResources();
+        var vm = CreateVm();
+        var window = new SettingsWindow(vm, loadProblem: null);
+        try
+        {
+            var root = (FrameworkElement)window.Content;
+            var tabs = (TabControl)window.FindName("Tabs");
+            Assert.Equal(7, tabs.Items.Count);
+            for (var i = 0; i < tabs.Items.Count; i++)
+            {
+                tabs.SelectedIndex = i;
+                root.Measure(new Size(720, 560));
+                root.Arrange(new Rect(0, 0, 720, 560));
+                root.UpdateLayout();
+
+                var page = (ScrollViewer)tabs.Template.FindName("PART_Page", tabs);
+                Assert.True(page.ViewportHeight > 300, $"Tab {i} viewport height {page.ViewportHeight}");
+                Assert.True(page.ExtentHeight <= page.ViewportHeight * 2.0,
+                    $"Tab {i} ({AutomationProperties.GetAutomationId((TabItem)tabs.Items[i])}) extent={page.ExtentHeight:0.0} exceeds 2 pages (2x viewport={page.ViewportHeight * 2.0:0.0})");
+            }
         }
         finally
         {
