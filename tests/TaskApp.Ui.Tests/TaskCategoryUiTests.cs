@@ -94,16 +94,19 @@ public class TaskCategoryUiTests
         var vm = new TaskDetailViewModel(core, new StubClock());
         await vm.OpenAsync(t.Id);
         Assert.Equal("None", vm.CategoryLabel);
+        Assert.Equal("+ Category", vm.CategoryPillText);
         Assert.Equal(2, vm.CategoryChoices.Count);
 
         await vm.SetCategoryCommand.ExecuteAsync(vm.CategoryChoices[1]);
         Assert.Equal(fin.Id, vm.CategoryId);
         Assert.Equal("Finance", vm.CategoryLabel);
+        Assert.Equal("Finance", vm.CategoryPillText);
         Assert.Equal(fin.Id, svc.Get(t.Id)!.CategoryId);
 
         await vm.SetCategoryCommand.ExecuteAsync(vm.CategoryChoices[0]);
         Assert.Null(vm.CategoryId);
         Assert.Equal("None", vm.CategoryLabel);
+        Assert.Equal("+ Category", vm.CategoryPillText);
         Assert.Null(svc.Get(t.Id)!.CategoryId);
     }
 

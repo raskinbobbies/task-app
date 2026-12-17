@@ -69,4 +69,18 @@ public class ContactOrgReaderTests
     [Fact]
     public void Company_from_domain_returns_null_for_non_address() =>
         Assert.Null(ContactOrgReader.CompanyFromDomain("not an address"));
+
+    [Theory]
+    [InlineData("Lee, Chan-Ho <chan.ho@acme.example>", "Acme")]
+    [InlineData("  < chan.ho@mail.acme.example >  ", "Acme")]
+    [InlineData("\"Team <Ops>\" <sam@acme.example>", "Acme")]
+    [InlineData("  sam@acme.example  ", "Acme")]
+    [InlineData("<>", null)]
+    [InlineData("Lee, Chan-Ho <not-an-email>", null)]
+    public void Company_from_domain_handles_angle_brackets_and_whitespace(string address, string? expected) =>
+        Assert.Equal(expected, ContactOrgReader.CompanyFromDomain(address));
+
+    [Fact]
+    public void Company_from_domain_ignores_consumer_domains_inside_angle_brackets() =>
+        Assert.Null(ContactOrgReader.CompanyFromDomain("Lee, Chan-Ho <chan.ho@" + "gmail.com>"));
 }

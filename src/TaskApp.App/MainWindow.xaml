@@ -134,6 +134,13 @@
                                 <TextBlock Text="Now" VerticalAlignment="Center" TextWrapping="Wrap"/>
                             </DockPanel>
                         </Button>
+                        <Button x:Name="NavCopilot" Style="{StaticResource Nav.Item}" Click="OnNavCopilot"
+                                AutomationProperties.AutomationId="Nav.Copilot" AutomationProperties.Name="Ask Copilot">
+                            <DockPanel>
+                                <ui:Icon DockPanel.Dock="Left" Data="{StaticResource Icon.Sparkles}" Size="16" Margin="0,0,10,0" VerticalAlignment="Center"/>
+                                <TextBlock Text="Ask Copilot" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                            </DockPanel>
+                        </Button>
                         <Button x:Name="NavAllTasks" Style="{StaticResource Nav.Item}" Click="OnNavAllTasks"
                                 AutomationProperties.AutomationId="Nav.AllTasks" AutomationProperties.Name="All tasks">
                             <DockPanel>
@@ -176,13 +183,6 @@
                             <TextBlock Text="Add task" VerticalAlignment="Center" TextWrapping="Wrap"/>
                         </DockPanel>
                     </Button>
-                    <Button x:Name="NavCopilot" Style="{StaticResource Nav.Item}" Click="OnNavCopilot"
-                            AutomationProperties.AutomationId="Nav.Copilot" AutomationProperties.Name="Ask Copilot">
-                        <DockPanel>
-                            <ui:Icon DockPanel.Dock="Left" Data="{StaticResource Icon.Sparkles}" Size="16" Margin="0,0,10,0" VerticalAlignment="Center"/>
-                            <TextBlock Text="Ask Copilot" VerticalAlignment="Center" TextWrapping="Wrap"/>
-                        </DockPanel>
-                    </Button>
                     <Button x:Name="NavSettings" Style="{StaticResource Nav.Item}" Click="OnNavSettings" Margin="0"
                             AutomationProperties.AutomationId="Nav.Settings" AutomationProperties.Name="Settings">
                         <DockPanel>
@@ -198,10 +198,10 @@
             </Grid>
         </Border>
         <!-- One column, centred: the 440 px window's 392, wider for some screens past the breakpoint (Arrange). -->
-        <Grid x:Name="Root" Grid.Column="1" KeyboardNavigation.TabIndex="1">
-            <!-- Raised Brush.Card workspace surface for Now, Contacts, Week and wide All tasks. -->
-            <Border x:Name="Sheet" Visibility="Collapsed" Background="{DynamicResource Brush.Card}" BorderBrush="{DynamicResource Brush.Line}"
-                    BorderThickness="1,1,0,0" CornerRadius="12,0,0,0"/>
+        <Grid x:Name="Root" Grid.Column="1" Background="{DynamicResource Brush.Card}" KeyboardNavigation.TabIndex="1">
+            <!-- Unified Brush.Card workspace surface for every screen; in split All tasks, Margin offsets Sheet to draw the 1 px vertical divider. -->
+            <Border x:Name="Sheet" Visibility="Visible" Background="{DynamicResource Brush.Card}" BorderBrush="{DynamicResource Brush.Line}"
+                    BorderThickness="0"/>
             <Grid x:Name="Column" Margin="{StaticResource Pad.Window}" MaxWidth="392">
                 <now:NowView x:Name="NowView"/>
                 <now:AllTasksView x:Name="AllTasksView" Visibility="Collapsed"/>

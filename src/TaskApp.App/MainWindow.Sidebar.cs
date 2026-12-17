@@ -82,7 +82,7 @@ public partial class MainWindow
             Screen.Contacts => NavContacts,
             _ => null,
         };
-        foreach (var item in new[] { NavNow, NavAllTasks, NavWaiting, NavContacts, NavWeek, NavCopilot })
+        foreach (var item in new[] { NavNow, NavCopilot, NavAllTasks, NavWaiting, NavContacts, NavWeek })
             item.Tag = ReferenceEquals(item, active) ? "Active" : null;
     }
 

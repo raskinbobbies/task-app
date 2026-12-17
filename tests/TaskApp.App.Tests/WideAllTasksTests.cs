@@ -46,7 +46,7 @@ public class WideAllTasksTests
         await t.Settle();
         Assert.Contains("AllTasks.List", Ids(t)); // still wide
         Assert.DoesNotContain("AllTasks.Back", Ids(t));
-        foreach (var id in new[] { "AllTasks.Filter", "AllTasks.History", "Detail.Done", "Detail.Comment", "Detail.Add", "Detail.Ask" })
+        foreach (var id in new[] { "AllTasks.Filter", "AllTasks.History", "Detail.Category", "Detail.Done", "Detail.Comment", "Detail.Add", "Detail.Ask" })
         {
             var control = t.Find<FrameworkElement>(id);
             var at = control.TransformToAncestor(t.Window).TransformBounds(new Rect(control.RenderSize));

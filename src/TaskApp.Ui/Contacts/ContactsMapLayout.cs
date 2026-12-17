@@ -24,6 +24,7 @@ public sealed class MapNode : Observable
 
     public bool IsGhost => Kind == MapNodeKind.Ghost;
     public bool IsSelectable => Kind is MapNodeKind.Person or MapNodeKind.Ghost;
+    public bool HasActiveTasks => Row?.HasActiveTasks == true;
     public bool HasSubtitle => Subtitle.Length > 0;
     public bool HasDetail => Detail.Length > 0;
     public bool HasMemo => Memo.Length > 0;
@@ -61,7 +62,7 @@ public static class ContactsMapLayout
     private const double MaxRowWidth = 1080;
     private const int MaxDirectPeersPerRow = 4;
     private const double GroupWidth = 200, GroupHeight = 80;
-    private const double PersonWidth = 210, GhostHeight = 96;
+    private const double PersonWidth = 224, GhostHeight = 96;
 
     /// <param name="rows">The people to draw, in display order.</param>
     /// <param name="trackedAddresses">Every saved contact's addresses, filtered out or not: these never become ghosts.</param>
@@ -153,7 +154,12 @@ public static class ContactsMapLayout
             {
                 if (!ghosts.TryGetValue(address, out parent))
                 {
-                    parent = new MapNode { Kind = MapNodeKind.Ghost, Title = NameFromAddress(address), Subtitle = GhostSubtitle, Address = address, Width = PersonWidth, Height = GhostHeight };
+                    var ghostTitle = NameFromAddress(address);
+                    parent = new MapNode
+                    {
+                        Kind = MapNodeKind.Ghost, Title = ghostTitle, Subtitle = GhostSubtitle, Address = address,
+                        Width = PersonWidth, Height = GhostHeight + (ghostTitle.Length > 20 ? 18 : 0),
+                    };
                     ghosts.Add(address, parent);
                     top.Add(parent);
                 }
@@ -172,7 +178,7 @@ public static class ContactsMapLayout
     {
         Kind = MapNodeKind.Person, Row = row, Title = row.Name, Subtitle = row.Org?.JobTitle ?? string.Empty,
         Detail = row.TaskCountText, Memo = row.Memo, Width = PersonWidth,
-        Height = 62 + (string.IsNullOrEmpty(row.Org?.JobTitle) ? 0 : 18) + (row.HasMemo ? 28 : 0),
+        Height = 62 + (row.Name.Length > 20 ? 18 : 0) + (string.IsNullOrEmpty(row.Org?.JobTitle) ? 0 : 18) + (row.HasMemo ? 28 : 0),
     };
 
     /// <summary>"dana.lee2@example.test" reads as "Dana Lee".</summary>

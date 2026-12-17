@@ -41,13 +41,19 @@ public class WideSidebarTests
 
         Assert.Equal("Active", t.Nav("Nav.Now").Tag);
 
-        // Five primary nav items (no divider between Contacts and This week), plus utility stack (Add task, Ask Copilot, Settings).
+        // Six primary nav items (Ask Copilot directly below Now; no divider between Contacts and This week),
+        // plus bottom utility stack (Add task and Settings only).
         Assert.DoesNotContain(Descendants(t.Window).OfType<Button>(), b => AutomationProperties.GetAutomationId(b) is "Nav.Triage" or "Nav.AskedAgain" or "Nav.Plan");
-        Assert.Equal(["Nav.Now", "Nav.AllTasks", "Nav.Waiting", "Nav.Contacts", "Nav.Week", "Nav.AddTask", "Nav.Copilot", "Nav.Settings"],
+        Assert.Equal(["Nav.Now", "Nav.Copilot", "Nav.AllTasks", "Nav.Waiting", "Nav.Contacts", "Nav.Week", "Nav.AddTask", "Nav.Settings"],
             Descendants((DependencyObject)t.Window.FindName("Sidebar")).OfType<Button>()
                 .Select(AutomationProperties.GetAutomationId).Where(id => id.StartsWith("Nav.")));
         var navStack = (StackPanel)t.Nav("Nav.Now").Parent;
+        Assert.Same(navStack, t.Nav("Nav.Copilot").Parent);
+        Assert.Equal(6, navStack.Children.OfType<Button>().Count());
         Assert.DoesNotContain(navStack.Children.OfType<Border>(), _ => true);
+        var utilityStack = (StackPanel)t.Nav("Nav.AddTask").Parent;
+        Assert.Equal(["Nav.AddTask", "Nav.Settings"],
+            utilityStack.Children.OfType<Button>().Select(AutomationProperties.GetAutomationId));
 
         // While on Triage, Now stays Active; while on Ask Copilot, Nav.Copilot is Active.
         await t.Window.SwitchTo(Screen.Triage);
@@ -182,18 +188,72 @@ public class WideSidebarTests
     });
 
     [Fact]
-    public void Raised_workspace_sheet_uses_consistent_border_and_corner_radius_on_Now_Contacts_Week_and_AllTasks() => Run(async t =>
+    public void Unified_white_workspace_and_gray_sidebar_with_no_top_border_line() => Run(async t =>
     {
+        var task = t.AddActive("Check budget numbers");
         await t.Resize(1280);
+        var sidebar = (Border)t.Window.FindName("Sidebar");
+        var root = (Grid)t.Window.FindName("Root");
         var sheet = (Border)t.Window.FindName("Sheet");
-        foreach (var screen in new[] { Screen.Now, Screen.Contacts, Screen.Week, Screen.AllTasks })
+        var bgBrush = (Brush)Application.Current.Resources["Brush.Bg"];
+        var cardBrush = (Brush)Application.Current.Resources["Brush.Card"];
+
+        Assert.Same(bgBrush, sidebar.Background);
+        Assert.Equal(new Thickness(0, 0, 1, 0), sidebar.BorderThickness);
+        Assert.Same(cardBrush, root.Background);
+
+        foreach (var screen in new[] { Screen.Now, Screen.Copilot, Screen.Triage, Screen.Contacts, Screen.Week })
         {
             await t.Window.SwitchTo(screen);
             await t.Settle();
+            Assert.Same(cardBrush, root.Background);
             Assert.Equal(Visibility.Visible, sheet.Visibility);
-            Assert.Equal(new Thickness(1, 1, 0, 0), sheet.BorderThickness);
-            Assert.Equal(new CornerRadius(12, 0, 0, 0), sheet.CornerRadius);
+            Assert.Same(cardBrush, sheet.Background);
+            Assert.Equal(new Thickness(0), sheet.BorderThickness);
+            Assert.Equal(new CornerRadius(0), sheet.CornerRadius);
         }
+
+        // Split All tasks keeps both panes on Brush.Card with only a 1 px vertical divider on Sheet's left edge.
+        await t.Window.SwitchTo(Screen.AllTasks);
+        await t.Settle();
+        Assert.Same(cardBrush, root.Background);
+        Assert.Equal(Visibility.Visible, sheet.Visibility);
+        Assert.Equal(new Thickness(1, 0, 0, 0), sheet.BorderThickness);
+        Assert.Equal(new CornerRadius(0), sheet.CornerRadius);
+
+        // Standalone Detail opened from Now also uses the borderless Brush.Card workspace.
+        await t.Window.SwitchTo(Screen.Now);
+        await t.Window.ShowDetail(task.Id);
+        await t.Settle();
+        Assert.Equal(Screen.Detail, t.Window.Screen);
+        Assert.Same(cardBrush, root.Background);
+        Assert.Equal(new Thickness(0), sheet.BorderThickness);
+        Assert.Equal(new CornerRadius(0), sheet.CornerRadius);
+    });
+
+    [Fact]
+    public void Switching_between_Email_triage_and_Ask_Copilot_keeps_switcher_and_card_left_aligned() => Run(async t =>
+    {
+        t.AddTriage("Review draft");
+        await t.Resize(1280);
+
+        await t.Window.SwitchTo(Screen.Triage);
+        await t.Settle();
+        var triageSwitcher = (FrameworkElement)t.Window.TriageView.FindName("Switcher");
+        var triageX = triageSwitcher.TransformToAncestor(t.Window).Transform(default).X;
+        var triageBackX = t.Window.TriageView.BackButton.TransformToAncestor(t.Window).Transform(default).X;
+
+        await t.Click("Triage.Tab.Copilot");
+        var copilotSwitcher = (FrameworkElement)t.Window.CopilotView.FindName("Switcher");
+        var copilotCardCol = (FrameworkElement)t.Window.CopilotView.FindName("CardColumn");
+        var copilotX = copilotSwitcher.TransformToAncestor(t.Window).Transform(default).X;
+        var copilotCardX = copilotCardCol.TransformToAncestor(t.Window).Transform(default).X;
+        var copilotBackX = t.Window.CopilotView.BackButton.TransformToAncestor(t.Window).Transform(default).X;
+
+        Assert.Equal(triageX, copilotX, 1.0);
+        Assert.Equal(triageX, copilotCardX, 1.0);
+        Assert.Equal(triageBackX, copilotBackX, 1.0);
+        Assert.InRange(copilotCardCol.ActualWidth, 400, 562);
     });
 
     private sealed class Stage : IDisposable

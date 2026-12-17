@@ -346,6 +346,79 @@ public class ContactsMapTests : IDisposable
         AssertNoOverlapAndInBounds(map);
     }
 
+    [Fact]
+    public async Task HasActiveTasks_marks_only_people_with_open_tasks_and_splits_list_detail_text()
+    {
+        var owed = Add("Sam", "Ops", email: "sam@example.test");
+        var waitingOnly = Add("Jo", "Ops", email: "jo@example.test");
+        var idle = Add("Pat", "Ops", manager: "dana.lee@example.test", email: "pat@example.test");
+
+        AddTask(owed);
+        AddTask(owed);
+        AddTask(owed, waiting: true);
+        AddTask(waitingOnly, waiting: true);
+
+        var vm = await OpenMap();
+
+        var owedRow = vm.Rows.Single(r => r.Id == owed.Id);
+        var waitingRow = vm.Rows.Single(r => r.Id == waitingOnly.Id);
+        var idleRow = vm.Rows.Single(r => r.Id == idle.Id);
+
+        Assert.True(owedRow.HasActiveTasks);
+        Assert.Equal("2 open", owedRow.ActiveCountText);
+        Assert.Equal("sam@example.test · 1 waiting", owedRow.MutedDetailText);
+        Assert.Equal("sam@example.test · 2 open · 1 waiting", owedRow.DetailText);
+
+        Assert.False(waitingRow.HasActiveTasks);
+        Assert.Equal(string.Empty, waitingRow.ActiveCountText);
+        Assert.Equal("jo@example.test · 1 waiting", waitingRow.MutedDetailText);
+
+        Assert.False(idleRow.HasActiveTasks);
+        Assert.Equal("pat@example.test · No open tasks", idleRow.MutedDetailText);
+
+        Assert.True(Node(vm, "Sam").HasActiveTasks);
+        Assert.False(Node(vm, "Jo").HasActiveTasks);
+        Assert.False(Node(vm, "Pat").HasActiveTasks);
+        Assert.False(Node(vm, "Ops").HasActiveTasks);
+        Assert.False(vm.Map.Nodes.Single(n => n.IsGhost).HasActiveTasks);
+    }
+
+    [Fact]
+    public async Task Long_full_names_get_taller_cards_without_overlap()
+    {
+        Add("Short Name", "Ops", email: "short@example.test");
+        Add("Alexandria Montgomery-Smythe", "Ops", email: "alexandria@example.test");
+        Add("Pat", "Ops", manager: "alexandria.montgomery.smythe@example.test", email: "pat@example.test");
+
+        var vm = await OpenMap();
+        var shortNode = Node(vm, "Short Name");
+        var longNode = Node(vm, "Alexandria Montgomery-Smythe");
+        var ghostNode = vm.Map.Nodes.Single(n => n.IsGhost);
+
+        Assert.Equal(shortNode.Height + 18, longNode.Height);
+        Assert.True(ghostNode.Height > 96);
+        AssertNoOverlapAndInBounds(vm.Map);
+    }
+
+    [Fact]
+    public void TeamOrOrg_groups_angle_bracketed_email_by_corporate_domain()
+    {
+        var row = new ContactPageRow(
+            Guid.NewGuid(),
+            "Chan-Ho Lee",
+            "Chan-Ho Lee · Lee, Chan-Ho <chan.ho@acme.example>",
+            "Lee, Chan-Ho <chan.ho@acme.example>",
+            activeCount: 1,
+            waitingCount: 0,
+            weight: 1.0,
+            keys: ["Lee, Chan-Ho <chan.ho@acme.example>"]);
+
+        var map = ContactsMapLayout.Build([row], ContactGroupMode.TeamOrOrg, new HashSet<string>());
+        var acme = map.Nodes.Single(n => n.Kind == MapNodeKind.Group && n.Title == "Acme");
+        Assert.Equal(["Chan-Ho Lee"], acme.Children.Select(n => n.Title));
+        Assert.True(acme.Children[0].HasActiveTasks);
+    }
+
     private static List<MapNode> CollectSubtree(MapNode root)
     {
         var result = new List<MapNode> { root };

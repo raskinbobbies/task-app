@@ -119,7 +119,7 @@ public partial class MainWindow : Window
         var column = Screen switch
         {
             Screen.Now => WideLayout.NowCanvas,
-            Screen.Copilot => WideLayout.Column,
+            Screen.Copilot => WideLayout.Triage,
             Screen.Contacts => _contactsPage?.IsMap == true ? double.PositiveInfinity : WideLayout.TaskPage,
             Screen.Detail when _detailFrom is Screen.Now or Screen.Week or Screen.Plan or Screen.EndOfDay => WideLayout.TaskPage,
             Screen.Triage => WideLayout.Triage,
@@ -130,27 +130,26 @@ public partial class MainWindow : Window
         if (_side || wideNow) column = double.PositiveInfinity;
         Column.MaxWidth = column;
 
-        // Raised Brush.Card workspace surface: full pane for Now, Contacts and Week; right sheet for wide All tasks.
+        // Unified Brush.Card workspace surface on Root for every screen; Sheet adds only the 1 px vertical divider in split All tasks.
         var list = WideLayout.ListSide(workspace);
         var pad = Column.Margin;
-        var hasSheet = _side || Screen is Screen.Now or Screen.Contacts or Screen.Week;
         (AllTasksView.Side, DetailView.Side) = (_side, _side);
-        Sheet.Visibility = hasSheet ? Visibility.Visible : Visibility.Collapsed;
+        Sheet.Visibility = Visibility.Visible;
         Sheet.Margin = _side ? new Thickness(list, 0, 0, 0) : default;
-        Sheet.BorderThickness = hasSheet ? new Thickness(1, 1, 0, 0) : default;
-        Sheet.CornerRadius = hasSheet ? new CornerRadius(12, 0, 0, 0) : default;
+        Sheet.BorderThickness = _side ? new Thickness(1, 0, 0, 0) : default;
+        Sheet.CornerRadius = default;
         AllTasksView.HorizontalAlignment = _side ? HorizontalAlignment.Left : HorizontalAlignment.Stretch;
         AllTasksView.Width = _side ? list - pad.Left - pad.Right : double.NaN;
-        DetailView.Margin = _side ? new Thickness(list - pad.Left + 1, 1 - pad.Top, -pad.Right, -pad.Bottom) : default;
+        DetailView.Margin = _side ? new Thickness(list - pad.Left + 1, -pad.Top, -pad.Right, -pad.Bottom) : default;
 
         NowView.Wide = true;
         TriageView.Wide = true;
         WeekView.Wide = true;
 
-        // Wide Now fills the raised workspace canvas (1 px inset for Sheet's top-left border) so its ScrollViewer and centered column own their padding.
+        // Wide Now fills the workspace canvas so its ScrollViewer and centered column own their padding.
         NowView.VerticalAlignment = VerticalAlignment.Stretch;
-        NowView.Margin = wideNow ? new Thickness(1 - pad.Left, 1 - pad.Top, -pad.Right, -pad.Bottom) : default;
-        // Contacts and Week sit inside the bordered Sheet with a clean top inset matching Now's 16 px breathing room (4 px Pad.Window.Top + 12 px).
+        NowView.Margin = wideNow ? new Thickness(-pad.Left, -pad.Top, -pad.Right, -pad.Bottom) : default;
+        // Contacts and Week keep a clean top inset matching Now's 16 px breathing room (4 px Pad.Window.Top + 12 px).
         ContactsView.Margin = Screen == Screen.Contacts ? new Thickness(0, 12, 0, 0) : default;
         WeekView.Margin = Screen == Screen.Week ? new Thickness(0, 12, 0, 0) : default;
 

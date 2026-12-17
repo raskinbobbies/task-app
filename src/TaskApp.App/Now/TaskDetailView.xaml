@@ -298,7 +298,7 @@
         <ScrollViewer x:Name="PageScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False"
                       KeyboardNavigation.TabIndex="1" KeyboardNavigation.TabNavigation="Local" Margin="0,0,-12,0">
             <StackPanel x:Name="Page" Margin="0,0,12,0">
-                <!-- Unified header top strip (matching Now): left = signal/closed pill only when present; right = utility icon cluster. -->
+                <!-- Unified header top strip (matching Now): left = signal/closed pills + compact Category selector pill; right = utility icon cluster. -->
                 <DockPanel Margin="0,0,0,4">
                     <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="8,0,0,0"
                                 Visibility="{Binding HasTask, Converter={StaticResource Show}}">
@@ -323,27 +323,52 @@
                                 Visibility="{Binding CanMore, Converter={StaticResource Show}}"
                                 AutomationProperties.AutomationId="Detail.More" AutomationProperties.Name="More actions"/>
                     </StackPanel>
-                    <StackPanel VerticalAlignment="Center">
+                    <WrapPanel VerticalAlignment="Center" Visibility="{Binding HasTask, Converter={StaticResource Show}}">
                         <!-- Chased since last acted: single amber pill ("Asked again · today"), never repeating requester name. -->
-                        <Border Style="{StaticResource Pill.Badge}" Visibility="{Binding ShowAskedAgain, Converter={StaticResource Show}}"
+                        <Border Style="{StaticResource Pill.Badge}" Margin="0,0,6,2" VerticalAlignment="Center"
+                                Visibility="{Binding ShowAskedAgain, Converter={StaticResource Show}}"
                                 AutomationProperties.AutomationId="Detail.AskedAgain">
                             <TextBlock Text="{Binding AskedAgainPillText}" FontSize="{DynamicResource Font.Caption}" LineHeight="{DynamicResource Line.Caption}"
                                        FontWeight="Medium" Foreground="{DynamicResource Brush.Nudge}"
                                        AutomationProperties.Name="{Binding AskedAgainSpoken}"/>
                         </Border>
                         <!-- Open waiting task: [Waiting] or [Answered] signal pill. -->
-                        <Border Style="{StaticResource Pill.Waiting}" Tag="{Binding WaitingPillKind}"
+                        <Border Style="{StaticResource Pill.Waiting}" Tag="{Binding WaitingPillKind}" Margin="0,0,6,2" VerticalAlignment="Center"
                                 Visibility="{Binding ShowWaitingPill, Converter={StaticResource Show}}"
                                 AutomationProperties.AutomationId="Detail.WaitingPill">
                             <TextBlock Style="{StaticResource Text.WaitingPill}" Tag="{Binding WaitingPillKind}" Text="{Binding WaitingPillLabel}"/>
                         </Border>
                         <!-- Closed task: green Done or muted rose Dropped / Not for me pill; collapsed while open. -->
-                        <Border Style="{StaticResource Pill.Closed}" Tag="{Binding ClosedKind}" HorizontalAlignment="Left"
+                        <Border Style="{StaticResource Pill.Closed}" Tag="{Binding ClosedKind}" HorizontalAlignment="Left" Margin="0,0,6,2" VerticalAlignment="Center"
                                 AutomationProperties.AutomationId="Detail.ClosedPill">
                             <TextBlock Style="{StaticResource Text.ClosedPill}" Tag="{Binding ClosedKind}" Text="{Binding ClosedLabel}"
                                        AutomationProperties.Name="{Binding ClosedLabel, StringFormat='Task is {0}'}"/>
                         </Border>
-                    </StackPanel>
+                        <!-- Compact clickable Category selector pill: immediately visible above the title & email preview. -->
+                        <Button x:Name="CategoryButton" Style="{StaticResource Button.Ghost.Small}" Padding="8,2,6,2" Margin="0,0,0,2"
+                                VerticalAlignment="Center" Click="OnCategoryClick"
+                                ToolTip="Set or clear this task's category"
+                                AutomationProperties.AutomationId="Detail.Category"
+                                AutomationProperties.Name="{Binding CategoryLabel, StringFormat='Category: {0}. Opens a menu'}">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock FontSize="{DynamicResource Font.Caption}" LineHeight="{DynamicResource Line.Caption}"
+                                           FontWeight="Medium" Text="{Binding CategoryPillText}"
+                                           MaxWidth="180" TextTrimming="CharacterEllipsis" VerticalAlignment="Center">
+                                    <TextBlock.Style>
+                                        <Style TargetType="TextBlock">
+                                            <Setter Property="Foreground" Value="{DynamicResource Brush.Muted}"/>
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding HasCategory}" Value="True">
+                                                    <Setter Property="Foreground" Value="{DynamicResource Brush.Ink}"/>
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </TextBlock.Style>
+                                </TextBlock>
+                                <ui:Icon Data="{StaticResource Icon.ChevronDown}" Size="14" Margin="4,0,-1,0" VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </Button>
+                    </WrapPanel>
                 </DockPanel>
                 <TextBlock Style="{StaticResource Text.Title}" Text="{Binding Summary}" AutomationProperties.HeadingLevel="Level1"
                            AutomationProperties.AutomationId="Detail.Summary" TextTrimming="CharacterEllipsis"
@@ -461,38 +486,25 @@
                     <!-- The live start of the task's mail (or the ask a waiting task sent), in memory only. -->
                     <local:MailPreviewCard x:Name="PreviewCard" DataContext="{Binding Preview}" Margin="0,16,0,0"/>
 
-                    <!-- Cohesive property bar: segmented Status control paired with Category selector pill on one horizontal strip. -->
-                    <WrapPanel Margin="0,16,0,0" VerticalAlignment="Center">
-                        <Border Style="{StaticResource Segment.Container}" Margin="0,0,10,6" VerticalAlignment="Center"
-                                Visibility="{Binding CanSetStatus, Converter={StaticResource Show}}">
-                            <ItemsControl x:Name="StatusList" ItemsSource="{Binding StatusChoices}" Focusable="False"
-                                          AutomationProperties.Name="Status" AutomationProperties.AutomationId="Detail.Status">
-                                <ItemsControl.ItemsPanel>
-                                    <ItemsPanelTemplate>
-                                        <StackPanel Orientation="Horizontal"/>
-                                    </ItemsPanelTemplate>
-                                </ItemsControl.ItemsPanel>
-                                <ItemsControl.ItemTemplate>
-                                    <DataTemplate DataType="{x:Type now:StatusChoice}">
-                                        <Button Style="{StaticResource Segment.Item}" Content="{Binding ShortLabel}" Tag="{Binding ActiveTag}"
-                                                Click="OnStatusClick" AutomationProperties.Name="{Binding Label}"
-                                                AutomationProperties.AutomationId="{Binding AutomationId, StringFormat=Detail.{0}}"/>
-                                    </DataTemplate>
-                                </ItemsControl.ItemTemplate>
-                            </ItemsControl>
-                        </Border>
-                        <Button x:Name="CategoryButton" Style="{StaticResource Button.Ghost.Small}" Padding="10,5" Margin="0,0,0,6"
-                                VerticalAlignment="Center" Click="OnCategoryClick"
-                                ToolTip="Set or clear this task's category"
-                                AutomationProperties.AutomationId="Detail.Category"
-                                AutomationProperties.Name="{Binding CategoryLabel, StringFormat='Category: {0}. Opens a menu'}">
-                            <StackPanel Orientation="Horizontal">
-                                <TextBlock Text="Category:" Foreground="{DynamicResource Brush.Muted}" Margin="0,0,4,0" VerticalAlignment="Center"/>
-                                <TextBlock Text="{Binding CategoryLabel}" MaxWidth="200" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
-                                <ui:Icon Data="{StaticResource Icon.ChevronDown}" Size="16" Margin="4,0,-2,0" VerticalAlignment="Center"/>
-                            </StackPanel>
-                        </Button>
-                    </WrapPanel>
+                    <!-- Segmented Status control (open owed tasks only). -->
+                    <Border Style="{StaticResource Segment.Container}" Margin="0,16,0,6" HorizontalAlignment="Left"
+                            Visibility="{Binding CanSetStatus, Converter={StaticResource Show}}">
+                        <ItemsControl x:Name="StatusList" ItemsSource="{Binding StatusChoices}" Focusable="False"
+                                      AutomationProperties.Name="Status" AutomationProperties.AutomationId="Detail.Status">
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <StackPanel Orientation="Horizontal"/>
+                                </ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate DataType="{x:Type now:StatusChoice}">
+                                    <Button Style="{StaticResource Segment.Item}" Content="{Binding ShortLabel}" Tag="{Binding ActiveTag}"
+                                            Click="OnStatusClick" AutomationProperties.Name="{Binding Label}"
+                                            AutomationProperties.AutomationId="{Binding AutomationId, StringFormat=Detail.{0}}"/>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </Border>
 
                     <!-- The comment box: the one place to write. Add stays cleanly aligned underneath (Ask Copilot lives in the top-right utility cluster). -->
                     <TextBlock Style="{StaticResource Text.Section}" Text="Update" Margin="2,10,0,8" AutomationProperties.HeadingLevel="Level2"/>

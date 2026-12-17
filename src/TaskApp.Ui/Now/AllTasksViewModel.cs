@@ -602,15 +602,20 @@ public sealed partial class AllTasksViewModel : Observable
                 var effCat = categoryId is { } cid && cats.Any(c => c.Id == cid) ? cid : (Guid?)null;
                 // As on Now: "Quick wins first" with none left keeps the usual order.
                 var energyLow = quick && s.RankActive().Any(r => r.Item.Effort == Effort.Quick && r.Item.Progress != TaskProgress.Waiting);
-                // Without a search the list is the active tasks only; a search also finds snoozed and waiting ones.
+                var open = s.SearchOpen(searching ? text : null, contactId, energyLow, effCat);
+                // Active tasks first (ranked), then snoozed owed tasks ordered by wake time, urgency and summary;
+                // a search also includes unsorted (New) tasks.
                 var hits = searching
-                    ? s.SearchOpen(text, contactId, energyLow, effCat)
-                    : (contactId is { } id ? s.RankActive(id, energyLow) : s.RankActive(energyLow))
-                        .Where(r => effCat is null || r.Item.CategoryId == effCat)
-                        .Select(r => new SearchHit(r.Item, r.Explanation)).ToList();
+                    ? open
+                    : open.Where(h => h.Item.State == TaskState.Active)
+                        .Concat(open.Where(h => h.Item.State == TaskState.Snoozed)
+                            .OrderBy(h => h.Item.SnoozedUntil ?? DateTimeOffset.MaxValue)
+                            .ThenByDescending(h => TaskUrgencyClassifier.Of(h.Item, _clock))
+                            .ThenBy(h => h.Item.Summary, StringComparer.CurrentCultureIgnoreCase)
+                            .ThenBy(h => h.Item.Id))
+                        .ToList();
                 // "Asked again" includes any open task (including New tasks after Done) asked again since the owner's last action.
-                var askedAgain = (searching ? hits : s.SearchOpen(null, contactId, energyLow, effCat))
-                    .Where(h => h.Item.AskedAgain).ToList();
+                var askedAgain = open.Where(h => h.Item.AskedAgain).ToList();
                 var closed = history ? s.SearchClosed(text, contactId, limit, categoryId: effCat) : null;
                 // The same filter and search as the owed rows; all empty with waiting off.
                 var waiting = searching
@@ -707,12 +712,24 @@ public sealed partial class AllTasksViewModel : Observable
         foreach (var row in rows) target.Add(row);
     }
 
-    /// <summary>"Snoozed until Mon 14 Dec · from Sam Rivers": a found task the ranked list doesn't show.</summary>
+    /// <summary>"Snoozed until tomorrow · from Sam Rivers" or "Snoozed until Mon 14 Dec · from Sam Rivers".</summary>
     private string OpenState(TaskItem task) => Join(
         task.State == TaskState.Snoozed
-            ? task.SnoozedUntil is { } until ? $"Snoozed until {Day(until)}" : "Snoozed"
+            ? task.SnoozedUntil is { } until ? $"Snoozed until {SnoozeDay(until)}" : "Snoozed"
             : "Waiting to be sorted",
         task);
+
+    /// <summary>"tomorrow" for the next local calendar day, "today HH:mm" for later today, else "Thu 18 Dec".</summary>
+    private string SnoozeDay(DateTimeOffset at)
+    {
+        var (local, now) = (TimeZoneInfo.ConvertTime(at, _clock.LocalTimeZone), _clock.GetLocalNow());
+        return (local.Date - now.Date).Days switch
+        {
+            0 => $"today {local.ToString("HH:mm", CultureInfo.InvariantCulture)}",
+            1 => "tomorrow",
+            _ => Day(at),
+        };
+    }
 
     /// <summary>"Tue 15 Dec · Maya Lin" (the colored pill already says Done / Dropped / Not for me). A waiting task
     /// says who: "Tue 15 Dec · Waiting on Pat Lee".</summary>

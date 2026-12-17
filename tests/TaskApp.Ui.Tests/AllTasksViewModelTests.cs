@@ -286,17 +286,64 @@ public class AllTasksViewModelTests : IDisposable
     }
 
     [Fact]
-    public async Task Without_a_search_or_history_the_list_is_what_it_was()
+    public async Task Without_a_search_or_history_active_and_snoozed_tasks_show_but_not_new_or_closed()
     {
         _h.Add("Send the deck");
         _h.Store.Save(_h.Add("Snoozed thing", TaskState.Snoozed) with { SnoozedUntil = Harness.Wed10am.AddDays(1) });
+        _h.Add("Unsorted triage item", TaskState.New);
         Closed("Old thing", TaskState.Done, 3);
         var vm = await OpenSearch();
 
-        Assert.Equal(["Send the deck"], vm.Rows.Select(r => r.Summary));
+        Assert.Equal(["Send the deck", "Snoozed thing"], vm.Rows.Select(r => r.Summary));
+        Assert.Equal("Snoozed until tomorrow · Sam Rivers", vm.Rows[1].Explanation);
         Assert.Empty(vm.HistoryRows);
         Assert.False(vm.ShowHistory);
         Assert.Equal("No active tasks.", vm.EmptyText);
+    }
+
+    [Fact]
+    public async Task Snoozed_tasks_appear_after_active_ordered_by_wake_time_urgency_and_summary()
+    {
+        _h.Add("Active today");
+        // Same wake date (tomorrow): urgent due date beats non-urgent, then alphabetical by summary.
+        var tomorrow = Harness.Wed10am.AddDays(1);
+        var nextWeek = Harness.Wed10am.AddDays(5);
+        _h.Store.Save(_h.Add("Later next week", TaskState.Snoozed) with { SnoozedUntil = nextWeek });
+        _h.Store.Save(_h.Add("Tomorrow beta", TaskState.Snoozed) with { SnoozedUntil = tomorrow });
+        _h.Store.Save(_h.Add("Tomorrow alpha", TaskState.Snoozed) with { SnoozedUntil = tomorrow });
+        _h.Store.Save(_h.Add("Tomorrow urgent", TaskState.Snoozed) with { SnoozedUntil = tomorrow, DueAt = Harness.Wed10am });
+
+        var vm = await OpenSearch();
+
+        Assert.Equal(
+            ["Active today", "Tomorrow urgent", "Tomorrow alpha", "Tomorrow beta", "Later next week"],
+            vm.Rows.Select(r => r.Summary));
+        Assert.Equal("Snoozed until tomorrow · Sam Rivers", vm.Rows[1].Explanation);
+        Assert.Equal("Snoozed until Mon 15 Dec · Sam Rivers", vm.Rows[4].Explanation);
+    }
+
+    [Fact]
+    public async Task Category_and_contact_filters_apply_to_both_active_and_snoozed_tasks()
+    {
+        var sam = AddContact("Sam Rivers");
+        var jonas = AddContact("Jonas Berg");
+        var finance = _h.Service.AddCategory("Finance");
+        var ops = _h.Service.AddCategory("Ops");
+
+        _h.Store.Save(AddFor(sam, "Sam active finance") with { CategoryId = finance.Id });
+        _h.Store.Save(AddFor(sam, "Sam snoozed finance") with { State = TaskState.Snoozed, SnoozedUntil = Harness.Wed10am.AddDays(1), CategoryId = finance.Id });
+        _h.Store.Save(AddFor(sam, "Sam snoozed ops") with { State = TaskState.Snoozed, SnoozedUntil = Harness.Wed10am.AddDays(1), CategoryId = ops.Id });
+        _h.Store.Save(AddFor(jonas, "Jonas snoozed finance") with { State = TaskState.Snoozed, SnoozedUntil = Harness.Wed10am.AddDays(1), CategoryId = finance.Id });
+
+        var vm = await OpenSearch();
+        await vm.ChooseCategoryAsync(finance.Id);
+        Assert.Equal(["Sam active finance", "Jonas snoozed finance", "Sam snoozed finance"], vm.Rows.Select(r => r.Summary));
+
+        await vm.ChooseAsync(Choice(vm, sam));
+        Assert.Equal(["Sam active finance", "Sam snoozed finance"], vm.Rows.Select(r => r.Summary));
+
+        await vm.SetSearchAsync("snoozed");
+        Assert.Equal(["Sam snoozed finance"], vm.Rows.Select(r => r.Summary));
     }
 
     [Fact]

@@ -114,10 +114,12 @@ public sealed class ContactPageRow : Observable
     public bool HasEmail => Email.Length > 0;
     public int ActiveCount { get; }
     public int WaitingCount { get; }
+    public bool HasActiveTasks => ActiveCount > 0;
     public bool HasTasks => ActiveCount > 0 || WaitingCount > 0;
     public double PriorityWeight => _priorityWeight;
     public bool IsHighPriority => _priorityWeight >= 2.0;
 
+    public string ActiveCountText => ActiveCount > 0 ? $"{ActiveCount} open" : string.Empty;
     public string TaskCountText => CountText(ActiveCount, WaitingCount);
 
     internal static string CountText(int active, int waiting) => (active, waiting) switch
@@ -129,6 +131,16 @@ public sealed class ContactPageRow : Observable
     };
 
     public string DetailText => HasEmail ? $"{Email} · {TaskCountText}" : TaskCountText;
+    public string MutedDetailText => !HasActiveTasks
+        ? DetailText
+        : (HasEmail, WaitingCount > 0) switch
+        {
+            (true, true) => $"{Email} · {WaitingCount} waiting",
+            (true, false) => Email,
+            (false, true) => $"{WaitingCount} waiting",
+            (false, false) => string.Empty,
+        };
+    public bool HasMutedDetailText => MutedDetailText.Length > 0;
     public string RadioGroup => $"ContactPriority_{Id:N}";
     public string AutomationId => $"Contacts.Row.{Id:N}";
     public string ViewTasksAutomationId => $"Contacts.ViewTasks.{Id:N}";

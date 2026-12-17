@@ -68,25 +68,32 @@
     <DockPanel KeyboardNavigation.TabNavigation="Local">
         <Button x:Name="BackButton" Style="{StaticResource Button.Back}" KeyboardNavigation.TabIndex="0"
                 AutomationProperties.AutomationId="Copilot.Back" Command="{Binding CloseCommand}"/>
-        <Grid DockPanel.Dock="Top" Margin="0,0,0,12" MinHeight="32">
-            <ui:TriageSwitcher x:Name="Switcher" IsCopilotActive="True" HorizontalAlignment="Left" VerticalAlignment="Center"/>
-            <TextBlock Style="{StaticResource Text.Hint}" Text="{Binding ProgressText}" HorizontalAlignment="Right"
-                       VerticalAlignment="Center" AutomationProperties.AutomationId="Copilot.Progress"/>
-        </Grid>
+        <!-- Left-aligned column inside the WideLayout.Triage container so switching between Email (N) and Ask Copilot
+             keeps the segmented switcher and card locked in the same horizontal position with zero jump. -->
+        <Grid x:Name="ContentGrid">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" MaxWidth="560"/>
+            </Grid.ColumnDefinitions>
+            <DockPanel x:Name="CardColumn" Grid.Column="0">
+                <Grid DockPanel.Dock="Top" Margin="0,0,0,12" MinHeight="32">
+                    <ui:TriageSwitcher x:Name="Switcher" IsCopilotActive="True" HorizontalAlignment="Left" VerticalAlignment="Center"/>
+                    <TextBlock Style="{StaticResource Text.Hint}" Text="{Binding ProgressText}" HorizontalAlignment="Right"
+                               VerticalAlignment="Center" AutomationProperties.AutomationId="Copilot.Progress"/>
+                </Grid>
 
-        <DockPanel DockPanel.Dock="Bottom" Margin="0,12,0,0" LastChildFill="False" KeyboardNavigation.TabIndex="2">
-            <Button DockPanel.Dock="Left" Style="{StaticResource Button.Link}" Margin="-8,0,0,0" Content="Paste another"
-                    ui:ButtonIcon.Data="{StaticResource Icon.ClipboardPaste}" ToolTip="Paste another answer from Copilot"
-                    Command="{Binding PasteAnotherCommand}" AutomationProperties.AutomationId="Copilot.Card.PasteAnother"
-                    Visibility="{Binding ShowCard, Converter={StaticResource Show}}"/>
-            <Button DockPanel.Dock="Right" Style="{StaticResource Button.Link}" Margin="0,0,-8,0" Content="Skip the rest"
-                    Command="{Binding DismissRestCommand}" AutomationProperties.AutomationId="Copilot.DismissRest"
-                    ToolTip="Skip every task still waiting"
-                    Visibility="{Binding HasProposals, Converter={StaticResource Show}}"/>
-        </DockPanel>
+                <DockPanel DockPanel.Dock="Bottom" Margin="0,12,0,0" LastChildFill="False" KeyboardNavigation.TabIndex="2">
+                    <Button DockPanel.Dock="Left" Style="{StaticResource Button.Link}" Margin="-8,0,0,0" Content="Paste another"
+                            ui:ButtonIcon.Data="{StaticResource Icon.ClipboardPaste}" ToolTip="Paste another answer from Copilot"
+                            Command="{Binding PasteAnotherCommand}" AutomationProperties.AutomationId="Copilot.Card.PasteAnother"
+                            Visibility="{Binding ShowCard, Converter={StaticResource Show}}"/>
+                    <Button DockPanel.Dock="Right" Style="{StaticResource Button.Link}" Margin="0,0,-8,0" Content="Skip the rest"
+                            Command="{Binding DismissRestCommand}" AutomationProperties.AutomationId="Copilot.DismissRest"
+                            ToolTip="Skip every task still waiting"
+                            Visibility="{Binding HasProposals, Converter={StaticResource Show}}"/>
+                </DockPanel>
 
-        <ScrollViewer x:Name="Scroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False"
-                      KeyboardNavigation.TabIndex="1" Margin="0,0,-12,0">
+                <ScrollViewer x:Name="Scroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False"
+                              KeyboardNavigation.TabIndex="1" Margin="0,0,-12,0">
             <StackPanel Margin="0,0,12,0">
                 <!-- A problem: its own line, plain words. Try again only for a failed load. -->
                 <DockPanel Margin="0,0,0,8" Visibility="{Binding HasStatus, Converter={StaticResource Show}}">
@@ -276,6 +283,8 @@
                 <TextBlock Style="{StaticResource Text.Heading}" Text="All sorted." Margin="0,4,0,0" AutomationProperties.AutomationId="Copilot.AllDone"
                            AutomationProperties.LiveSetting="Polite" Visibility="{Binding ShowAllDone, Converter={StaticResource Show}}"/>
             </StackPanel>
-        </ScrollViewer>
+                </ScrollViewer>
+            </DockPanel>
+        </Grid>
     </DockPanel>
 </UserControl>

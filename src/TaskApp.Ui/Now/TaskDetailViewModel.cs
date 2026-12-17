@@ -335,6 +335,7 @@ public sealed class TaskDetailViewModel : Observable
     public Guid? CategoryId => _task?.CategoryId;
     public string CategoryLabel => _categories.FirstOrDefault(c => c.Id == _task?.CategoryId)?.Name ?? "None";
     public bool HasCategory => _task?.CategoryId is { } cid && _categories.Any(c => c.Id == cid);
+    public string CategoryPillText => HasCategory ? CategoryLabel : "+ Category";
     public IReadOnlyList<CategoryChoice> CategoryChoices =>
         [new CategoryChoice(null, "None", !HasCategory), .. _categories.Select(c => new CategoryChoice(c.Id, c.Name, _task?.CategoryId == c.Id))];
 

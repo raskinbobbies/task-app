@@ -340,6 +340,7 @@
                                         <Button Grid.RowSpan="2" Focusable="{Binding IsSelectable, Mode=OneWay}" FocusVisualStyle="{StaticResource FocusRing.Small}"
                                                 Command="{Binding DataContext.SelectNodeCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
                                                 CommandParameter="{Binding}"
+                                                ToolTip="{Binding SpokenName, Mode=OneWay}"
                                                 AutomationProperties.Name="{Binding SpokenName, Mode=OneWay}"
                                                 AutomationProperties.AutomationId="{Binding AutomationId, Mode=OneWay}">
                                             <Button.Style>
@@ -364,6 +365,10 @@
                                                             <Setter TargetName="Card" Property="StrokeDashArray" Value="4 3"/>
                                                             <Setter TargetName="Card" Property="Stroke" Value="{DynamicResource Brush.AccentBorder}"/>
                                                         </DataTrigger>
+                                                        <DataTrigger Binding="{Binding HasActiveTasks}" Value="True">
+                                                            <Setter TargetName="Card" Property="Fill" Value="{DynamicResource Brush.AccentSoft}"/>
+                                                            <Setter TargetName="Card" Property="Stroke" Value="{DynamicResource Brush.AccentBorder}"/>
+                                                        </DataTrigger>
                                                         <DataTrigger Binding="{Binding Priority}" Value="2"><Setter TargetName="Bar" Property="Background" Value="{DynamicResource Brush.MeetingAccent}"/></DataTrigger>
                                                         <DataTrigger Binding="{Binding Priority}" Value="3"><Setter TargetName="Bar" Property="Background" Value="{DynamicResource Brush.Accent}"/></DataTrigger>
                                                         <DataTrigger Binding="{Binding IsSelected}" Value="True"><Setter TargetName="Card" Property="Stroke" Value="{DynamicResource Brush.Accent}"/><Setter TargetName="Card" Property="StrokeThickness" Value="2"/></DataTrigger>
@@ -372,7 +377,9 @@
                                             </Button.Template>
                                         </Button>
                                         <StackPanel Grid.Row="0" Margin="14,7,10,7" VerticalAlignment="Center" IsHitTestVisible="False">
-                                            <TextBlock Text="{Binding Title, Mode=OneWay}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource Brush.Ink}"/>
+                                            <TextBlock Text="{Binding Title, Mode=OneWay}" FontWeight="SemiBold" TextWrapping="Wrap"
+                                                       TextTrimming="CharacterEllipsis" ui:TextLines.Max="2" ui:TextLines.ToolTipIfTrimmed="True"
+                                                       Foreground="{DynamicResource Brush.Ink}"/>
                                             <TextBlock Text="{Binding Subtitle, Mode=OneWay}" TextTrimming="CharacterEllipsis"
                                                        FontSize="{DynamicResource Font.Caption}" Foreground="{DynamicResource Brush.Muted}"
                                                        Visibility="{Binding HasSubtitle, Converter={StaticResource Show}}">
@@ -387,8 +394,20 @@
                                                 </TextBlock.Style>
                                             </TextBlock>
                                             <TextBlock Text="{Binding Detail, Mode=OneWay}" TextTrimming="CharacterEllipsis"
-                                                       FontSize="{DynamicResource Font.Caption}" Foreground="{DynamicResource Brush.Muted}"
-                                                       Visibility="{Binding HasDetail, Converter={StaticResource Show}}"/>
+                                                       FontSize="{DynamicResource Font.Caption}"
+                                                       Visibility="{Binding HasDetail, Converter={StaticResource Show}}">
+                                                <TextBlock.Style>
+                                                    <Style TargetType="TextBlock">
+                                                        <Setter Property="Foreground" Value="{DynamicResource Brush.Muted}"/>
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding HasActiveTasks, Mode=OneWay}" Value="True">
+                                                                <Setter Property="Foreground" Value="{DynamicResource Brush.Accent}"/>
+                                                                <Setter Property="FontWeight" Value="SemiBold"/>
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </TextBlock.Style>
+                                            </TextBlock>
                                             <Border Background="{DynamicResource Brush.NudgeSoft}" CornerRadius="6" Padding="6,2" Margin="0,4,0,0"
                                                     HorizontalAlignment="Left" Visibility="{Binding HasMemo, Converter={StaticResource Show}}">
                                                 <TextBlock Text="{Binding Memo, Mode=OneWay}" TextTrimming="CharacterEllipsis"
@@ -516,7 +535,16 @@
                                         <TextBlock Text="{Binding Name}" FontSize="14" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" ToolTip="{Binding FullName}"/>
                                         <TextBlock Style="{StaticResource Text.Hint}" Text="{Binding JobTitle, Mode=OneWay}" TextWrapping="Wrap"
                                                    Visibility="{Binding HasJobTitle, Converter={StaticResource Show}}"/>
-                                        <TextBlock Style="{StaticResource Text.Hint}" Text="{Binding DetailText}" TextWrapping="Wrap"/>
+                                        <WrapPanel Margin="0,2,0,0">
+                                            <Border Background="{DynamicResource Brush.AccentSoft}" BorderBrush="{DynamicResource Brush.AccentBorder}" BorderThickness="1"
+                                                    CornerRadius="{StaticResource Radius.Small}" Padding="6,1,6,2" Margin="0,0,6,0" VerticalAlignment="Center"
+                                                    Visibility="{Binding HasActiveTasks, Converter={StaticResource Show}}">
+                                                <TextBlock Text="{Binding ActiveCountText, Mode=OneWay}" FontSize="{DynamicResource Font.Caption}"
+                                                           FontWeight="SemiBold" Foreground="{DynamicResource Brush.Accent}"/>
+                                            </Border>
+                                            <TextBlock Style="{StaticResource Text.Hint}" Text="{Binding MutedDetailText, Mode=OneWay}" TextWrapping="Wrap"
+                                                       VerticalAlignment="Center" Visibility="{Binding HasMutedDetailText, Converter={StaticResource Show}}"/>
+                                        </WrapPanel>
                                         <Grid Margin="0,5,0,0">
                                             <Button Style="{StaticResource ContactMemoPill}" ToolTip="Click to edit memo"
                                                     Visibility="{Binding ShowMemoPill, Converter={StaticResource Show}}"
