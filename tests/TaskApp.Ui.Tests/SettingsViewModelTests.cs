@@ -80,6 +80,27 @@ public sealed class SettingsViewModelTests
     private static HotkeyField Quick(SettingsViewModel vm) => vm.Hotkeys[0];
 
     [Fact]
+    public void Shared_focus_change_updates_the_toggle_without_reapplying_and_keeps_pending_edits()
+    {
+        using var vm = Create();
+        vm.OwnerName = "Alex";
+        vm.OpenFocusOnStart = true;
+        _applied.Clear();
+        var changed = new List<string?>();
+        vm.PropertyChanged += (_, e) => changed.Add(e.PropertyName);
+
+        vm.ReloadFromSharedBridge(false);
+
+        Assert.False(vm.OpenFocusOnStart);
+        Assert.Equal(nameof(SettingsViewModel.OpenFocusOnStart), Assert.Single(changed));
+        Assert.Empty(_applied);
+        vm.Flush();
+        var saved = Assert.Single(_saved);
+        Assert.Equal("Alex", saved.OwnerName);
+        Assert.False(saved.OpenFocusOnStart);
+    }
+
+    [Fact]
     public void Recording_a_combo_registers_it_applies_it_and_saves_after_a_pause()
     {
         var vm = Create();

@@ -65,7 +65,8 @@ public sealed class OnboardingViewModel : Observable
         AppSettings settings,
         IWorkspaceOpener? workspaceOpener,
         Action<Uri>? openUri,
-        Action<AppSettings, bool> onCompleted)
+        Action<AppSettings, bool> onCompleted,
+        bool? sharedFocusEnabled = null)
     {
         _initial = settings ?? throw new ArgumentNullException(nameof(settings));
         _workspaceOpener = workspaceOpener;
@@ -76,9 +77,8 @@ public sealed class OnboardingViewModel : Observable
             ? settings.InitialLookbackDays
             : DefaultLookbackDays;
         _markOutlookReadOnTriage = settings.MarkOutlookReadOnTriage;
-        _enableFocusBridge = !settings.OnboardingCompleted
-            ? settings.OpenFocusOnStart || IsFocusDetected
-            : settings.OpenFocusOnStart;
+        _enableFocusBridge = sharedFocusEnabled ??
+            (settings.OpenFocusOnStart || (!settings.OnboardingCompleted && IsFocusDetected));
 
         _next = new AsyncCommand(() => { GoNext(); return Task.CompletedTask; }, () => CanGoNext && !_finished);
         _back = new AsyncCommand(() => { GoBack(); return Task.CompletedTask; }, () => CanGoBack && !_finished);

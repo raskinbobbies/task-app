@@ -577,7 +577,19 @@ public sealed class SettingsViewModel : Observable, IDisposable
     }
 
     public const string OpenFocusOnStartLabel = "Connect with Focus";
-    public const string OpenFocusOnStartHelp = "Shares the active task and timer with Focus on this PC, and lets Focus mark it done or snooze it. Nothing leaves this PC.";
+    public const string OpenFocusOnStartHelp = "This switch stays in sync with Focus on this PC. When connected, Focus can see the active task and timer, mark the task done, or snooze it.";
+
+    public void ReloadFromSharedBridge(bool enabled)
+    {
+        bool changed;
+        lock (_gate)
+        {
+            changed = _current.OpenFocusOnStart != enabled;
+            _baseline = _baseline with { OpenFocusOnStart = enabled };
+            _current = _current with { OpenFocusOnStart = enabled };
+        }
+        if (changed) Raise(nameof(OpenFocusOnStart));
+    }
 
     public string OwnerName
     {

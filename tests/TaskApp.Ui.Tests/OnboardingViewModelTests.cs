@@ -243,6 +243,16 @@ public sealed class OnboardingViewModelTests : IDisposable
     }
 
     [Fact]
+    public void Shared_focus_setting_overrides_first_run_detection()
+    {
+        var opener = new FakeOpener(available: true);
+        var vm = new OnboardingViewModel(new AppSettings(), opener, null, (_, _) => { }, sharedFocusEnabled: false);
+
+        Assert.True(vm.IsFocusDetected);
+        Assert.False(vm.EnableFocusBridge);
+    }
+
+    [Fact]
     public void Focus_bridge_defaults_on_when_Focus_is_detected_on_first_run_and_can_be_toggled()
     {
         var opener = new FakeOpener(available: true);

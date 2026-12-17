@@ -13,6 +13,7 @@ using TaskApp.App.Theme;
 using TaskApp.App.Contacts;
 using TaskApp.App.Export;
 using TaskApp.Ui.Export;
+using TaskApp.Ui.Focus;
 using TaskApp.Core;
 using TaskApp.Extraction;
 using TaskApp.Ui.Contacts;
@@ -45,6 +46,9 @@ public partial class App : Application
     private PlanViewModel? _plan;
     private IWorkspaceOpener? _focusOpener;
     private FocusPipeServer? _focusServer;
+    private SharedBridgeState? _sharedBridge;
+    private IDisposable? _sharedBridgeWatcher;
+    private OnboardingViewModel? _onboarding;
     private CoreGateway? _core;
     private RitualSchedule? _rituals;
     private AppSync? _sync;
@@ -139,6 +143,19 @@ public partial class App : Application
         _settingsBroken = problem;
         _settingsStamp = problem is null ? stamp : default;
         if (problem is null) _appSettings = settings = KeepReplySwitchTime(settings);
+        UiLog.Sink = AppLog.Error;
+        UiLog.InfoSink = AppLog.Write;
+        if (!AppPaths.Current.IsOverridden)
+        {
+            _sharedBridge = new SharedBridgeState();
+            _sharedBridgeWatcher = _sharedBridge.Watch(enabled => Dispatcher.BeginInvoke(() => ApplySharedBridgeChange(enabled)));
+            var enabled = _sharedBridge.ReconcileOnStartup(settings.OpenFocusOnStart);
+            if (enabled != settings.OpenFocusOnStart)
+            {
+                _appSettings = settings = settings with { OpenFocusOnStart = enabled };
+                if (problem is null) SaveSharedBridgeSetting(settings);
+            }
+        }
         // Tracking on for the first time (an address is set and the start-over isn't recorded yet): Sent Items starts at now, not
         // at the old build's last poll (maybe weeks back), which would be read and judged in one go at start-up.
         var waitingStartsAtNow = problem is null && CoreSettings.WaitingNeedsStart(settings);
@@ -150,8 +167,6 @@ public partial class App : Application
 
         ThemeManager.Mode = settings.Theme;
         ThemeManager.Start(this);
-        UiLog.Sink = AppLog.Error;
-        UiLog.InfoSink = AppLog.Write;
         StartUsageLog();
 
         var core = _core = new CoreGateway(new TaskService(OpenStore(), CoreSettings.OptionsFor(settings), Clock, AppLog.Write));
@@ -171,10 +186,7 @@ public partial class App : Application
         _now = new NowViewModel(core, Clock);
         // Never contact Focus during TASK_DATA_DIR test runs.
         _focusOpener = AppPaths.Current.IsOverridden ? null : new FocusPipeOpener();
-        var focusOpener = settings.OpenFocusOnStart ? _focusOpener : null;
-        core.UseWorkspaceOpener(focusOpener);
-        _now.UseWorkspaceOpener(focusOpener);
-        SyncFocusPipeServer(settings.OpenFocusOnStart);
+        ApplyFocusBridge(settings.OpenFocusOnStart);
         if (_storeTemporary) _now.MarkStoreTemporary();
         // A test switch in use shows in the tray, so a stray TASK_NOW or --fake-* can't go unnoticed.
         _now.TrayTooltipChanged += text => { _nowTip = text; ApplyTrayTooltip(); };
@@ -304,7 +316,7 @@ public partial class App : Application
         // The task page: from a Now menu item or an All tasks row. A change elsewhere refreshes it while it shows.
         var detail = _detailVm = new TaskDetailViewModel(core, Clock);
         detail.ManageCategoriesRequested += () => { ShowSettings(); _settings?.ShowCategories(); };
-        detail.UseWorkspaceOpener(focusOpener);
+        detail.UseWorkspaceOpener(settings.OpenFocusOnStart ? _focusOpener : null);
         detail.UseMailOpener(mailOpener);
         detail.UseMailReadMarker(mailReadMarker, markReadEnabled);
         detail.UsePreview(_sync.CanOpenMail ? _sync : null);
@@ -395,7 +407,8 @@ public partial class App : Application
     private void OpenOnboarding()
     {
         if (_main is null) return;
-        var vm = new OnboardingViewModel(_appSettings, _focusOpener, OpenHttpsUri, CompleteOnboarding);
+        bool? sharedEnabled = _sharedBridge?.TryRead(out var enabled) == true ? enabled : null;
+        var vm = _onboarding = new OnboardingViewModel(_appSettings, _focusOpener, OpenHttpsUri, CompleteOnboarding, sharedEnabled);
         _main.ShowOnboarding(vm);
     }
 
@@ -413,6 +426,8 @@ public partial class App : Application
                     MarkOutlookReadOnTriage = updated.MarkOutlookReadOnTriage,
                     OpenFocusOnStart = updated.OpenFocusOnStart,
                 };
+            if (next.OpenFocusOnStart != _appSettings.OpenFocusOnStart)
+                _sharedBridge?.Write(next.OpenFocusOnStart);
             _appSettings = next;
             try { SaveSettings(next); }
             catch (SettingsFileBrokenException) { }
@@ -422,6 +437,7 @@ public partial class App : Application
         }
         catch (Exception ex) { AppLog.Error("onboarding: apply", ex); }
 
+        _onboarding = null;
         _main?.HideOnboarding();
         if (_main is not null) _ = _main.SwitchTo(Screen.Now);
 
@@ -959,6 +975,7 @@ public partial class App : Application
     /// <summary>A change from the Settings window, applied live: rituals now, owner name from the next mail check.</summary>
     private void ApplySettings(AppSettings settings)
     {
+        var bridgeChanged = settings.OpenFocusOnStart != _appSettings.OpenFocusOnStart;
         _appSettings = settings;
         ThemeManager.SetMode(settings.Theme);
         // Shortcuts changed in the window are already registered; ones from a hand edit are registered here.
@@ -980,14 +997,53 @@ public partial class App : Application
         _sync?.UpdateMailFolders(settings);
         if (_sync is not null) _sync.Status.NeedsOwnAddress = settings.OwnerAddresses.Count == 0;
         _reading?.Apply(settings.ReadingPausedUntil);
-        var focusOpener = settings.OpenFocusOnStart ? _focusOpener : null;
-        _core?.UseWorkspaceOpener(focusOpener);
-        _now?.UseWorkspaceOpener(focusOpener);
-        _detailVm?.UseWorkspaceOpener(focusOpener);
-        SyncFocusPipeServer(settings.OpenFocusOnStart);
+        ApplyFocusBridge(settings.OpenFocusOnStart);
+        if (bridgeChanged) _sharedBridge?.Write(settings.OpenFocusOnStart);
         _ = _core?.RunAsync(s => s.Options = CoreSettings.OptionsFor(settings, s.Options));
         _now?.RefreshMorningCopilot();
         UpdateCaptureHint(); // off or refused: no hint
+    }
+
+    private void ApplyFocusBridge(bool enabled)
+    {
+        var focusOpener = enabled ? _focusOpener : null;
+        _core?.UseWorkspaceOpener(focusOpener);
+        _now?.UseWorkspaceOpener(focusOpener);
+        _detailVm?.UseWorkspaceOpener(focusOpener);
+        SyncFocusPipeServer(enabled);
+    }
+
+    private void ApplySharedBridgeChange(bool enabled)
+    {
+        if (_quitting || enabled == _appSettings.OpenFocusOnStart) return;
+        // A Task switch may have written a newer state while this notification waited for the dispatcher.
+        if (_sharedBridge?.TryRead(out var latest) != true || latest != enabled) return;
+
+        var disk = ReadIfEditedByHand();
+        var next = (disk ?? _appSettings) with { OpenFocusOnStart = enabled };
+        _appSettings = _appSettings with { OpenFocusOnStart = enabled };
+        SaveSharedBridgeSetting(next);
+        ApplyFocusBridge(enabled);
+        if (_onboarding is not null) _onboarding.EnableFocusBridge = enabled;
+        if (_settingsVm is { } vm)
+        {
+            vm.ReloadFromSharedBridge(enabled);
+            if (disk is not null) vm.Reload(next);
+        }
+        else if (disk is not null)
+        {
+            ApplySettings(next);
+        }
+    }
+
+    private void SaveSharedBridgeSetting(AppSettings settings)
+    {
+        try { SaveSettings(settings); }
+        catch (SettingsFileBrokenException) { }
+        catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException)
+        {
+            AppLog.Error("settings: save shared focus bridge", ex);
+        }
     }
 
     private void SyncFocusPipeServer(bool enabled)
@@ -1446,6 +1502,8 @@ public partial class App : Application
         // says so) instead of handing "open" to a copy that will never show its window.
         try { _instance?.StopListening(); }
         catch (Exception ex) { AppLog.Error("exit: stop listening", ex); }
+        _sharedBridgeWatcher?.Dispose();
+        _sharedBridgeWatcher = null;
         try { _focusServer?.Dispose(); _focusServer = null; }
         catch (Exception ex) { AppLog.Error("exit: stop focus pipe", ex); }
         if (!_sessionEnding && _appSettings.OpenFocusOnStart && _focusOpener is { } focusOpener && _now is { Focus: not FocusState.Idle, TopId: { } focusedId })
