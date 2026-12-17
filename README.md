@@ -2,8 +2,7 @@
 
 A local-first Windows app that pulls email asks out of Classic Outlook and shows you one task at a time.
 
-[![Watch the Task workflow video](docs/ads/task-standalone-poster.png)](https://raw.githubusercontent.com/raskinbobbies/raskinbobbies.github.io/main/ads/task-standalone.mp4)
-[Watch the Task video (20s MP4)](https://raw.githubusercontent.com/raskinbobbies/raskinbobbies.github.io/main/ads/task-standalone.mp4) · [Watch Task + Focus together (25s MP4)](https://raw.githubusercontent.com/raskinbobbies/raskinbobbies.github.io/main/ads/task-focus-combined.mp4)
+https://github.com/user-attachments/assets/56a8821d-0f6d-45ff-8ab4-a9057ba10c95
 
 ## Install (Windows 10/11, no admin rights)
 
@@ -58,8 +57,7 @@ Teams chats and meeting transcripts are not exposed over local Outlook COM. **As
 
 Turn on the optional local bridge in **Settings** in either app (off by default; toggling it in one app automatically syncs it to the other) to click **Launch in Focus** on any task and open its apps, browser tabs, and email together in [Focus](https://github.com/raskinbobbies/focus-app) over a current-user-only named pipe. See [docs/FOCUS-AND-TASK.md](docs/FOCUS-AND-TASK.md).
 
-[![Watch Task & Focus together](docs/ads/task-focus-combined-poster.png)](https://raw.githubusercontent.com/raskinbobbies/raskinbobbies.github.io/main/ads/task-focus-combined.mp4)
-[Watch the combined workflow video (25s MP4)](https://raw.githubusercontent.com/raskinbobbies/raskinbobbies.github.io/main/ads/task-focus-combined.mp4)
+https://github.com/user-attachments/assets/6372b60c-0fd6-44a1-9aea-bdd71979c0af
 
 ## Privacy & requirements
 
