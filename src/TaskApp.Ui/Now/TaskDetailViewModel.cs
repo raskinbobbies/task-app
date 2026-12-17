@@ -51,7 +51,7 @@ public sealed class TaskDetailViewModel : Observable
     private int _foldLoad;
     private TaskEvent? _deleted; // the comment just deleted, kept in memory only while its Undo shows
     private TaskItem? _earlier; // the done task this one follows (TaskItem.FollowsTaskId)
-    private string? _chasedFrom;
+    private string? _requester;
     private bool _earlierExpanded;
     private IReadOnlyList<TaskCategory> _categories = [];
     private readonly Stack<Guid> _backStack = new();
@@ -74,6 +74,7 @@ public sealed class TaskDetailViewModel : Observable
         DoneCommand = new AsyncCommand(Done, () => CanDone);
         DismissCommand = new AsyncCommand(Dismiss, () => CanDismiss);
         NotForMeCommand = new AsyncCommand(NotForMe, () => CanNotForMe);
+        SnoozeCommand = new AsyncCommand(p => Snooze(p as SnoozeChoice), () => CanSnooze);
         OpenFoldPickerCommand = new AsyncCommand(OpenFoldPickerAsync, () => CanFold);
         CancelFoldPickerCommand = new AsyncCommand(() => { CloseFoldPicker(); return Task.CompletedTask; }, () => _foldPickerOpen);
         FoldIntoCommand = new AsyncCommand(FoldIntoAsync, () => CanFold);
@@ -155,6 +156,25 @@ public sealed class TaskDetailViewModel : Observable
     /// <summary>"Not for me": drops an open owed task and ignores later asks in the same conversation, with Undo.</summary>
     public AsyncCommand NotForMeCommand { get; }
 
+    /// <summary>Snoozes an open owed task until the chosen <see cref="SnoozeChoice"/>, with Undo.</summary>
+    public AsyncCommand SnoozeCommand { get; }
+
+    /// <summary>Snooze menu choices for the overflow menu (Later today, Tomorrow, Next week).</summary>
+    public IReadOnlyList<SnoozeChoice> SnoozeChoices
+    {
+        get
+        {
+            var now = _clock.GetUtcNow();
+            var tz = _clock.LocalTimeZone;
+            var hour = _core.Service.Options.MorningHour;
+            var list = new List<SnoozeChoice>(3);
+            if (SnoozeTimes.LaterToday(now, tz) is { } later) list.Add(new SnoozeChoice("Later today", later));
+            list.Add(new SnoozeChoice("Tomorrow", SnoozeTimes.NextWorkdayMorning(now, hour, tz)));
+            list.Add(new SnoozeChoice("Next week", SnoozeTimes.NextWeekMorning(now, hour, tz)));
+            return list;
+        }
+    }
+
     /// <summary>Opens the inline picker to fold this open task into another open task.</summary>
     public AsyncCommand OpenFoldPickerCommand { get; }
 
@@ -172,7 +192,9 @@ public sealed class TaskDetailViewModel : Observable
     public bool CanDoneForNow => _task is { IsOpen: true, Direction: TaskDirection.Owed };
     public bool CanDismiss => _task is { IsOpen: true, Direction: TaskDirection.Owed };
     public bool CanNotForMe => _task is { IsOpen: true, Direction: TaskDirection.Owed };
+    public bool CanSnooze => _task is { IsOpen: true, Direction: TaskDirection.Owed };
     public bool CanFold => _task is { IsOpen: true, Direction: TaskDirection.Owed };
+    public bool CanMore => CanFold || CanDismiss || CanSnooze || IsOpenAsk;
     public bool FoldPickerOpen => _foldPickerOpen;
     public ObservableCollection<FoldCandidate> FoldCandidates { get; } = [];
     public bool HasFoldCandidates => FoldCandidates.Count > 0;
@@ -248,22 +270,27 @@ public sealed class TaskDetailViewModel : Observable
     /// <summary>True when the shown open task was chased since the owner last acted: shows the amber "Asked again" pill.</summary>
     public bool ShowAskedAgain => _task is { IsOpen: true, AskedAgain: true };
 
+    /// <summary>Single signal pill text ("Asked again · today"), never repeating the requester name.</summary>
+    public string AskedAgainPillText => ShowAskedAgain ? TaskText.AskedAgainPill(_task!, _clock) : string.Empty;
+
     /// <summary>What a screen reader hears for the pill ("Asked again by Sam, today").</summary>
     public string AskedAgainSpoken => ShowAskedAgain
-        ? TaskText.AskedAgainSpoken(_task!, _chasedFrom ?? _task!.Requester, _clock)
+        ? TaskText.AskedAgainSpoken(_task!, _requester ?? _task!.Requester, _clock)
         : string.Empty;
 
     /// <summary>Quiet detail beside the pill ("Sam · today").</summary>
     public string AskedAgainDetail => ShowAskedAgain
-        ? TaskText.AskedAgainDetail(_task!, _chasedFrom ?? _task!.Requester, _clock)
+        ? TaskText.AskedAgainDetail(_task!, _requester ?? _task!.Requester, _clock)
         : string.Empty;
 
-    /// <summary>"from Sam Rivers · In progress" under the title; beside the list, an ask you sent says what its row says.</summary>
-    public string Meta => _task is null ? string.Empty : Row is { IsWaiting: true } row ? row.Explanation : string.Join(" · ", new[]
-    {
-        _task.Requester is { Length: > 0 } who ? IsAsk ? $"Waiting on {who}" : $"from {who}" : null,
-        _task.IsOpen ? (_task.Progress == TaskProgress.None ? null : TaskText.StatusLabel(_task.Progress)) : ClosedText(_task),
-    }.Where(p => p is not null));
+    /// <summary>True for an open waiting task: shows the [Waiting] or [Answered] signal pill in the top strip.</summary>
+    public bool ShowWaitingPill => _task is { IsOpen: true, Direction: TaskDirection.Waiting };
+    public bool IsAnswered => _task is { IsOpen: true, Direction: TaskDirection.Waiting } t && Ranker.Answered(t);
+    public string WaitingPillLabel => IsAnswered ? "Answered" : "Waiting";
+    public string WaitingPillKind => IsAnswered ? "Answered" : "Waiting";
+
+    /// <summary>Unified header metadata: &lt;Due&gt; · &lt;Person&gt; · asked &lt;age&gt; (or Waiting on &lt;Person&gt; · asked &lt;age&gt;).</summary>
+    public string Meta => _task is null ? string.Empty : TaskText.DetailMeta(_task, _requester, _clock);
 
     /// <summary>The status control. Hidden for a closed task (closing reset it; comments still work) and for an ask beside the list.</summary>
     public bool CanSetStatus => _task is { IsOpen: true } && !IsAsk;
@@ -310,8 +337,6 @@ public sealed class TaskDetailViewModel : Observable
     public string? Note => _error is null ? _note : null;
     public bool HasNote => Note is not null;
 
-    private static string ClosedText(TaskItem t) => ClosedMark.Of(t).Label ?? string.Empty;
-
     /// <summary>The shown task is closed: its header carries a green "Done" or muted rose "Dropped" / "Not for me" pill.</summary>
     public bool IsDone => _task is { } t && ClosedMark.Of(t).IsDone;
     public bool IsDropped => _task is { } t && ClosedMark.Of(t).IsDropped;
@@ -332,7 +357,7 @@ public sealed class TaskDetailViewModel : Observable
 
     private Task OpenInternalAsync(Guid id, FoldUndo? foldUndo = null)
     {
-        (_task, _earlier, _chasedFrom, _earlierExpanded, _loaded, _error, _note, _openId) = (null, null, null, false, false, null, null, id);
+        (_task, _earlier, _requester, _earlierExpanded, _loaded, _error, _note, _openId) = (null, null, null, false, false, null, null, id);
         _undo = null;
         _foldUndo = foldUndo;
         CloseFoldPicker();
@@ -375,7 +400,7 @@ public sealed class TaskDetailViewModel : Observable
     {
         _refresh++; // a load still running is for nothing now
         _backStack.Clear();
-        (_task, _earlier, _chasedFrom, _earlierExpanded, _loaded, _error, _note, _openId, _undo, _foldUndo) = (null, null, null, false, false, null, null, null, null, null);
+        (_task, _earlier, _requester, _earlierExpanded, _loaded, _error, _note, _openId, _undo, _foldUndo) = (null, null, null, false, false, null, null, null, null, null);
         CloseFoldPicker();
         DoneForNow.Close();
         SetDeleted(null);
@@ -465,6 +490,7 @@ public sealed class TaskDetailViewModel : Observable
     public AsyncCommand OpenLatestInThreadCommand { get; }
     public bool HasMail => _opener is not null && _task is not null && TaskMail.IdOf(_task) is not null;
     public bool CanOpenInOutlook => HasMail;
+    public bool ShowOwedMailIcons => !IsAsk && HasMail;
 
     /// <summary>Reloads the page (the task or its history changed elsewhere). The latest call wins.</summary>
     public Task RefreshAsync() => _openId is { } id ? RefreshAsync(id) : Task.CompletedTask;
@@ -474,19 +500,19 @@ public sealed class TaskDetailViewModel : Observable
         var seq = ++_refresh;
         try
         {
-            var (task, events, offered, earlier, earlierEvents, chasedFrom, categories) = await _core.RunAsync(s =>
+            var (task, events, offered, earlier, earlierEvents, requester, categories) = await _core.RunAsync(s =>
             {
                 var t = s.Get(id);
                 var prev = t?.FollowsTaskId is { } fid ? s.Get(fid) : null;
                 var prevEvents = prev is not null ? s.History(prev.Id) : [];
-                var from = t is { IsOpen: true, AskedAgain: true } ? TaskText.RequesterOf(s, t) : null;
+                var from = t is not null ? TaskText.RequesterOf(s, t) : null;
                 return (t, s.History(id), t is not null && ReplyOffer.For(s, t, _clock) is not null, prev, prevEvents, from, s.ListCategories());
             });
             if (seq != _refresh) return;
             _categories = categories;
             if (task is null)
             {
-                (_task, _earlier, _chasedFrom, _earlierExpanded, _note) = (null, null, null, false, GoneText); // a quiet, polite line (not an error): the task was deleted or never existed
+                (_task, _earlier, _requester, _earlierExpanded, _note) = (null, null, null, false, GoneText); // a quiet, polite line (not an error): the task was deleted or never existed
                 Preview.Clear();
                 Ask?.Clear();
                 Lines.Clear();
@@ -499,7 +525,7 @@ public sealed class TaskDetailViewModel : Observable
                     ? TaskTimeline.Build(earlier, earlierEvents, _clock, _opener is not null, readOnly: true)
                     : [];
                 // A good load ends the load errors; a save error stays until the next action.
-                (_task, _earlier, _chasedFrom, _error) = (task, earlier, chasedFrom, _error is NowViewModel.LoadErrorText ? null : _error);
+                (_task, _earlier, _requester, _error) = (task, earlier, requester, _error is NowViewModel.LoadErrorText ? null : _error);
                 if (earlier is null) _earlierExpanded = false;
                 if (_note == GoneText) _note = null;
                 FindRow();
@@ -507,7 +533,8 @@ public sealed class TaskDetailViewModel : Observable
                 if (!offered && _row is { HasReply: true } row && row.Id == id && _list?.OpenRow(id) is null)
                     _row = row with { ReplyLine = null, ReplyId = null };
                 Ask?.Show(task);
-                Preview.Load(task.Id, TaskMail.PreviewIdOf(task), task.Summary);
+                Preview.Load(task.Id, TaskMail.PreviewIdOf(task), task.Summary, requester,
+                    isLatest: task.SourceIds.Count > 1, isSent: task.Direction == TaskDirection.Waiting);
                 if (!lines.SequenceEqual(Lines))
                 {
                     Lines.Clear();
@@ -718,6 +745,10 @@ public sealed class TaskDetailViewModel : Observable
 
     private Task NotForMe() => CloseOwed((s, id) => s.NotMine(id), "Not for me", "task not for me");
 
+    private Task Snooze(SnoozeChoice? choice) => choice?.Until is { } until
+        ? CloseOwed((s, id) => s.Snooze(id, until), "Snoozed", "task snooze")
+        : Task.CompletedTask;
+
     private async Task CloseOwed(Func<TaskService, Guid, TaskItem> action, string label, string logContext)
     {
         if (_task is not { IsOpen: true, Direction: TaskDirection.Owed } task) return;
@@ -926,6 +957,7 @@ public sealed class TaskDetailViewModel : Observable
         DoneCommand.RaiseCanExecuteChanged();
         DismissCommand.RaiseCanExecuteChanged();
         NotForMeCommand.RaiseCanExecuteChanged();
+        SnoozeCommand.RaiseCanExecuteChanged();
         OpenFoldPickerCommand.RaiseCanExecuteChanged();
         CancelFoldPickerCommand.RaiseCanExecuteChanged();
         FoldIntoCommand.RaiseCanExecuteChanged();

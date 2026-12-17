@@ -46,7 +46,7 @@ public class ReplyOfferTests : IDisposable
         Assert.True(vm.CanShowReply);
         Assert.True(vm.DoneCommand.CanExecute(null));
         Assert.DoesNotContain("replied", vm.Explanation); // the line says it; the why-line doesn't repeat it
-        Assert.StartsWith("from Sam Rivers", vm.Explanation);
+        Assert.StartsWith("Sam Rivers", vm.Explanation);
     }
 
     [Fact]

@@ -186,7 +186,8 @@ public class AskCopilotViewModelTests : IDisposable
         Assert.True(ask.HasComment);
         Assert.False(ask.OfferDone);
         Assert.Equal(AskCopilotViewModel.DoneText, ask.Notice);
-        Assert.Contains("Done", detail.Meta);
+        Assert.Equal("Done", detail.ClosedLabel);
+        Assert.True(detail.IsDone);
     }
 
     [Fact]

@@ -201,10 +201,10 @@ public class WideKeysTests
         await t.Detail.RefreshAsync();
         t.Find<TextBox>("Detail.Comment").Text = "Half a sentence"; // Add is on
         await t.Focus("AllTasks.Search");
-        Assert.Equal(["AllTasks.Filter", "AllTasks.CategoryFilter", "AllTasks.Row", "AllTasks.History", "Detail.Start", "Detail.Done"], Tabs(t, 6));
+        Assert.Equal(["AllTasks.Filter", "AllTasks.CategoryFilter", "AllTasks.Row", "AllTasks.History", "Detail.Ask", "Detail.More"], Tabs(t, 6));
         var rest = Tabs(t, 14);
-        Assert.Equal(["Detail.Category", "Detail.Comment", "Detail.Add", "Detail.Ask", "Detail.DeleteComment"],
-            rest.Where(id => id is "Detail.Category" or "Detail.Comment" or "Detail.Add" or "Detail.Ask" or "Detail.DeleteComment"));
+        Assert.Equal(["Detail.Start", "Detail.Done", "Detail.Category", "Detail.Comment", "Detail.Add", "Detail.DeleteComment"],
+            rest.Where(id => id is "Detail.Start" or "Detail.Done" or "Detail.Category" or "Detail.Comment" or "Detail.Add" or "Detail.DeleteComment"));
     });
 
     [SkippableFact]

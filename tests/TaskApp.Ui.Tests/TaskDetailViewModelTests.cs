@@ -380,7 +380,7 @@ public class TaskDetailViewModelTests : IDisposable
         await vm.OpenAsync(task.Id);
 
         Assert.Equal("Send the deck", vm.Summary);
-        Assert.Equal("from Sam Rivers · Waiting on someone", vm.Meta);
+        Assert.Equal("Sam Rivers · asked 1d ago", vm.Meta);
         Assert.Equal(["Status: Waiting on someone", "Created from mail"], vm.Lines.Select(l => l.Text));
         Assert.False(vm.IsEmpty);
         Assert.Equal([TaskProgress.None, TaskProgress.InProgress, TaskProgress.Waiting], vm.StatusChoices.Select(c => c.Progress));
@@ -399,7 +399,8 @@ public class TaskDetailViewModelTests : IDisposable
         await vm.DoneCommand.ExecuteAsync();
 
         Assert.Equal(TaskState.Done, _h.Store.Get(task.Id)!.State);
-        Assert.Equal("from Sam Rivers · Done", vm.Meta);
+        Assert.Equal("Sam Rivers · asked today", vm.Meta);
+        Assert.Equal("Done", vm.ClosedLabel);
         Assert.Equal("Done", vm.Lines[0].Text);
         Assert.False(vm.CanDone);
         Assert.True(vm.HasUndo);
@@ -460,7 +461,8 @@ public class TaskDetailViewModelTests : IDisposable
 
         var back = _h.Store.Get(task.Id)!;
         Assert.Equal((TaskState.Active, TaskProgress.InProgress), (back.State, back.Progress));
-        Assert.Equal("from Sam Rivers · In progress", vm.Meta);
+        Assert.Equal("Sam Rivers · asked today", vm.Meta);
+        Assert.Equal([TaskProgress.InProgress], vm.StatusChoices.Where(c => c.IsCurrent).Select(c => c.Progress));
     }
 
     [Fact]
@@ -554,7 +556,8 @@ public class TaskDetailViewModelTests : IDisposable
 
         Assert.False(vm.CanSetStatus);
         Assert.False(vm.SetStatusCommand.CanExecute(null));
-        Assert.Equal("from Sam Rivers · Done", vm.Meta);
+        Assert.Equal("Sam Rivers · asked today", vm.Meta);
+        Assert.Equal("Done", vm.ClosedLabel);
         vm.CommentText = "Sent it Monday";
         await vm.AddCommentCommand.ExecuteAsync();
         Assert.Equal("Sent it Monday", vm.Lines[0].Text);
@@ -604,8 +607,9 @@ public class TaskDetailViewModelTests : IDisposable
 
         await vm.SetStatusCommand.ExecuteAsync(vm.StatusChoices.Single(c => c.Progress == TaskProgress.InProgress));
         Assert.Equal(TaskProgress.InProgress, _h.Service.Get(task.Id)!.Progress);
+        Assert.Equal("Sam Rivers · asked today", vm.Meta);
         Assert.Equal("Status: In progress", vm.Lines[0].Text);
-        Assert.Equal("from Sam Rivers · In progress", vm.Meta);
+        Assert.Equal([TaskProgress.InProgress], vm.StatusChoices.Where(c => c.IsCurrent).Select(c => c.Progress));
 
         var lines = vm.Lines.Count;
         await vm.SetStatusCommand.ExecuteAsync(vm.StatusChoices.Single(c => c.IsCurrent)); // the ticked chip does nothing
@@ -723,13 +727,13 @@ public class TaskDetailViewModelTests : IDisposable
         _h.Service.SetProgress(task.Id, TaskProgress.Waiting);
         var now = new NowViewModel(_h.Core, _h.Clock);
         await now.RefreshAsync();
-        Assert.Contains("asked 3 days ago · Waiting on someone", now.Explanation);
+        Assert.Contains("asked 3d ago · Waiting on someone", now.Explanation);
         Assert.DoesNotContain("waiting 3", now.Explanation);
 
         var all = new AllTasksViewModel(_h.Core);
         await all.OpenAsync();
         Assert.Empty(all.Rows); // a task marked Waiting on someone lives in the "Waiting on" section
-        Assert.Contains("asked 3 days ago · Waiting on someone", all.OwnWaitingRows.Single().Explanation);
+        Assert.Contains("asked 3d ago · Waiting on someone", all.OwnWaitingRows.Single().Explanation);
     }
 
     [Fact]
@@ -1063,5 +1067,37 @@ public class TaskDetailViewModelTests : IDisposable
         // Second Back leaves the page.
         await vm.CloseCommand.ExecuteAsync(null);
         Assert.Equal(1, closedCount);
+    }
+
+    [Fact]
+    public async Task ListMeta_DetailMeta_and_preview_headers_follow_unified_Part2_rules()
+    {
+        Assert.Equal("Due today · Sam Patel", TaskText.ListMeta("Due today · from Sam Patel · waiting 4 days", TaskProgress.None));
+        Assert.Equal("Sam Patel · asked 4d ago", TaskText.ListMeta("from Sam Patel · waiting 4 days", TaskProgress.None));
+
+        var owed = _h.Add("Send deck", daysAgo: 4, due: Harness.Wed10am);
+        var vm = Vm();
+        await vm.OpenAsync(owed.Id);
+        Assert.Equal("Due today · Sam Rivers · asked 4d ago", vm.Meta);
+
+        var waiting = new TaskItem
+        {
+            Id = Guid.NewGuid(),
+            Direction = TaskDirection.Waiting,
+            Summary = "Confirm dates",
+            Requester = "Pat Lee",
+            SourceKind = SourceKind.Email,
+            SourceIds = ["sent-1"],
+            State = TaskState.Active,
+            CreatedAt = Harness.Wed10am.AddDays(-2),
+            AskedAt = Harness.Wed10am.AddDays(-2),
+            LastTouchedAt = Harness.Wed10am.AddDays(-2),
+            DueAt = Harness.Wed10am,
+        };
+        _h.Store.Save(waiting);
+        await vm.OpenAsync(waiting.Id);
+        Assert.Equal("Due today · waiting on Pat Lee · asked 2d ago", vm.Meta);
+        Assert.True(vm.ShowWaitingPill);
+        Assert.Equal("Waiting", vm.WaitingPillLabel);
     }
 }

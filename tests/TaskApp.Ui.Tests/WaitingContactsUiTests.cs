@@ -415,7 +415,8 @@ public class WaitingContactsUiTests : IDisposable
 
         await vm.SetHistoryAsync(true);
         Assert.Equal(["Send the deck", "Send the numbers"], vm.HistoryRows.Select(r => r.Summary));
-        Assert.Equal(["Waiting on Pat Lee · Done · Tue 9 Dec", "Waiting on Pat Lee · Dropped · Mon 8 Dec"], vm.HistoryRows.Select(r => r.Explanation));
+        Assert.Equal(["Tue 9 Dec · Waiting on Pat Lee", "Mon 8 Dec · Waiting on Pat Lee"], vm.HistoryRows.Select(r => r.Explanation));
+        Assert.Equal(["Done", "Dropped"], vm.HistoryRows.Select(r => r.ClosedLabel));
 
         await vm.SetSearchAsync("numbers");
         Assert.Equal(["Send the numbers"], vm.HistoryRows.Select(r => r.Summary));

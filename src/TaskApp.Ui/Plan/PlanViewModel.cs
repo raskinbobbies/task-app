@@ -166,12 +166,8 @@ public sealed class PlanViewModel : Observable
             {
                 Raise(nameof(DoneStatText));
                 Raise(nameof(OpenStatText));
+                Raise(nameof(StatsSummaryText));
                 Raise(nameof(StatsSpoken));
-            }
-            if (e.PropertyName is nameof(EndOfDayViewModel.CanCarryOver) or "" or null)
-            {
-                Raise(nameof(CarryIsDefault));
-                Raise(nameof(BackIsDefault));
             }
         };
         CloseCommand = new AsyncCommand(() => { Closed?.Invoke(); return Task.CompletedTask; });
@@ -226,12 +222,12 @@ public sealed class PlanViewModel : Observable
 
     /// <summary>True after the working day ends or when opened from the end-of-day reminder: puts Wrap up first.</summary>
     public bool WrapUpFirst => _dayIsOver || _openedForWrapUp;
-    public bool CarryIsDefault => WrapUpFirst && WrapUp.CanCarryOver;
-    public bool BackIsDefault => !CarryIsDefault;
+    public bool BackIsDefault => true;
 
     public string DoneStatText => $"{WrapUp.DoneCount} done";
     public string OpenStatText => $"{WrapUp.OpenCount} open";
     public string EndsStatText => string.IsNullOrEmpty(_dayEndText) ? "" : $"ends {_dayEndText}";
+    public string StatsSummaryText => string.Join(" · ", new[] { DoneStatText, OpenStatText, EndsStatText }.Where(s => s.Length > 0));
     public string StatsSpoken => $"{DoneStatText}, {OpenStatText}, {EndsStatText}";
 
     /// <summary>The meetings and the suggested tasks, in time order.</summary>
@@ -277,8 +273,6 @@ public sealed class PlanViewModel : Observable
         _loaded = false;
         Raise(nameof(HasPlan));
         Raise(nameof(WrapUpFirst));
-        Raise(nameof(CarryIsDefault));
-        Raise(nameof(BackIsDefault));
         Raise(nameof(Spoken));
         return RunAsync();
     }
@@ -429,9 +423,9 @@ public sealed class PlanViewModel : Observable
         Status = null;
         _loaded = true;
         foreach (var name in new[] { nameof(HasLines), nameof(HasWontFit), nameof(HasMoreWontFit), nameof(MoreWontFitText),
-                     nameof(ShowSuggestion), nameof(WrapUpFirst), nameof(CarryIsDefault), nameof(BackIsDefault),
+                     nameof(ShowSuggestion), nameof(WrapUpFirst),
                      nameof(DoneStatText), nameof(OpenStatText), nameof(EndsStatText),
-                     nameof(StatsSpoken), nameof(HasPlan), nameof(Spoken) }) Raise(name);
+                     nameof(StatsSummaryText), nameof(StatsSpoken), nameof(HasPlan), nameof(Spoken) }) Raise(name);
     }
 
     /// <summary>Esc's first job: closes the open prep box. False when none is open.</summary>

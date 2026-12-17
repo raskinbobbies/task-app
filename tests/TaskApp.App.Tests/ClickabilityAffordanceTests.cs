@@ -30,20 +30,28 @@ public class ClickabilityAffordanceTests
         try
         {
             ThemeManager.Apply(resources);
-            var controlFill = Assert.IsType<SolidColorBrush>(resources["Brush.ControlFill"]).Color;
-            var line = Assert.IsType<SolidColorBrush>(resources["Brush.Line"]).Color;
+            var buttonBg = Assert.IsType<SolidColorBrush>(resources["Brush.ButtonBg"]).Color;
+            var buttonBorder = Assert.IsType<SolidColorBrush>(resources["Brush.ButtonBorder"]).Color;
+            var subtleFill = Assert.IsType<SolidColorBrush>(resources["Brush.SubtleFill"]).Color;
             var ink = Assert.IsType<SolidColorBrush>(resources["Brush.Ink"]).Color;
             var muted = Assert.IsType<SolidColorBrush>(resources["Brush.Muted"]).Color;
             var accent = Assert.IsType<SolidColorBrush>(resources["Brush.Accent"]).Color;
 
-            foreach (var key in new[] { "Button.Ghost", "Button.Quiet", "Button.Ghost.Small", "Button.Icon" })
+            foreach (var key in new[] { "Button.Ghost", "Button.Ghost.Small" })
             {
                 var button = new Button { Style = (Style)resources[key] };
                 Assert.Equal(Cursors.Hand, button.Cursor);
-                Assert.Equal(controlFill, Assert.IsType<SolidColorBrush>(button.Background).Color);
-                Assert.NotEqual(Colors.Transparent, Assert.IsType<SolidColorBrush>(button.Background).Color);
-                Assert.Equal(line, Assert.IsType<SolidColorBrush>(button.BorderBrush).Color);
-                Assert.NotEqual(Colors.Transparent, Assert.IsType<SolidColorBrush>(button.BorderBrush).Color);
+                Assert.Equal(buttonBg, Assert.IsType<SolidColorBrush>(button.Background).Color);
+                Assert.Equal(buttonBorder, Assert.IsType<SolidColorBrush>(button.BorderBrush).Color);
+                Assert.Equal(ink, Assert.IsType<SolidColorBrush>(button.Foreground).Color);
+            }
+
+            foreach (var key in new[] { "Button.Subtle", "Button.Quiet", "Button.Subtle.Danger", "Button.Icon", "Button.Icon.Danger" })
+            {
+                var button = new Button { Style = (Style)resources[key] };
+                Assert.Equal(Cursors.Hand, button.Cursor);
+                Assert.Equal(subtleFill, Assert.IsType<SolidColorBrush>(button.Background).Color);
+                Assert.Equal(Colors.Transparent, Assert.IsType<SolidColorBrush>(button.BorderBrush).Color);
                 Assert.Equal(ink, Assert.IsType<SolidColorBrush>(button.Foreground).Color);
             }
 

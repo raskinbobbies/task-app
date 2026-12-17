@@ -333,8 +333,8 @@ public class AllTasksViewModelTests : IDisposable
 
         Assert.Equal(3, vm.Rows.Count);
         Assert.Equal("Send the deck", vm.Rows[0].Summary); // active first
-        Assert.Equal("Snoozed until Fri 12 Dec · from Sam Rivers", vm.Rows.Single(r => r.Summary == "Send the notes").Explanation);
-        Assert.Equal("Waiting to be sorted · from Sam Rivers", vm.Rows.Single(r => r.Summary == "Send the budget").Explanation);
+        Assert.Equal("Snoozed until Fri 12 Dec · Sam Rivers", vm.Rows.Single(r => r.Summary == "Send the notes").Explanation);
+        Assert.Equal("Waiting to be sorted · Sam Rivers", vm.Rows.Single(r => r.Summary == "Send the budget").Explanation);
     }
 
     [Fact]
@@ -410,9 +410,12 @@ public class AllTasksViewModelTests : IDisposable
         await vm.RefreshAsync();
 
         Assert.Equal(["Not mine, today", "Dropped yesterday", "Done long ago"], vm.HistoryRows.Select(r => r.Summary));
-        Assert.Equal("Not for me · Wed 10 Dec · from Jonas Berg", vm.HistoryRows[0].Explanation);
-        Assert.Equal("Dropped · Tue 9 Dec · from Sam Rivers", vm.HistoryRows[1].Explanation);
-        Assert.Equal("Done · Fri 31 Oct · from Sam Rivers", vm.HistoryRows[2].Explanation);
+        Assert.Equal("Wed 10 Dec · Jonas Berg", vm.HistoryRows[0].Explanation);
+        Assert.Equal("Not for me", vm.HistoryRows[0].ClosedLabel);
+        Assert.Equal("Tue 9 Dec · Sam Rivers", vm.HistoryRows[1].Explanation);
+        Assert.Equal("Dropped", vm.HistoryRows[1].ClosedLabel);
+        Assert.Equal("Fri 31 Oct · Sam Rivers", vm.HistoryRows[2].Explanation);
+        Assert.Equal("Done", vm.HistoryRows[2].ClosedLabel);
         Assert.Equal(["Open thing"], vm.Rows.Select(r => r.Summary));
         Assert.True(vm.ShowHistory);
     }

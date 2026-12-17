@@ -29,8 +29,10 @@ public class NamesTests
         Assert.Equal("Keep going", One(t, "Now.KeepGoing").Content);
         Assert.Equal("Launch in Focus", One(t, "Detail.Start").Content);
         Assert.Equal("Launch in Focus", AutomationProperties.GetName(One(t, "Detail.Start")));
-        Assert.Equal("Ask Copilot", One(t, "Detail.Ask").Content);
+        Assert.Null(One(t, "Detail.Ask").Content);
         Assert.Equal("Ask Copilot about this", One(t, "Detail.Ask").ToolTip);
+        Assert.Null(One(t, "Detail.More").Content);
+        Assert.Equal("More actions", AutomationProperties.GetName(One(t, "Detail.More")));
         Assert.Equal(("Copy", "Copy for Copilot"), (One(t, "Detail.Ask.Copy").Content, AutomationProperties.GetName(One(t, "Detail.Ask.Copy"))));
         Assert.Equal(("Paste", "Paste from Copilot"), (One(t, "Detail.Ask.Paste").Content, AutomationProperties.GetName(One(t, "Detail.Ask.Paste"))));
         Assert.Equal("Not for me", One(t, "Copilot.Card.Dismiss").Content);
@@ -62,15 +64,14 @@ public class NamesTests
         {
             ("Now.Start", "Launch in Focus (F or Enter)"), ("Now.Start.WithReply", "Launch in Focus (F)"),
             ("Now.KeepGoing", "Keep going (F or Enter)"), ("Detail.Start", "Launch this task in Focus"),
-            ("Now.NotForMe", "Drop this task, mute future asks on this thread, and teach Task"),
-            ("Detail.Dismiss", "Drop just this task (keeps watching this thread)"),
+            ("Now.NotForMe", "Not for me — drops task, mutes thread, teaches Qwen"),
             ("Detail.NotForMe", "Drop this task, mute future asks on this thread, and teach Task"),
             ("Triage.Undo", "Undo (U)"), ("Triage.OpenInOutlook", "Open in Outlook (O)"), ("Triage.Keep", "Keep (K or Enter)"),
             ("Triage.Snooze", "Snooze till tomorrow (S)"),
             ("Triage.Dismiss", "Drop just this task (keeps watching this thread)"),
-            ("Triage.NotForMe", "Drop this task, mute future asks on this thread, and teach Task"),
+            ("Triage.NotForMe", "Not for me — drops task, mutes thread, teaches Qwen"),
             ("Triage.Done", "Already done (D)"),
-            ("Triage.KeepGoing", "Keep going (G)"), ("EndOfDay.Carry", "Carry over (C or Enter)"), ("EndOfDay.Undo", "Undo (U)"),
+            ("Triage.KeepGoing", "Keep going (G)"),
             ("Copilot.Card.Dismiss", "Not for me"), ("Copilot.DismissRest", "Skip every task still waiting"),
         })
             Assert.Equal(tip, One(t, id).ToolTip);

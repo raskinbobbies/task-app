@@ -21,7 +21,7 @@ public class TriageViewModelTests : IDisposable
 
         Assert.Equal("Oldest", vm.Summary);
         Assert.Equal("1 of 3", vm.ProgressText);
-        Assert.Equal("from Jordan Lee · asked 2 days ago", vm.Meta);
+        Assert.Equal("Jordan Lee · asked 2d ago", vm.Meta);
     }
 
     [Fact]

@@ -8,6 +8,17 @@ namespace TaskApp.Ui.Now;
 public sealed record StatusChoice(TaskProgress Progress, string Label, bool IsCurrent)
 {
     public string AutomationId => "Status." + Progress;
+
+    /// <summary>Compact label for the segmented status control ("No status", "In progress", "Waiting").</summary>
+    public string ShortLabel => Progress switch
+    {
+        TaskProgress.InProgress => "In progress",
+        TaskProgress.Waiting => "Waiting",
+        _ => "No status",
+    };
+
+    /// <summary>Drives <c>Segment.Item</c>'s active state trigger ("Active" when current, null otherwise).</summary>
+    public string? ActiveTag => IsCurrent ? "Active" : null;
 }
 
 /// <summary>Words for a task's status and the ranker's explanation, shared by Now, All tasks and the detail page.</summary>
@@ -33,7 +44,7 @@ public static partial class TaskText
     public static string Card(string explanation, TaskProgress progress, string? since = null)
     {
         var parts = explanation.Split(" · ", StringSplitOptions.RemoveEmptyEntries).Select(p =>
-            Age().Match(p) is { Success: true } m ? $"asked {m.Groups[1].Value} ago"
+            Age().Match(p) is { Success: true } m ? $"asked {m.Groups[1].Value} {(m.Groups[1].Value == "1" ? "day" : "days")} ago"
             : p == "waiting on someone" ? StatusLabel(TaskProgress.Waiting)
             : p).ToList();
         // The ranker names Waiting itself; a task it didn't rank (snoozed, found by search) and In progress get it here.
@@ -44,7 +55,95 @@ public static partial class TaskText
         return string.Join(" · ", parts);
     }
 
-    [GeneratedRegex(@"^waiting (\d+ days?)$")]
+    /// <summary>
+    /// Unified card header metadata in strict order: &lt;Due&gt; · &lt;Person&gt; · asked &lt;age&gt; (omitting missing parts).
+    /// </summary>
+    public static string HeaderMeta(string explanation, TaskProgress progress, string? since = null, bool shortToday = false)
+    {
+        var parts = explanation.Split(" · ", StringSplitOptions.RemoveEmptyEntries).Select(p =>
+            Age().Match(p) is { Success: true } m ? $"asked {m.Groups[1].Value}d ago"
+            : shortToday && p == "asked today" ? "today"
+            : p.StartsWith("from ", StringComparison.Ordinal) ? p[5..]
+            : p == "waiting on someone" ? StatusLabel(TaskProgress.Waiting)
+            : p).ToList();
+        var label = StatusLabel(progress);
+        if (progress != TaskProgress.None && !parts.Contains(label)) parts.Add(label);
+        if (progress != TaskProgress.None && since is { Length: > 0 }) parts[parts.IndexOf(label)] = $"{label} · since {since}";
+        return string.Join(" · ", parts);
+    }
+
+    /// <summary>
+    /// Compact list-row metadata for All tasks: &lt;Due&gt; · &lt;Person&gt; when a due date is present,
+    /// or &lt;Person&gt; · asked &lt;age&gt; when there is no due date, matching Today's plan.
+    /// </summary>
+    public static string ListMeta(string explanation, TaskProgress progress)
+    {
+        var raw = explanation.Split(" · ", StringSplitOptions.RemoveEmptyEntries);
+        var hasDue = raw.Any(IsDuePart);
+        var parts = new List<string>(raw.Length);
+        foreach (var p in raw)
+        {
+            if (hasDue && (Age().IsMatch(p) || p == "asked today")) continue;
+            parts.Add(
+                Age().Match(p) is { Success: true } m ? $"asked {m.Groups[1].Value}d ago"
+                : p.StartsWith("from ", StringComparison.Ordinal) ? p[5..]
+                : p == "waiting on someone" ? StatusLabel(TaskProgress.Waiting)
+                : p);
+        }
+        var label = StatusLabel(progress);
+        if (progress != TaskProgress.None && !parts.Contains(label)) parts.Add(label);
+        return string.Join(" · ", parts);
+    }
+
+    /// <summary>
+    /// Unified task-detail header metadata in strict order:
+    /// owed: &lt;Due&gt; · &lt;Person&gt; · asked &lt;age&gt;;
+    /// waiting: Waiting on &lt;Person&gt; · asked &lt;age&gt; (or &lt;Due&gt; · waiting on &lt;Person&gt; · asked &lt;age&gt; when a due date exists).
+    /// </summary>
+    public static string DetailMeta(TaskItem task, string? requester, TimeProvider clock)
+    {
+        var now = clock.GetUtcNow();
+        var tz = clock.LocalTimeZone;
+        var due = task.IsOpen && task.DueAt is { } d ? DueText(now, d, tz) : null;
+        var askedDays = Math.Max(0, (TimeZoneInfo.ConvertTime(now, tz).Date - TimeZoneInfo.ConvertTime(task.AskedAt, tz).Date).Days);
+        var age = askedDays == 0 ? "asked today" : $"asked {askedDays}d ago";
+        var who = CleanPerson(requester ?? task.Requester);
+
+        if (task.Direction == TaskDirection.Waiting)
+        {
+            var waitingPart = who is null
+                ? (due is null ? "Waiting on someone" : "waiting on someone")
+                : (due is null ? $"Waiting on {who}" : $"waiting on {who}");
+            return string.Join(" · ", new[] { due, waitingPart, age }.Where(p => p is { Length: > 0 }));
+        }
+
+        return string.Join(" · ", new[] { due, who, age }.Where(p => p is { Length: > 0 }));
+    }
+
+    private static bool IsDuePart(string part) =>
+        part.StartsWith("Due ", StringComparison.Ordinal) || part.StartsWith("Overdue ", StringComparison.Ordinal);
+
+    private static string DueText(DateTimeOffset now, DateTimeOffset due, TimeZoneInfo tz)
+    {
+        var days = (TimeZoneInfo.ConvertTime(due, tz).Date - TimeZoneInfo.ConvertTime(now, tz).Date).Days;
+        return days switch
+        {
+            < 0 => $"Overdue {(-days == 1 ? "1 day" : $"{-days} days")}",
+            0 => "Due today",
+            1 => "Due tomorrow",
+            _ => $"Due in {days} days",
+        };
+    }
+
+    private static string? CleanPerson(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw)) return null;
+        var trimmed = raw.Trim();
+        if (trimmed.StartsWith("To: ", StringComparison.OrdinalIgnoreCase)) trimmed = trimmed[4..].Trim();
+        return trimmed.Length > 0 ? trimmed : null;
+    }
+
+    [GeneratedRegex(@"^waiting (\d+) days?$")]
     private static partial Regex Age();
 
     /// <summary>"Fri 11 Dec", with the year when it isn't this one. Local time of the app clock.</summary>
@@ -135,6 +234,15 @@ public static partial class TaskText
         if (task.AskedAgainAt is not { } at) return string.Empty;
         var when = AskedAgainWhen(at, clock);
         return string.IsNullOrWhiteSpace(from) ? $"Asked again, {when}" : $"Asked again by {from.Trim()}, {when}";
+    }
+
+    /// <summary>"Asked again · today" or "Asked again · 2d ago" (never repeating requester name).</summary>
+    public static string AskedAgainPill(TaskItem task, TimeProvider clock)
+    {
+        if (task.AskedAgainAt is not { } at) return "Asked again";
+        var days = Math.Max(0, clock.GetLocalNow().Date.Subtract(TimeZoneInfo.ConvertTime(at, clock.LocalTimeZone).Date).Days);
+        var when = days == 0 ? "today" : $"{days}d ago";
+        return task.FlaggedSinceTouched ? $"Asked again · {when} · Flagged again" : $"Asked again · {when}";
     }
 
     /// <summary>"Sam · today" (or "today" with no requester): quiet detail beside the Now card's "Asked again" badge.</summary>

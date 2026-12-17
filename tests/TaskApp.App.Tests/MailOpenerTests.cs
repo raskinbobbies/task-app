@@ -152,9 +152,11 @@ public class OpenLatestInThreadTests
 {
     private const string PrDeliveryTime = "http://schemas.microsoft.com/mapi/proptag/0x0E060040";
     private const string PrMessageFlags = "http://schemas.microsoft.com/mapi/proptag/0x0E070003";
+    private const string PrParentEntryId = "http://schemas.microsoft.com/mapi/proptag/0x0E090102";
     private static readonly DateTime T1 = new(2026, 12, 10, 9, 0, 0, DateTimeKind.Utc);
     private static readonly DateTime T2 = new(2026, 12, 11, 14, 0, 0, DateTimeKind.Utc);
     private static readonly DateTime T3 = new(2026, 12, 12, 16, 0, 0, DateTimeKind.Utc);
+    private static readonly DateTime T4 = new(2026, 12, 13, 18, 0, 0, DateTimeKind.Utc);
 
     public sealed class FakeInspector
     {
@@ -200,22 +202,81 @@ public class OpenLatestInThreadTests
         public FakeTable? GetTable() => table;
     }
 
+    public sealed class FakePropertyAccessor(Dictionary<string, object?> props)
+    {
+        public object? GetProperty(string tag) => props.TryGetValue(tag, out var v)
+            ? v
+            : throw new System.Runtime.InteropServices.COMException($"Missing {tag}", unchecked((int)0x8004010F));
+    }
+
     public sealed class FakeItem(string id, Func<object?>? getConversation = null)
     {
         public string Id { get; } = id;
+        public string EntryID => Id;
+        public string? StoreID { get; init; }
+        public string? ConversationID { get; init; }
+        public string MessageClass { get; init; } = "IPM.Note";
+        public bool Sent { get; init; } = true;
+        public DateTime? ReceivedTime { get; init; }
+        public DateTime? SentOn { get; init; }
+        public DateTime? CreationTime { get; init; }
+        public DateTime? LastModificationTime { get; init; }
+        public FakePropertyAccessor? PropertyAccessor { get; init; }
         public bool Displayed { get; private set; }
         public FakeInspector GetInspector { get; } = new();
         public void Display(bool modal) => Displayed = true;
         public object? GetConversation() => getConversation?.Invoke();
     }
 
-    public sealed class FakeNamespace(Dictionary<string, FakeItem> items, Dictionary<string, Exception>? errors = null)
+    public sealed class FakeItemsCollection(IReadOnlyList<FakeItem> items, Action<string>? onRestrict = null)
+    {
+        private int _index;
+        public FakeItemsCollection Restrict(string filter)
+        {
+            onRestrict?.Invoke(filter);
+            return new FakeItemsCollection(items);
+        }
+        public object? GetFirst()
+        {
+            _index = 0;
+            return _index < items.Count ? items[_index++] : null;
+        }
+        public object? GetNext() => _index < items.Count ? items[_index++] : null;
+    }
+
+    public sealed class FakeFolder(string? entryId = null, string? storeId = null, Func<string, FakeTable?>? getTable = null, FakeItemsCollection? items = null)
+    {
+        public string? EntryID { get; } = entryId;
+        public string? StoreID { get; } = storeId;
+        public List<string> TableFilters { get; } = [];
+        public FakeTable? GetTable(string filter)
+        {
+            TableFilters.Add(filter);
+            if (getTable is null)
+                throw new System.Runtime.InteropServices.COMException("GetTable unsupported", unchecked((int)0x80004005));
+            return getTable(filter);
+        }
+        public FakeItemsCollection? Items { get; } = items;
+    }
+
+    public sealed class FakeNamespace(
+        Dictionary<string, FakeItem> items,
+        Dictionary<string, Exception>? errors = null,
+        Dictionary<int, FakeFolder>? folders = null,
+        Dictionary<int, Exception>? folderErrors = null)
     {
         public List<(string Id, string? StoreId)> Lookups { get; } = [];
 
         public object GetItemFromID(string id) => Lookup(id, null);
 
         public object GetItemFromID(string id, string storeId) => Lookup(id, storeId);
+
+        public FakeFolder GetDefaultFolder(int folderType)
+        {
+            if (folderErrors is not null && folderErrors.TryGetValue(folderType, out var ex)) throw ex;
+            if (folders is not null && folders.TryGetValue(folderType, out var folder)) return folder;
+            throw new System.Runtime.InteropServices.COMException($"No folder {folderType}", unchecked((int)0x8004010F));
+        }
 
         private object Lookup(string id, string? storeId)
         {
@@ -397,5 +458,163 @@ public class OpenLatestInThreadTests
         Assert.True(new2.Displayed);
         Assert.Contains(("NEW2", "BAD-STORE"), ns2.Lookups);
         Assert.Contains(("NEW2", null), ns2.Lookups);
+    }
+
+    [Fact]
+    public async Task Older_mail_with_newer_LastModificationTime_does_not_beat_newer_reply_ReceivedTime()
+    {
+        var table = new FakeTable([
+            new ComStyleRow(new() { ["EntryID"] = "OLD", ["ReceivedTime"] = T1, ["LastModificationTime"] = T4, ["MessageClass"] = "IPM.Note" }),
+            new ComStyleRow(new() { ["EntryID"] = "REPLY", ["ReceivedTime"] = T2, ["LastModificationTime"] = T2, ["MessageClass"] = "IPM.Note" }),
+        ]);
+        FakeItem oldItem = new("OLD", () => new FakeConversation(table)), replyItem = new("REPLY");
+        var opener = OpenerFor(new FakeApp(new FakeNamespace(new() { ["OLD"] = oldItem, ["REPLY"] = replyItem })));
+
+        Assert.Equal(MailOpenResult.Opened, await opener.OpenLatestInThreadAsync("OLD", CancellationToken.None));
+        Assert.False(oldItem.Displayed);
+        Assert.True(replyItem.Displayed);
+    }
+
+    [Fact]
+    public async Task Falls_back_to_CreationTime_before_LastModificationTime_only_when_no_send_or_receive_time_exists()
+    {
+        var table = new FakeTable([
+            new ComStyleRow(new() { ["EntryID"] = "OLD", ["CreationTime"] = T1, ["LastModificationTime"] = T4, ["MessageClass"] = "IPM.Note" }),
+            new ComStyleRow(new() { ["EntryID"] = "NEW", ["CreationTime"] = T2, ["MessageClass"] = "IPM.Note" }),
+        ]);
+        FakeItem oldItem = new("OLD", () => new FakeConversation(table)), newItem = new("NEW");
+        var opener = OpenerFor(new FakeApp(new FakeNamespace(new() { ["OLD"] = oldItem, ["NEW"] = newItem })));
+
+        Assert.Equal(MailOpenResult.Opened, await opener.OpenLatestInThreadAsync("OLD", CancellationToken.None));
+        Assert.False(oldItem.Displayed);
+        Assert.True(newItem.Displayed);
+    }
+
+    [Fact]
+    public async Task Skips_deleted_items_matching_default_deleted_items_folder_for_both_string_and_binary_parent_ids()
+    {
+        var deletedBytes = new byte[] { 0xDE, 0xAD, 0xBE, 0xEF };
+        var deletedHex = Convert.ToHexString(deletedBytes);
+        var table = new FakeTable([
+            new ComStyleRow(new() { ["EntryID"] = "OLD", ["ReceivedTime"] = T1, [PrParentEntryId] = "INBOX-ID", ["MessageClass"] = "IPM.Note" }),
+            new ComStyleRow(new() { ["EntryID"] = "LIVE", ["ReceivedTime"] = T2, [PrParentEntryId] = "INBOX-ID", ["MessageClass"] = "IPM.Note" }),
+            new ComStyleRow(new() { ["EntryID"] = "DEL_STR", ["ReceivedTime"] = T3, [PrParentEntryId] = deletedHex.ToLowerInvariant(), ["MessageClass"] = "IPM.Note" }),
+            new ComStyleRow(new() { ["EntryID"] = "DEL_BIN", ["ReceivedTime"] = T4, [PrParentEntryId] = deletedBytes, ["MessageClass"] = "IPM.Note" }),
+        ]);
+        FakeItem oldItem = new("OLD", () => new FakeConversation(table)),
+            liveItem = new("LIVE"), delStr = new("DEL_STR"), delBin = new("DEL_BIN");
+        var ns = new FakeNamespace(
+            new() { ["OLD"] = oldItem, ["LIVE"] = liveItem, ["DEL_STR"] = delStr, ["DEL_BIN"] = delBin },
+            folders: new() { [3] = new FakeFolder(entryId: deletedHex) });
+
+        Assert.Equal(MailOpenResult.Opened, await OpenerFor(new FakeApp(ns)).OpenLatestInThreadAsync("OLD", CancellationToken.None));
+        Assert.True(liveItem.Displayed);
+        Assert.False(delStr.Displayed);
+        Assert.False(delBin.Displayed);
+    }
+
+    [Fact]
+    public async Task Fallback_searches_inbox_and_sent_by_ConversationID_when_GetConversation_returns_null()
+    {
+        var inboxTable = new FakeTable([
+            new ComStyleRow(new() { ["EntryID"] = "ASK", ["ReceivedTime"] = T1, ["LastModificationTime"] = T4, ["MessageClass"] = "IPM.Note" }),
+        ]);
+        var sentTable = new FakeTable([
+            new ComStyleRow(new() { ["EntryID"] = "REPLY", ["SentOn"] = T2, ["MessageClass"] = "IPM.Note" }),
+            new ComStyleRow(new() { ["EntryID"] = "DRAFT", ["LastModificationTime"] = T3, [PrMessageFlags] = 0x08, ["MessageClass"] = "IPM.Note" }),
+        ]);
+        var inboxFolder = new FakeFolder(storeId: "STORE-1", getTable: _ => inboxTable);
+        var sentFolder = new FakeFolder(storeId: "STORE-1", getTable: _ => sentTable);
+        var ask = new FakeItem("ASK", () => null) { ConversationID = "CONV'42", ReceivedTime = T1 };
+        var reply = new FakeItem("REPLY");
+        var ns = new FakeNamespace(
+            new() { ["ASK"] = ask, ["STORE-1:REPLY"] = reply },
+            folders: new() { [6] = inboxFolder, [5] = sentFolder });
+
+        Assert.Equal(MailOpenResult.Opened, await OpenerFor(new FakeApp(ns)).OpenLatestInThreadAsync("ASK", CancellationToken.None));
+        Assert.False(ask.Displayed);
+        Assert.True(reply.Displayed);
+        Assert.Equal(["[ConversationID] = 'CONV''42'"], inboxFolder.TableFilters);
+        Assert.Equal(["[ConversationID] = 'CONV''42'"], sentFolder.TableFilters);
+    }
+
+    [Fact]
+    public async Task Fallback_triggers_when_GetConversation_returns_only_one_row_and_finds_newer_sent_mail()
+    {
+        var singleRowTable = new FakeTable([
+            new ComStyleRow(new() { ["EntryID"] = "ASK", ["ReceivedTime"] = T1, ["MessageClass"] = "IPM.Note" }),
+        ]);
+        var sentTable = new FakeTable([
+            new ComStyleRow(new() { ["EntryID"] = "SENT_NEW", ["SentOn"] = T3, ["MessageClass"] = "IPM.Note" }),
+        ]);
+        var ask = new FakeItem("ASK", () => new FakeConversation(singleRowTable)) { ConversationID = "CONV-1", ReceivedTime = T1 };
+        var sentNew = new FakeItem("SENT_NEW");
+        var ns = new FakeNamespace(
+            new() { ["ASK"] = ask, ["SENT_NEW"] = sentNew },
+            folders: new()
+            {
+                [6] = new FakeFolder(getTable: _ => new FakeTable([])),
+                [5] = new FakeFolder(getTable: _ => sentTable),
+            });
+
+        Assert.Equal(MailOpenResult.Opened, await OpenerFor(new FakeApp(ns)).OpenLatestInThreadAsync("ASK", CancellationToken.None));
+        Assert.False(ask.Displayed);
+        Assert.True(sentNew.Displayed);
+    }
+
+    [Fact]
+    public async Task Fallback_uses_Items_Restrict_when_folder_GetTable_throws_and_skips_drafts_and_non_mail()
+    {
+        var restrictFilters = new List<string>();
+        var inboxItems = new FakeItemsCollection([
+            new FakeItem("ASK") { ReceivedTime = T1, LastModificationTime = T4 },
+            new FakeItem("MEETING") { ReceivedTime = T4, MessageClass = "IPM.Schedule.Meeting.Request" },
+            new FakeItem("DRAFT_SENT_FALSE") { ReceivedTime = T4, Sent = false },
+            new FakeItem("DRAFT_FLAGS") { ReceivedTime = T4, PropertyAccessor = new FakePropertyAccessor(new() { [PrMessageFlags] = 0x08 }) },
+            new FakeItem("NEWER_INBOX") { ReceivedTime = T2 },
+        ], restrictFilters.Add);
+        var sentItems = new FakeItemsCollection([
+            new FakeItem("NEWEST_SENT") { SentOn = T3 },
+        ], restrictFilters.Add);
+
+        var ask = new FakeItem("ASK", () => throw new System.Runtime.InteropServices.COMException("fail", unchecked((int)0x80004005)))
+        {
+            ConversationID = "CONV-99",
+            ReceivedTime = T1,
+        };
+        var newestSent = new FakeItem("NEWEST_SENT");
+        var ns = new FakeNamespace(
+            new() { ["ASK"] = ask, ["NEWEST_SENT"] = newestSent },
+            folders: new()
+            {
+                [6] = new FakeFolder(getTable: null, items: inboxItems),
+                [5] = new FakeFolder(getTable: null, items: sentItems),
+            });
+
+        Assert.Equal(MailOpenResult.Opened, await OpenerFor(new FakeApp(ns)).OpenLatestInThreadAsync("ASK", CancellationToken.None));
+        Assert.False(ask.Displayed);
+        Assert.True(newestSent.Displayed);
+        Assert.Equal(["[ConversationID] = 'CONV-99'", "[ConversationID] = 'CONV-99'"], restrictFilters);
+    }
+
+    [Fact]
+    public async Task Fallback_does_not_switch_backwards_when_original_item_is_newer_than_inbox_and_sent_matches()
+    {
+        var inboxTable = new FakeTable([
+            new ComStyleRow(new() { ["EntryID"] = "OLD_ASK", ["ReceivedTime"] = T1, ["MessageClass"] = "IPM.Note" }),
+        ]);
+        var origInSubfolder = new FakeItem("SUB_NEW", () => null) { ConversationID = "CONV-7", ReceivedTime = T3 };
+        var oldAsk = new FakeItem("OLD_ASK");
+        var ns = new FakeNamespace(
+            new() { ["SUB_NEW"] = origInSubfolder, ["OLD_ASK"] = oldAsk },
+            folders: new()
+            {
+                [6] = new FakeFolder(getTable: _ => inboxTable),
+                [5] = new FakeFolder(getTable: _ => new FakeTable([])),
+            });
+
+        Assert.Equal(MailOpenResult.Opened, await OpenerFor(new FakeApp(ns)).OpenLatestInThreadAsync("SUB_NEW", CancellationToken.None));
+        Assert.True(origInSubfolder.Displayed);
+        Assert.False(oldAsk.Displayed);
     }
 }

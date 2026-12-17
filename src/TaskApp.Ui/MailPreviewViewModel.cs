@@ -28,6 +28,9 @@ public sealed class MailPreviewViewModel(string what, TimeProvider? clock = null
     private Func<string, string?>? _subjectOf;
     private Guid? _for;            // the task the preview below was asked for
     private string? _mailId;
+    private string? _requester;
+    private bool _isLatest = true;
+    private bool _isSent;
     private MailPreview? _preview;
     private string? _summary;
     private bool _missed;          // asked and got nothing: the quiet line shows
@@ -58,10 +61,27 @@ public sealed class MailPreviewViewModel(string what, TimeProvider? clock = null
     /// <summary>The task the held preview (or the read on its way) is for; null when none.</summary>
     public Guid? For => _for;
 
-    /// <summary>"Jordan Lee · Today 10:42": who sent the mail and when; empty until a preview is read.</summary>
-    public string PreviewHeader => _preview is { } p
-        ? string.Join(" · ", new[] { p.From, p.Received is { } at ? TaskText.When(at, _clock) : "" }.Where(x => x.Length > 0))
-        : string.Empty;
+    /// <summary>"Sent · Today 10:42" for sent asks, "Latest mail · Today 10:42" when sender matches requester, else "Alex Chen · Today 10:42"; empty until read.</summary>
+    public string PreviewHeader
+    {
+        get
+        {
+            if (_preview is not { } p) return string.Empty;
+            var when = p.Received is { } at ? TaskText.When(at, _clock) : "";
+            string? label;
+            if (_isSent)
+            {
+                label = "Sent";
+            }
+            else
+            {
+                var matchesRequester = !string.IsNullOrWhiteSpace(_requester)
+                    && string.Equals(p.From?.Trim(), _requester.Trim(), StringComparison.OrdinalIgnoreCase);
+                label = matchesRequester ? (_isLatest ? "Latest mail" : "Original mail") : p.From;
+            }
+            return string.Join(" · ", new[] { label, when }.Where(x => !string.IsNullOrEmpty(x)));
+        }
+    }
 
     /// <summary>The first lines of the new text of the mail, one per line; empty when there are none.</summary>
     public string PreviewText => _preview is { } p ? string.Join('\n', p.Lines) : string.Empty;
@@ -79,12 +99,20 @@ public sealed class MailPreviewViewModel(string what, TimeProvider? clock = null
     /// nothing (a refresh must not read the mail again). Live preview appears immediately; if <see cref="IMailSummarizer"/>
     /// is wired and the body is non-trivial, a short local AI summary runs asynchronously without blocking the preview.
     /// </summary>
-    public void Load(Guid taskId, string? mailId, string? subject = null)
+    public void Load(Guid taskId, string? mailId, string? subject = null, string? requester = null, bool isLatest = true, bool isSent = false)
     {
         if (_disposed || _previewer is not { } previewer || mailId is null) { Clear(); return; }
-        if (_for == taskId && _mailId == mailId) return;
+        if (_for == taskId && _mailId == mailId)
+        {
+            if (_requester != requester || _isLatest != isLatest || _isSent != isSent)
+            {
+                (_requester, _isLatest, _isSent) = (requester, isLatest, isSent);
+                if (_preview is not null) Raise(nameof(PreviewHeader));
+            }
+            return;
+        }
         Clear();
-        (_for, _mailId) = (taskId, mailId);
+        (_for, _mailId, _requester, _isLatest, _isSent) = (taskId, mailId, requester, isLatest, isSent);
         var limit = _limit = new CancellationTokenSource(Limit);
         var token = limit.Token; // taken now: the source is disposed when the read ends
         _ = Fetch();
@@ -153,7 +181,7 @@ public sealed class MailPreviewViewModel(string what, TimeProvider? clock = null
         catch (ObjectDisposedException) { }
         CancelSummary();
         var had = _for is not null || _preview is not null || _summary is not null || _missed;
-        (_limit, _preview, _summary, _missed, _for, _mailId) = (null, null, null, false, null, null);
+        (_limit, _preview, _summary, _missed, _for, _mailId, _requester, _isLatest, _isSent) = (null, null, null, false, null, null, null, true, false);
         if (had) RaiseAll();
     }
 

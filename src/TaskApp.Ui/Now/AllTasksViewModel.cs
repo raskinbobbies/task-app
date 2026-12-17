@@ -650,7 +650,7 @@ public sealed partial class AllTasksViewModel : Observable
                 var offer = offers.GetValueOrDefault(h.Item.Id);
                 var why = h.Explanation ?? OpenState(h.Item);
                 var chased = h.Item.AskedAgain;
-                return new TaskRow(h.Item.Id, h.Item.Summary, TaskText.Card(offer is null ? why : ReplyOffer.WithoutExplanation(why), h.Item.Progress))
+                return new TaskRow(h.Item.Id, h.Item.Summary, TaskText.ListMeta(offer is null ? why : ReplyOffer.WithoutExplanation(why), h.Item.Progress))
                 {
                     MailId = _opener is null ? null : TaskMail.IdOf(h.Item),
                     ReplyLine = offer?.Line,
@@ -712,16 +712,16 @@ public sealed partial class AllTasksViewModel : Observable
             : "Waiting to be sorted",
         task);
 
-    /// <summary>"Done · Fri 11 Dec · from Sam Rivers", "Dropped", or "Not for me" when the owner said so. A waiting task
-    /// says so first: "Waiting on Pat Lee · Done · Fri 11 Dec".</summary>
-    private string ClosedState(TaskItem task) => task.Direction == TaskDirection.Waiting
-        ? string.Join(" · ", new[]
-        {
-            task.Requester is { Length: > 0 } them ? $"Waiting on {them}" : "Waiting on someone",
-            task.State == TaskState.Done ? "Done" : "Dropped",
-            task.ClosedAt is { } closedAt ? Day(closedAt) : null,
-        }.Where(part => part is not null))
-        : Join(task.State == TaskState.Done ? "Done" : task.NotMine ? "Not for me" : "Dropped", task, task.ClosedAt);
+    /// <summary>"Tue 15 Dec · Maya Lin" (the colored pill already says Done / Dropped / Not for me). A waiting task
+    /// says who: "Tue 15 Dec · Waiting on Pat Lee".</summary>
+    private string ClosedState(TaskItem task)
+    {
+        var when = task.ClosedAt is { } closedAt ? Day(closedAt) : null;
+        var who = task.Direction == TaskDirection.Waiting
+            ? (task.Requester is { Length: > 0 } them ? $"Waiting on {them}" : "Waiting on someone")
+            : (task.Requester is { Length: > 0 } name ? name : null);
+        return string.Join(" · ", new[] { when, who }.Where(part => part is not null));
+    }
 
     private string Join(string state, TaskItem task, DateTimeOffset? at = null) => string.Join(" · ",
         new[] { state, at is { } when ? Day(when) : null, task.Requester is { Length: > 0 } who ? $"from {who}" : null }

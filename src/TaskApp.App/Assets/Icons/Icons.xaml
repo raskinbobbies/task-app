@@ -82,6 +82,8 @@
     <PathGeometry x:Key="Icon.Eye" Figures="M 2.062 12.348 a 1 1 0 0 1 0 -0.696 a 10.75 10.75 0 0 1 19.876 0 a 1 1 0 0 1 0 0.696 a 10.75 10.75 0 0 1 -19.876 0 M 9 12 A 3 3 0 1 0 15 12 A 3 3 0 1 0 9 12 Z" po:Freeze="True"/>
     <!-- lucide: rotate-ccw (Reset shortcut) -->
     <PathGeometry x:Key="Icon.RotateCcw" Figures="M 3 12 a 9 9 0 1 0 9 -9 a 9.75 9.75 0 0 0 -6.74 2.74 L 3 8 M 3 3 v 5 h 5" po:Freeze="True"/>
+    <!-- lucide: ban (Not for me) -->
+    <PathGeometry x:Key="Icon.Ban" Figures="M 2 12 A 10 10 0 1 0 22 12 A 10 10 0 1 0 2 12 Z M 4.93 4.93 L 19.07 19.07" po:Freeze="True"/>
 
     <!-- The app mark (mark-glyph.svg: a dot and a short line, "this one, then the next"), scaled from its 16-unit
          box to the 24 grid. Filled, not stroked: draw it with <ui:Icon IsFilled="True"/>. -->

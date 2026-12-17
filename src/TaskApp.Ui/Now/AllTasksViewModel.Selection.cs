@@ -49,7 +49,7 @@ public sealed class ListRow(TaskRow row) : Observable
     public bool IsFirst { get => _first; internal set => Set(ref _first, value); }
 
     /// <summary>What a screen reader hears for the row; it adds the position itself.</summary>
-    public string SpokenName => string.Join(". ", new[] { Row.AskedAgainSpoken, Row.CategorySpoken, Row.Summary, Row.Explanation, Row.ReplyLine }.Where(s => s is { Length: > 0 }));
+    public string SpokenName => string.Join(". ", new[] { Row.AskedAgainSpoken, Row.ClosedLabel, Row.CategorySpoken, Row.Summary, Row.Explanation, Row.ReplyLine }.Where(s => s is { Length: > 0 }));
 }
 
 /// <summary>Wide mode (docs/ui/WIDE-MODE.md): every section as one list with one selected row, whose task the window shows

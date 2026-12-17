@@ -86,9 +86,7 @@ public partial class PlanView : UserControl
                 if (value == PlanPart.WrapUp) { Detach(PlanHeader); Detach(PlanStatusBand); Detach(DaySide); }
                 else Detach(WrapUpSide);
                 BindingOperations.ClearBinding(BackButton, Button.IsDefaultProperty);
-                BindingOperations.ClearBinding(CarryButton, Button.IsDefaultProperty);
-                BackButton.IsDefault = CarryButton.IsDefault = false;
-                CarryButton.Style = (Style)FindResource("Button.Secondary"); // Start is the page's one Primary
+                BackButton.IsDefault = false;
                 Scroll.VerticalScrollBarVisibility = ScrollBarVisibility.Disabled;
                 AutomationProperties.SetAutomationId(Scroll, "Plan.Scroll." + value); // two views on Now: no duplicate id or name
                 AutomationProperties.SetName(Scroll, "");
@@ -166,7 +164,7 @@ public partial class PlanView : UserControl
                 Grid.SetColumn(side, 0);
             }
             AutomationProperties.SetName(DaySide, "Today's plan");
-            AutomationProperties.SetName(WrapUpSide, "Done today and wrap up");
+            AutomationProperties.SetName(WrapUpSide, "Done today");
             DaySide.Visibility = _part == PlanPart.Schedule ? Visibility.Visible : Visibility.Collapsed;
             WrapUpSide.Visibility = _part == PlanPart.WrapUp ? Visibility.Visible : Visibility.Collapsed;
             return;
@@ -191,15 +189,14 @@ public partial class PlanView : UserControl
             Grid.SetColumn(WrapUpSide, 0);
         }
         AutomationProperties.SetName(DaySide, _wide ? "Remaining today" : "");
-        AutomationProperties.SetName(WrapUpSide, _wide ? "Done today and wrap up" : "");
+        AutomationProperties.SetName(WrapUpSide, _wide ? "Done today" : "");
     }
 
     public void FocusMainAction() => Shell.DeferredFocus.InActiveWindow(this, MainAction);
 
     public IInputElement MainAction =>
-        _part == PlanPart.WrapUp ? (Vm is { WrapUp.CanCarryOver: true } ? CarryButton : WrapUpHeading)
+        _part == PlanPart.WrapUp ? WrapUpHeading
         : _part == PlanPart.Schedule ? PlanHeading
-        : Vm is { WrapUpFirst: true, WrapUp.CanCarryOver: true } ? CarryButton
         : BackButton.Visibility == Visibility.Visible ? BackButton : PlanHeading;
 
     private void OnKey(object sender, KeyEventArgs e)
@@ -230,12 +227,6 @@ public partial class PlanView : UserControl
             e.Handled = true;
             return;
         }
-        var undo = (e.Key == Key.Z && modifiers == ModifierKeys.Control) ||
-                   (e.Key == Key.U && modifiers == ModifierKeys.None);
-        if (undo) vm.WrapUp.UndoCommand.Execute(null);
-        else if (e.Key == Key.C && modifiers == ModifierKeys.None) vm.WrapUp.CarryOverCommand.Execute(null);
-        else return;
-        e.Handled = true;
     }
 
     private void OnRowPreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e) =>
@@ -407,13 +398,6 @@ public partial class PlanView : UserControl
             var toggle = ((sender as FrameworkElement)?.Parent as FrameworkElement)?.FindName("PrepButton") as Button;
             return Shell.DeferredFocus.CanReturnTo(toggle, this) ? toggle : MainAction;
         });
-    }
-
-    /// <summary>When Carry over or Undo hides after acting, keep focus inside Today so U/C/Esc keep working.</summary>
-    private void OnActionVisibleChanged(object sender, DependencyPropertyChangedEventArgs e)
-    {
-        if (e.NewValue is true) return;
-        Shell.DeferredFocus.RepairIfLost(this, () => MainAction);
     }
 
     /// <summary>When the prompt preview collapses (Esc), return focus to Preview prompt if still shown, else MainAction.</summary>

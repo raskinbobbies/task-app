@@ -22,11 +22,17 @@ public sealed class OutlookMailOpener : IMailOpener
     public static readonly TimeSpan DefaultTimeout = TimeSpan.FromSeconds(10);
 
     private const int AsfwAny = -1;
+    private const int OlFolderDeletedItems = 3;
+    private const int OlFolderSentMail = 5;
+    private const int OlFolderInbox = 6;
+    private const int MaxFallbackItems = 500;
     private const string PrDeliveryTime = "http://schemas.microsoft.com/mapi/proptag/0x0E060040";
     private const string PrMessageFlags = "http://schemas.microsoft.com/mapi/proptag/0x0E070003";
+    private const string PrParentEntryId = "http://schemas.microsoft.com/mapi/proptag/0x0E090102";
     private const int MsgFlagUnsent = 0x08;
-    private static readonly string[] ExtraTableColumns = ["ReceivedTime", "SentOn", "StoreID", PrDeliveryTime, PrMessageFlags];
-    private static readonly string[] DateColumns = ["ReceivedTime", "SentOn", PrDeliveryTime, "CreationTime", "LastModificationTime"];
+    private static readonly string[] ExtraTableColumns = ["ReceivedTime", "SentOn", "StoreID", PrDeliveryTime, PrMessageFlags, PrParentEntryId];
+    private static readonly string[] PrimaryDateColumns = ["ReceivedTime", PrDeliveryTime, "SentOn"];
+    private static readonly string[] FallbackDateColumns = ["CreationTime", "LastModificationTime"];
     private readonly Func<Func<object, MailOpenResult>, CancellationToken, TimeSpan, Task<MailOpenResult>> _run;
     private readonly Action _allowForeground;
     private readonly TimeSpan _timeout;
@@ -113,7 +119,7 @@ public sealed class OutlookMailOpener : IMailOpener
             if (item is null) return MailOpenResult.NotFound;
 
             var target = item;
-            var latest = FindLatestEntryId(item);
+            var latest = FindLatestEntryId(ns!, item);
             var fellBack = false;
             if (!string.IsNullOrEmpty(latest.EntryId) && !string.Equals(latest.EntryId, entryId, StringComparison.OrdinalIgnoreCase))
             {
@@ -149,7 +155,7 @@ public sealed class OutlookMailOpener : IMailOpener
         finally { Com.Release(inspector); }
     }
 
-    private readonly record struct LatestMatch(string? EntryId, string? StoreId, int RowCount);
+    private readonly record struct LatestMatch(string? EntryId, string? StoreId, DateTime Timestamp, int RowCount);
 
     private static object? TryGetItem(object ns, string entryId, string? storeId)
     {
@@ -167,10 +173,38 @@ public sealed class OutlookMailOpener : IMailOpener
         catch (Exception e) when (Com.IsLookupError(e)) { return null; }
     }
 
-    private static LatestMatch FindLatestEntryId(object item)
+    private static LatestMatch FindLatestEntryId(object ns, object item)
     {
-        object? conv = null, table = null, columns = null;
-        var addedColumns = new List<object>(ExtraTableColumns.Length);
+        var deletedItemsEntryId = TryGetDeletedItemsEntryId(ns);
+        var convMatch = FindLatestFromConversation(item, deletedItemsEntryId);
+        if (convMatch.RowCount > 1) return convMatch;
+
+        var conversationId = TryGetMember(() => ((dynamic)item).ConversationID) as string;
+        if (string.IsNullOrWhiteSpace(conversationId)) return convMatch;
+
+        var folderMatch = FindLatestByConversationId(ns, conversationId, deletedItemsEntryId);
+        if (folderMatch.RowCount == 0) return convMatch;
+
+        var totalRows = convMatch.RowCount + folderMatch.RowCount;
+        if (string.IsNullOrEmpty(folderMatch.EntryId))
+            return convMatch with { RowCount = totalRows };
+
+        if (!string.IsNullOrEmpty(convMatch.EntryId))
+        {
+            return folderMatch.Timestamp > convMatch.Timestamp
+                ? folderMatch with { RowCount = totalRows }
+                : convMatch with { RowCount = totalRows };
+        }
+
+        var origTime = ItemTimestamp(item);
+        return origTime == DateTime.MinValue || folderMatch.Timestamp > origTime
+            ? folderMatch with { RowCount = totalRows }
+            : new LatestMatch(null, null, DateTime.MinValue, totalRows);
+    }
+
+    private static LatestMatch FindLatestFromConversation(object item, string? deletedItemsEntryId)
+    {
+        object? conv = null, table = null;
         try
         {
             try { conv = ((dynamic)item).GetConversation(); }
@@ -181,6 +215,63 @@ public sealed class OutlookMailOpener : IMailOpener
             catch (COMException e) when (!Com.IsFatal(e)) { return default; }
             if (table is null) return default;
 
+            return ReadLatestFromTable(table, deletedItemsEntryId, defaultStoreId: null);
+        }
+        finally
+        {
+            Com.Release(table);
+            Com.Release(conv);
+        }
+    }
+
+    private static LatestMatch FindLatestByConversationId(object ns, string conversationId, string? deletedItemsEntryId)
+    {
+        var filter = BuildConversationFilter(conversationId);
+        var inbox = FindLatestFromFolder(ns, OlFolderInbox, filter, deletedItemsEntryId);
+        var sent = FindLatestFromFolder(ns, OlFolderSentMail, filter, deletedItemsEntryId);
+        var totalRows = inbox.RowCount + sent.RowCount;
+
+        if (string.IsNullOrEmpty(inbox.EntryId))
+            return sent with { RowCount = totalRows };
+        if (string.IsNullOrEmpty(sent.EntryId))
+            return inbox with { RowCount = totalRows };
+
+        return sent.Timestamp > inbox.Timestamp
+            ? sent with { RowCount = totalRows }
+            : inbox with { RowCount = totalRows };
+    }
+
+    private static LatestMatch FindLatestFromFolder(object ns, int folderType, string filter, string? deletedItemsEntryId)
+    {
+        object? folder = null, table = null;
+        try
+        {
+            try { folder = ((dynamic)ns).GetDefaultFolder(folderType); }
+            catch (Exception e) when (IsRowLookupError(e)) { return default; }
+            if (folder is null) return default;
+
+            var folderStoreId = TryGetMember(() => ((dynamic)folder).StoreID) as string;
+            try { table = ((dynamic)folder).GetTable(filter); }
+            catch (Exception e) when (IsRowLookupError(e)) { table = null; }
+
+            if (table is not null)
+                return ReadLatestFromTable(table, deletedItemsEntryId, folderStoreId);
+
+            return ReadLatestFromRestrictedItems(folder, filter, folderStoreId);
+        }
+        finally
+        {
+            Com.Release(table);
+            Com.Release(folder);
+        }
+    }
+
+    private static LatestMatch ReadLatestFromTable(object table, string? deletedItemsEntryId, string? defaultStoreId)
+    {
+        object? columns = null;
+        var addedColumns = new List<object>(ExtraTableColumns.Length);
+        try
+        {
             try { columns = ((dynamic)table).Columns; }
             catch (COMException e) when (!Com.IsFatal(e)) { }
             if (columns is not null)
@@ -218,6 +309,11 @@ public sealed class OutlookMailOpener : IMailOpener
                         if (RowInt(row, PrMessageFlags) is { } flags && (flags & MsgFlagUnsent) != 0)
                             continue;
 
+                        if (!string.IsNullOrEmpty(deletedItemsEntryId)
+                            && RowEntryId(row, PrParentEntryId, "ParentEntryID") is { } parentId
+                            && string.Equals(parentId, deletedItemsEntryId, StringComparison.OrdinalIgnoreCase))
+                            continue;
+
                         var rowId = RowString(row, "EntryID");
                         if (string.IsNullOrWhiteSpace(rowId)) continue;
 
@@ -225,7 +321,7 @@ public sealed class OutlookMailOpener : IMailOpener
                         if (bestId is null || time > bestTime)
                         {
                             bestId = rowId;
-                            bestStoreId = RowString(row, "StoreID");
+                            bestStoreId = RowString(row, "StoreID") ?? defaultStoreId;
                             bestTime = time;
                         }
                     }
@@ -233,20 +329,114 @@ public sealed class OutlookMailOpener : IMailOpener
                 }
             }
             catch (COMException e) when (!Com.IsFatal(e)) { }
-            return new LatestMatch(bestId, bestStoreId, rowCount);
+            return new LatestMatch(bestId, bestStoreId, bestTime, rowCount);
         }
         finally
         {
             foreach (var col in addedColumns) Com.Release(col);
             Com.Release(columns);
-            Com.Release(table);
-            Com.Release(conv);
         }
+    }
+
+    private static LatestMatch ReadLatestFromRestrictedItems(object folder, string filter, string? defaultStoreId)
+    {
+        object? items = null, restricted = null, cur = null;
+        try
+        {
+            try
+            {
+                items = ((dynamic)folder).Items;
+                if (items is null) return default;
+                restricted = ((dynamic)items).Restrict(filter);
+                if (restricted is null) return default;
+                cur = ((dynamic)restricted).GetFirst();
+            }
+            catch (Exception e) when (IsRowLookupError(e)) { return default; }
+
+            string? bestId = null, bestStoreId = null;
+            var bestTime = DateTime.MinValue;
+            var rowCount = 0;
+
+            while (cur is not null && rowCount < MaxFallbackItems)
+            {
+                rowCount++;
+                var messageClass = TryGetMember(() => ((dynamic)cur).MessageClass) as string;
+                var isMail = string.IsNullOrEmpty(messageClass)
+                    || messageClass.StartsWith("IPM.Note", StringComparison.OrdinalIgnoreCase);
+
+                if (isMail && !IsDraftItem(cur))
+                {
+                    var rowId = TryGetMember(() => ((dynamic)cur).EntryID) as string;
+                    if (!string.IsNullOrWhiteSpace(rowId))
+                    {
+                        var time = ItemTimestamp(cur);
+                        if (bestId is null || time > bestTime)
+                        {
+                            bestId = rowId;
+                            bestStoreId = TryGetMember(() => ((dynamic)cur).StoreID) as string ?? defaultStoreId;
+                            bestTime = time;
+                        }
+                    }
+                }
+
+                object? next = null;
+                try { next = ((dynamic)restricted).GetNext(); }
+                catch (Exception e) when (IsRowLookupError(e)) { next = null; }
+                Com.Release(cur);
+                cur = next;
+            }
+
+            return new LatestMatch(bestId, bestStoreId, bestTime, rowCount);
+        }
+        finally
+        {
+            Com.Release(cur);
+            Com.Release(restricted);
+            Com.Release(items);
+        }
+    }
+
+    private static string BuildConversationFilter(string conversationId) =>
+        $"[ConversationID] = '{conversationId.Replace("'", "''")}'";
+
+    private static string? TryGetDeletedItemsEntryId(object ns)
+    {
+        object? folder = null;
+        try
+        {
+            folder = ((dynamic)ns).GetDefaultFolder(OlFolderDeletedItems);
+            return folder is null ? null : TryGetMember(() => ((dynamic)folder).EntryID) as string;
+        }
+        catch (Exception e) when (IsRowLookupError(e)) { return null; }
+        finally { Com.Release(folder); }
+    }
+
+    private static bool IsDraftItem(object item)
+    {
+        if (TryGetMember(() => ((dynamic)item).Sent) is false)
+            return true;
+
+        object? accessor = null;
+        try
+        {
+            accessor = ((dynamic)item).PropertyAccessor;
+            if (accessor is null) return false;
+            var flags = AsInt(((dynamic)accessor).GetProperty(PrMessageFlags));
+            return flags is { } f && (f & MsgFlagUnsent) != 0;
+        }
+        catch (Exception e) when (IsRowLookupError(e)) { return false; }
+        finally { Com.Release(accessor); }
     }
 
     private static bool IsRowLookupError(Exception e) =>
         e is (COMException or ArgumentException or KeyNotFoundException or RuntimeBinderException or MissingMemberException)
         && !Com.IsFatal(e);
+
+    private static object? TryGetMember(Func<object?> read)
+    {
+        try { return read(); }
+        catch (Exception e) when (IsRowLookupError(e)) { return null; }
+    }
 
     private static object? RowValue(object row, string column)
     {
@@ -260,7 +450,19 @@ public sealed class OutlookMailOpener : IMailOpener
 
     private static string? RowString(object row, string column) => RowValue(row, column) as string;
 
-    private static int? RowInt(object row, string column) => RowValue(row, column) switch
+    private static string? RowEntryId(object row, string primaryColumn, string fallbackColumn) =>
+        AsEntryId(RowValue(row, primaryColumn)) ?? AsEntryId(RowValue(row, fallbackColumn));
+
+    private static string? AsEntryId(object? value) => value switch
+    {
+        string s when !string.IsNullOrWhiteSpace(s) => s,
+        byte[] { Length: > 0 } bytes => Convert.ToHexString(bytes),
+        _ => null,
+    };
+
+    private static int? RowInt(object row, string column) => AsInt(RowValue(row, column));
+
+    private static int? AsInt(object? value) => value switch
     {
         int i => i,
         long l => unchecked((int)l),
@@ -269,7 +471,9 @@ public sealed class OutlookMailOpener : IMailOpener
         _ => null,
     };
 
-    private static DateTime? RowDate(object row, string column) => RowValue(row, column) switch
+    private static DateTime? RowDate(object row, string column) => NormalizeDate(RowValue(row, column));
+
+    private static DateTime? NormalizeDate(object? value) => value switch
     {
         DateTime { Year: > 1601 and < 4501 } dt => dt.Kind == DateTimeKind.Local ? dt.ToUniversalTime() : dt,
         DateTimeOffset { Year: > 1601 and < 4501 } dto => dto.UtcDateTime,
@@ -279,12 +483,35 @@ public sealed class OutlookMailOpener : IMailOpener
     private static DateTime RowTimestamp(object row)
     {
         DateTime? best = null;
-        foreach (var col in DateColumns)
+        foreach (var col in PrimaryDateColumns)
         {
             if (RowDate(row, col) is { } dt && (best is null || dt > best.Value))
                 best = dt;
         }
-        return best ?? DateTime.MinValue;
+        if (best is not null) return best.Value;
+
+        foreach (var col in FallbackDateColumns)
+        {
+            if (RowDate(row, col) is { } dt)
+                return dt;
+        }
+        return DateTime.MinValue;
+    }
+
+    private static DateTime ItemTimestamp(object item)
+    {
+        DateTime? best = null;
+        if (NormalizeDate(TryGetMember(() => ((dynamic)item).ReceivedTime)) is { } received && (best is null || received > best.Value))
+            best = received;
+        if (NormalizeDate(TryGetMember(() => ((dynamic)item).SentOn)) is { } sent && (best is null || sent > best.Value))
+            best = sent;
+        if (best is not null) return best.Value;
+
+        if (NormalizeDate(TryGetMember(() => ((dynamic)item).CreationTime)) is { } created)
+            return created;
+        if (NormalizeDate(TryGetMember(() => ((dynamic)item).LastModificationTime)) is { } modified)
+            return modified;
+        return DateTime.MinValue;
     }
 
     private void Log(string line)

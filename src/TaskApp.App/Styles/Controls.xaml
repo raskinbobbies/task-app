@@ -84,10 +84,11 @@
         </ControlTemplate.Triggers>
     </ControlTemplate>
 
+    <!-- Tier 2: crisp card surface with softer cool border (replaces harsh Stroke on action buttons; inputs keep Stroke). -->
     <Style x:Key="Button.Secondary" TargetType="ButtonBase">
         <Setter Property="Foreground" Value="{DynamicResource Brush.Ink}"/>
-        <Setter Property="Background" Value="{DynamicResource Brush.ControlFill}"/>
-        <Setter Property="BorderBrush" Value="{DynamicResource Brush.Stroke}"/>
+        <Setter Property="Background" Value="{DynamicResource Brush.ButtonBg}"/>
+        <Setter Property="BorderBrush" Value="{DynamicResource Brush.ButtonBorder}"/>
         <Setter Property="BorderThickness" Value="1"/>
         <Setter Property="Padding" Value="{StaticResource Pad.Button}"/>
         <Setter Property="HorizontalContentAlignment" Value="Center"/>
@@ -104,7 +105,7 @@
     <Style TargetType="Button" BasedOn="{StaticResource Button.Secondary}"/>
     <Style TargetType="RepeatButton" BasedOn="{StaticResource Button.Secondary}"/>
 
-    <!-- The one main action on a screen. -->
+    <!-- Tier 1: the one main action on a screen. -->
     <Style x:Key="Button.Primary" TargetType="ButtonBase" BasedOn="{StaticResource Button.Secondary}">
         <Setter Property="Foreground" Value="{DynamicResource Brush.AccentInk}"/>
         <Setter Property="Background" Value="{DynamicResource Brush.Accent}"/>
@@ -112,12 +113,11 @@
         <Setter Property="FontWeight" Value="SemiBold"/>
         <Setter Property="Padding" Value="14,8,14,8"/>
     </Style>
-    <!-- Quiet action button ("Not mine", "Close", "Ask Copilot about this"): subtle resting surface and hairline border,
-         quieter than Secondary's Stroke edge yet unmistakably clickable. -->
+    <!-- Tier 2: secondary decision buttons (Done, Tomorrow). -->
     <Style x:Key="Button.Ghost" TargetType="ButtonBase" BasedOn="{StaticResource Button.Secondary}">
         <Setter Property="Foreground" Value="{DynamicResource Brush.Ink}"/>
-        <Setter Property="Background" Value="{DynamicResource Brush.ControlFill}"/>
-        <Setter Property="BorderBrush" Value="{DynamicResource Brush.Line}"/>
+        <Setter Property="Background" Value="{DynamicResource Brush.ButtonBg}"/>
+        <Setter Property="BorderBrush" Value="{DynamicResource Brush.ButtonBorder}"/>
         <Style.Triggers>
             <MultiDataTrigger>
                 <MultiDataTrigger.Conditions>
@@ -128,7 +128,37 @@
             </MultiDataTrigger>
         </Style.Triggers>
     </Style>
-    <Style x:Key="Button.Quiet" TargetType="ButtonBase" BasedOn="{StaticResource Button.Ghost}"/>
+    <!-- Tier 3: soft-fill borderless button at rest, deepens on hover; High Contrast adds Stroke border. -->
+    <Style x:Key="Button.Subtle" TargetType="ButtonBase" BasedOn="{StaticResource Button.Secondary}">
+        <Setter Property="Foreground" Value="{DynamicResource Brush.Ink}"/>
+        <Setter Property="Background" Value="{DynamicResource Brush.SubtleFill}"/>
+        <Setter Property="BorderBrush" Value="Transparent"/>
+        <Style.Triggers>
+            <MultiDataTrigger>
+                <MultiDataTrigger.Conditions>
+                    <Condition Binding="{Binding Path=(SystemParameters.HighContrast)}" Value="False"/>
+                    <Condition Binding="{Binding IsMouseOver, RelativeSource={RelativeSource Self}}" Value="True"/>
+                </MultiDataTrigger.Conditions>
+                <Setter Property="Background" Value="{DynamicResource Brush.SubtleFillHover}"/>
+            </MultiDataTrigger>
+            <DataTrigger Binding="{Binding Path=(SystemParameters.HighContrast)}" Value="True">
+                <Setter Property="BorderBrush" Value="{DynamicResource Brush.Stroke}"/>
+            </DataTrigger>
+        </Style.Triggers>
+    </Style>
+    <Style x:Key="Button.Quiet" TargetType="ButtonBase" BasedOn="{StaticResource Button.Subtle}"/>
+    <Style x:Key="Button.Subtle.Danger" TargetType="ButtonBase" BasedOn="{StaticResource Button.Subtle}">
+        <Style.Triggers>
+            <MultiDataTrigger>
+                <MultiDataTrigger.Conditions>
+                    <Condition Binding="{Binding Path=(SystemParameters.HighContrast)}" Value="False"/>
+                    <Condition Binding="{Binding IsMouseOver, RelativeSource={RelativeSource Self}}" Value="True"/>
+                </MultiDataTrigger.Conditions>
+                <Setter Property="Background" Value="{DynamicResource Brush.DroppedSoft}"/>
+                <Setter Property="Foreground" Value="{DynamicResource Brush.Dropped}"/>
+            </MultiDataTrigger>
+        </Style.Triggers>
+    </Style>
     <!-- Link-style actions ("4 to triage", "Details", "Ask Copilot about this", "View tasks"). -->
     <Style x:Key="Button.Link" TargetType="ButtonBase" BasedOn="{StaticResource Button.Secondary}">
         <Setter Property="Foreground" Value="{DynamicResource Brush.Accent}"/>
@@ -168,14 +198,80 @@
             </MultiDataTrigger>
         </Style.Triggers>
     </Style>
-    <!-- Icon only (a "more" menu, calendar arrows). Always give it AutomationProperties.Name and a ToolTip. -->
-    <Style x:Key="Button.Icon" TargetType="ButtonBase" BasedOn="{StaticResource Button.Ghost}">
-        <Setter Property="Width" Value="32"/>
-        <Setter Property="Height" Value="32"/>
+    <!-- Tier 4: 28x28 soft-fill utility icon button, borderless at rest, deepens on hover. Always give AutomationProperties.Name and ToolTip. -->
+    <Style x:Key="Button.Icon" TargetType="ButtonBase" BasedOn="{StaticResource Button.Subtle}">
+        <Setter Property="Width" Value="28"/>
+        <Setter Property="Height" Value="28"/>
         <Setter Property="MinHeight" Value="0"/>
         <Setter Property="Padding" Value="0"/>
         <Setter Property="ui:ButtonIcon.CornerRadius" Value="{StaticResource Radius.Small}"/>
         <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRing.Small}"/>
+    </Style>
+    <Style x:Key="Button.Icon.Danger" TargetType="ButtonBase" BasedOn="{StaticResource Button.Icon}">
+        <Style.Triggers>
+            <MultiDataTrigger>
+                <MultiDataTrigger.Conditions>
+                    <Condition Binding="{Binding Path=(SystemParameters.HighContrast)}" Value="False"/>
+                    <Condition Binding="{Binding IsMouseOver, RelativeSource={RelativeSource Self}}" Value="True"/>
+                </MultiDataTrigger.Conditions>
+                <Setter Property="Background" Value="{DynamicResource Brush.DroppedSoft}"/>
+                <Setter Property="Foreground" Value="{DynamicResource Brush.Dropped}"/>
+            </MultiDataTrigger>
+        </Style.Triggers>
+    </Style>
+
+    <!-- Shared segmented control: clean pill container with elevated active tab. -->
+    <Style x:Key="Segment.Container" TargetType="Border">
+        <Setter Property="Padding" Value="2"/>
+        <Setter Property="Background" Value="{DynamicResource Brush.SegmentBg}"/>
+        <Setter Property="BorderThickness" Value="0"/>
+        <Setter Property="CornerRadius" Value="{StaticResource Radius.Control}"/>
+        <Setter Property="SnapsToDevicePixels" Value="True"/>
+        <Style.Triggers>
+            <DataTrigger Binding="{Binding Path=(SystemParameters.HighContrast)}" Value="True">
+                <Setter Property="BorderThickness" Value="1"/>
+                <Setter Property="BorderBrush" Value="{DynamicResource Brush.Stroke}"/>
+            </DataTrigger>
+        </Style.Triggers>
+    </Style>
+    <Style x:Key="Segment.Item" TargetType="Button">
+        <Setter Property="Foreground" Value="{DynamicResource Brush.Muted}"/>
+        <Setter Property="Background" Value="Transparent"/>
+        <Setter Property="BorderThickness" Value="0"/>
+        <Setter Property="FontSize" Value="{DynamicResource Font.Small}"/>
+        <Setter Property="FontWeight" Value="Medium"/>
+        <Setter Property="Cursor" Value="Hand"/>
+        <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRing.Small}"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Button">
+                    <Grid SnapsToDevicePixels="True" Background="Transparent">
+                        <Border x:Name="Segment" CornerRadius="{StaticResource Radius.Small}" Background="{TemplateBinding Background}"/>
+                        <Border x:Name="Wash" Background="{TemplateBinding Foreground}" CornerRadius="{StaticResource Radius.Small}" Opacity="0"/>
+                        <ContentPresenter Margin="12,5" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    </Grid>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Wash" Property="Opacity" Value="0.07"/>
+                        </Trigger>
+                        <Trigger Property="Tag" Value="Active">
+                            <Setter Property="FontWeight" Value="SemiBold"/>
+                            <Setter Property="Foreground" Value="{DynamicResource Brush.Accent}"/>
+                            <Setter TargetName="Segment" Property="Background" Value="{DynamicResource Brush.SegmentActiveBg}"/>
+                            <Setter TargetName="Wash" Property="Opacity" Value="0"/>
+                        </Trigger>
+                        <MultiDataTrigger>
+                            <MultiDataTrigger.Conditions>
+                                <Condition Binding="{Binding Path=(SystemParameters.HighContrast)}" Value="True"/>
+                                <Condition Binding="{Binding Tag, RelativeSource={RelativeSource Self}}" Value="Active"/>
+                            </MultiDataTrigger.Conditions>
+                            <Setter TargetName="Segment" Property="Background" Value="{DynamicResource Brush.Accent}"/>
+                            <Setter Property="Foreground" Value="{DynamicResource Brush.AccentInk}"/>
+                        </MultiDataTrigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
     </Style>
 
     <!-- Small: a secondary action inside a row ("Tomorrow" on a carried-over task, "Skip triage today" in a footer). -->
@@ -200,8 +296,8 @@
     </Style>
     <Style x:Key="Button.Ghost.Small" TargetType="ButtonBase" BasedOn="{StaticResource Button.Small}">
         <Setter Property="Foreground" Value="{DynamicResource Brush.Ink}"/>
-        <Setter Property="Background" Value="{DynamicResource Brush.ControlFill}"/>
-        <Setter Property="BorderBrush" Value="{DynamicResource Brush.Line}"/>
+        <Setter Property="Background" Value="{DynamicResource Brush.ButtonBg}"/>
+        <Setter Property="BorderBrush" Value="{DynamicResource Brush.ButtonBorder}"/>
         <Style.Triggers>
             <MultiDataTrigger>
                 <MultiDataTrigger.Conditions>

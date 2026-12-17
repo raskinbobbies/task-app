@@ -742,24 +742,20 @@ public class PlanViewModelTests : IDisposable
 
         await vm.LoadAsync();
         Assert.False(vm.WrapUpFirst);
-        Assert.False(vm.CarryIsDefault);
         Assert.True(vm.BackIsDefault);
 
         await vm.LoadAsync(focusWrapUp: true);
         Assert.True(vm.WrapUpFirst);
-        Assert.True(vm.CarryIsDefault);
-        Assert.False(vm.BackIsDefault);
+        Assert.True(vm.BackIsDefault);
 
         await vm.LoadAsync();
         Assert.False(vm.WrapUpFirst);
-        Assert.False(vm.CarryIsDefault);
         Assert.True(vm.BackIsDefault);
 
         _h.Clock.Advance(TimeSpan.FromHours(8));
         await vm.LoadAsync();
         Assert.True(vm.WrapUpFirst);
-        Assert.True(vm.CarryIsDefault);
-        Assert.False(vm.BackIsDefault);
+        Assert.True(vm.BackIsDefault);
     }
 
     [Fact]

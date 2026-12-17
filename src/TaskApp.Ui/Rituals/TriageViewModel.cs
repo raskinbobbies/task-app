@@ -32,6 +32,7 @@ public sealed class TriageViewModel : Observable
     private Func<string, string?>? _subjectOf;
     private IMailOpener? _opener;
     private string? _subject;
+    private string? _requester;
     private Guid? _subjectFor, _metaFor, _openFor; // the task each of these was worked out for
     private string? _openMessage;
     private int _showGeneration;
@@ -320,10 +321,10 @@ public sealed class TriageViewModel : Observable
     /// Reads the card's mail from Outlook, once per card, without holding the card up (<see cref="MailPreviewViewModel"/>).
     /// Only the current card's preview is kept; moving on, undoing or a pause clears it.
     /// </summary>
-    private void StartPreview(TaskItem? item)
+    private void StartPreview(TaskItem? item, string? requester)
     {
         if (item is null) _mail.Clear();
-        else _mail.Load(item.Id, TaskMail.IdOf(item));
+        else _mail.Load(item.Id, TaskMail.IdOf(item), item.Summary, requester, isLatest: item.SourceIds.Count > 1);
     }
 
     /// <summary>Empties the error line while an action runs, so that the same failure again is a change a screen reader
@@ -367,6 +368,7 @@ public sealed class TriageViewModel : Observable
         var generation = Interlocked.Increment(ref _showGeneration);
         var item = Current;
         var meta = string.Empty;
+        string? requester = null;
         ReplyOffer? offer = null;
         var askedAgain = false;
         var askedAgainSpoken = string.Empty;
@@ -375,14 +377,16 @@ public sealed class TriageViewModel : Observable
             if (item is not null)
             {
                 // The queue's copy may be older than the reply or chaser: ask Core for the task as it is now.
-                var (explanation, found, chased, spoken) = await _core.RunAsync(s =>
+                var (explanation, found, chased, spoken, req) = await _core.RunAsync(s =>
                 {
                     var now = s.Get(item.Id) ?? item;
                     var isChased = now.AskedAgain;
-                    var badge = isChased ? TaskText.AskedAgainSpoken(now, TaskText.RequesterOf(s, now), _clock) : string.Empty;
-                    return (s.Explain(now), ReplyOffer.For(s, now, _clock), isChased, badge);
+                    var reqName = TaskText.RequesterOf(s, now);
+                    var badge = isChased ? TaskText.AskedAgainSpoken(now, reqName, _clock) : string.Empty;
+                    return (s.Explain(now), ReplyOffer.For(s, now, _clock), isChased, badge, reqName);
                 });
-                meta = TaskText.Card(found is null ? explanation : ReplyOffer.WithoutExplanation(explanation), item.Progress);
+                meta = TaskText.HeaderMeta(found is null ? explanation : ReplyOffer.WithoutExplanation(explanation), item.Progress, shortToday: true);
+                requester = req;
                 offer = found;
                 askedAgain = chased;
                 askedAgainSpoken = spoken;
@@ -392,6 +396,7 @@ public sealed class TriageViewModel : Observable
         var subject = item is null ? null : await SubjectAsync(item);
         if (generation != _showGeneration) return;
         _meta = meta;
+        _requester = requester;
         _offer = offer;
         _askedAgain = askedAgain;
         _askedAgainSpoken = askedAgainSpoken;
@@ -400,7 +405,7 @@ public sealed class TriageViewModel : Observable
         _subjectFor = item?.Id;
         if (_openFor != item?.Id) OpenMessage = null;
         _previewSlot = _mail.IsEnabled && TaskMail.IdOf(item) is not null;
-        StartPreview(item);
+        StartPreview(item, requester ?? item?.Requester);
         foreach (var name in new[] { nameof(MailSubject), nameof(HasMailSubject), nameof(CanOpenInOutlook), nameof(ReplyText), nameof(HasReply),
                      nameof(IsAskedAgain), nameof(AskedAgainSpoken), nameof(Current),
                      nameof(HasCurrent), nameof(RemainingCount), nameof(IsPaused), nameof(IsFinished),

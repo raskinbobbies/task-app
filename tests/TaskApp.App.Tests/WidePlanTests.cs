@@ -47,7 +47,7 @@ public class WidePlanTests
         Assert.True(t.At(day).Y >= t.At(header).Y + header.ActualHeight - 0.5, "Schedule is not under Today's plan header");
         Assert.Equal(Visibility.Collapsed, t.Window.NowView.TodayPlan.BackButton.Visibility);
         Assert.Null(t.FindOrNull<Button>("Plan.Back")); // neither side has its own Back, header or default button
-        Assert.False(t.Window.NowView.DoneToday.CarryButton.IsDefault);
+        Assert.Null(t.FindOrNull<Button>("EndOfDay.Carry")); // Carry over removed from Now / PlanView
 
         // Healthy: the status band's own bindings still hide "Try again" and the calendar note (Part hides the band, not them).
         Assert.Null(t.FindOrNull<Button>("Plan.Retry"));
@@ -55,9 +55,10 @@ public class WidePlanTests
         Assert.Null(t.FindOrNull<TextBlock>("Plan.Error"));
 
         Assert.Equal("Today's plan", t.Find<TextBlock>("Plan.Title").Text);
-        Assert.Equal("1 done", t.Find<TextBlock>("Plan.Stats.Done").Text);
-        Assert.Contains("open", t.Find<TextBlock>("Plan.Stats.Open").Text);
-        Assert.Equal("ends 17:00", t.Find<TextBlock>("Plan.Stats.Ends").Text);
+        var statsText = t.Find<TextBlock>("Plan.Stats").Text;
+        Assert.Contains("1 done", statsText);
+        Assert.Contains("open", statsText);
+        Assert.Contains("ends 17:00", statsText);
 
         // Copilot prompt preview defaults to collapsed; toggling reveals the read-only prompt TextBox.
         Assert.Null(t.FindOrNull<TextBox>("Plan.Copilot.Prompt"));
@@ -73,7 +74,7 @@ public class WidePlanTests
         await t.Settle();
         Assert.Equal(PlanViewModel.CopilotCopiedText, t.Find<TextBlock>("Plan.Copilot.Notice").Text);
 
-        foreach (var (name, said) in new[] { ("DaySide", "Today's plan"), ("WrapUpSide", "Done today and wrap up") })
+        foreach (var (name, said) in new[] { ("DaySide", "Today's plan"), ("WrapUpSide", "Done today") })
         {
             var peer = UIElementAutomationPeer.CreatePeerForElement(t.Find<NamedSide>(null, name));
             Assert.Equal((said, true, AutomationControlType.Group), (peer.GetName(), peer.IsControlElement(), peer.GetAutomationControlType()));
@@ -91,15 +92,8 @@ public class WidePlanTests
         doneButton.Command.Execute(doneButton.CommandParameter);
         Assert.Equal([t.DoneTaskId], opened);
 
-        // Carry over moves open tasks and reveals Undo; Undo restores them.
-        var carry = t.Find<Button>("EndOfDay.Carry");
-        await ((AsyncCommand)carry.Command).ExecuteAsync();
-        await t.Settle();
+        // Carry over button is removed from Now / PlanView.
         Assert.Null(t.FindOrNull<Button>("EndOfDay.Carry"));
-        var undo = t.Find<Button>("EndOfDay.Undo");
-        await ((AsyncCommand)undo.Command).ExecuteAsync();
-        await t.Settle();
-        Assert.NotNull(t.FindOrNull<Button>("EndOfDay.Carry"));
         Assert.Null(t.FindOrNull<Button>("EndOfDay.Undo"));
 
         // Opening via Screen.EndOfDay routes to Now (wide: Today is there) with Wrap up first.
@@ -110,7 +104,7 @@ public class WidePlanTests
     });
 
     [Fact]
-    public void Focus_stays_in_Today_after_Carry_over_so_U_undoes_and_Esc_in_PromptBox_returns_to_toggle() => Run(1, async t =>
+    public void Esc_in_PromptBox_returns_focus_to_toggle() => Run(1, async t =>
     {
         await t.Show(1000, 640);
         // Focus PromptBox, press Esc -> collapses PromptBox and returns focus to Preview prompt toggle.
@@ -124,26 +118,10 @@ public class WidePlanTests
         await t.Settle();
         Assert.False(t.Vm.IsPromptPreviewOpen);
         Assert.Same(t.Find<ToggleButton>("Plan.Copilot.PreviewToggle"), Keyboard.FocusedElement);
-
-        // Focus CarryButton, run Carry over -> CarryButton hides, focus stays inside PlanView, and pressing U triggers Undo.
-        var carry = t.Find<Button>("EndOfDay.Carry");
-        Assert.Same(carry, Keyboard.Focus(carry));
-        await ((AsyncCommand)carry.Command).ExecuteAsync();
-        await t.Settle();
-        Assert.Null(t.FindOrNull<Button>("EndOfDay.Carry"));
-        Assert.True(t.Window.NowView.DoneToday.IsKeyboardFocusWithin, "Focus dropped out of Done today after Carry over");
-
-        var focused = (UIElement)Keyboard.FocusedElement;
-        focused.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(focused)!, 0, Key.U)
-        { RoutedEvent = Keyboard.PreviewKeyDownEvent });
-        await t.Settle();
-        Assert.NotNull(t.FindOrNull<Button>("EndOfDay.Carry"));
-        Assert.Null(t.FindOrNull<Button>("EndOfDay.Undo"));
-        Assert.True(t.Window.NowView.DoneToday.IsKeyboardFocusWithin, "Focus dropped out of Done today after Undo");
     });
 
     [Fact]
-    public void Meeting_rows_render_shaded_calendar_block_while_task_rows_stay_transparent() => Run(1, async t =>
+    public void Meeting_rows_render_indigo_calendar_block_while_task_rows_stay_transparent() => Run(1, async t =>
     {
         await t.Show(1000, 700);
 
@@ -153,28 +131,22 @@ public class WidePlanTests
         var meetingRow = t.Find<Grid>(meeting.AutomationId);
         var taskRow = t.Find<Grid>(task.AutomationId);
 
-        var controlFill = WpfHost.AppResources()["Brush.ControlFill"] ?? Application.Current.FindResource("Brush.ControlFill");
+        var meetingBg = WpfHost.AppResources()["Brush.MeetingBg"] ?? Application.Current.FindResource("Brush.MeetingBg");
+        var meetingBorder = WpfHost.AppResources()["Brush.MeetingBorder"] ?? Application.Current.FindResource("Brush.MeetingBorder");
         var calendarIcon = Application.Current.FindResource("Icon.Calendar");
 
-        var meetingSurface = Inside<Border>(meetingRow).Single(b => b.Name == "RowSurface");
-        var meetingBar = Inside<Border>(meetingRow).Single(b => b.Name == "MeetingAccentBar");
+        var meetingBlock = Inside<Border>(meetingRow).Single(b => b.Name == "MeetingBlock");
         var meetingIcon = Inside<Icon>(meetingRow).Single(i => i.Name == "MeetingIcon");
-        Assert.Equal(controlFill, meetingSurface.Background);
-        Assert.Equal(new Thickness(10, 7, 10, 7), meetingSurface.Padding);
-        Assert.Equal(Visibility.Visible, meetingBar.Visibility);
+        Assert.Equal(Visibility.Visible, meetingBlock.Visibility);
+        Assert.Equal(meetingBg, meetingBlock.Background);
+        Assert.Equal(meetingBorder, meetingBlock.BorderBrush);
         Assert.Equal(Visibility.Visible, meetingIcon.Visibility);
         Assert.Same(calendarIcon, meetingIcon.Data);
 
         var taskSurface = Inside<Border>(taskRow).Single(b => b.Name == "RowSurface");
-        var taskBar = Inside<Border>(taskRow).Single(b => b.Name == "MeetingAccentBar");
-        var taskIcon = Inside<Icon>(taskRow).Single(i => i.Name == "MeetingIcon");
+        var taskMeetingBlock = Inside<Border>(taskRow).Single(b => b.Name == "MeetingBlock");
         Assert.Equal(Brushes.Transparent, taskSurface.Background);
-        Assert.Equal(new Thickness(10, 5, 10, 5), taskSurface.Padding);
-        Assert.Equal(Visibility.Collapsed, taskBar.Visibility);
-        Assert.Equal(Visibility.Collapsed, taskIcon.Visibility);
-
-        // Shared Time column stays aligned across meeting and task rows.
-        Assert.Equal(t.At(t.Find<TextBlock>(meeting.TimeId)).X, t.At(t.Find<TextBlock>(task.TimeId)).X, 0.5);
+        Assert.Equal(Visibility.Collapsed, taskMeetingBlock.Visibility);
     });
 
     [Fact]

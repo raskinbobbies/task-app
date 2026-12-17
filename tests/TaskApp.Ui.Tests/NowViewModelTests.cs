@@ -91,7 +91,7 @@ public class NowViewModelTests : IDisposable
         await vm.RefreshAsync();
 
         Assert.Equal("Send the staffing numbers", vm.Summary);
-        Assert.StartsWith("Due tomorrow · from Sam Rivers", vm.Explanation);
+        Assert.StartsWith("Due tomorrow · Sam Rivers", vm.Explanation);
         Assert.Equal(["Review the onboarding checklist", "Book the room"], vm.Next.Select(n => n.Summary));
         Assert.Equal("Due in 5 days", vm.Next[0].Hint);
         Assert.Equal("1 to triage", vm.TriageText);
@@ -756,7 +756,7 @@ public class NowViewModelTests : IDisposable
         var vm = new NowViewModel(new CoreGateway(service), _h.Clock);
         await vm.RefreshAsync();
         Assert.True(vm.HasNudge);
-        Assert.Equal("from Sam Rivers · asked 5 days ago", vm.Explanation);
+        Assert.Equal("Sam Rivers · asked 5d ago", vm.Explanation);
         store.Dispose();
     }
 

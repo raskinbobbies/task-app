@@ -94,7 +94,8 @@ public sealed class MailPreviewCardTests
         await vm.RefreshAsync();
         await Until(() => vm.Preview.HasPreview && card.Visibility == Visibility.Visible);
 
-        Assert.StartsWith("Jordan Lee · ", header.Text);
+        // Sender matches requester ("Jordan Lee"), so header deduplicates to "Original mail · <time>".
+        Assert.StartsWith("Original mail · ", header.Text);
         Assert.Equal("Please approve by Friday.", body.Text);
         Assert.True(body.IsReadOnly);
 

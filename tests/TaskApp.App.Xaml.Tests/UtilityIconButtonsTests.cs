@@ -58,6 +58,8 @@ public class UtilityIconButtonsTests
     [InlineData("Now/TaskDetailView.xaml", "Detail.Waiting.OpenLatest", "Icon.MessagesSquare")]
     [InlineData("Now/TaskDetailView.xaml", "Detail.OpenTaskMail", "Icon.ExternalLink")]
     [InlineData("Now/TaskDetailView.xaml", "Detail.OpenLatest", "Icon.MessagesSquare")]
+    [InlineData("Now/TaskDetailView.xaml", "Detail.Ask", "Icon.Sparkles")]
+    [InlineData("Now/TaskDetailView.xaml", "Detail.More", "Icon.More")]
     [InlineData("Rituals/TriageView.xaml", "Triage.OpenInOutlook", "Icon.ExternalLink")]
     [InlineData("Rituals/TriageView.xaml", "Triage.OpenLatest", "Icon.MessagesSquare")]
     [InlineData("Now/AllTasksView.xaml", "AllTasks.Details", "Icon.Info")]
@@ -83,12 +85,6 @@ public class UtilityIconButtonsTests
     public void Compact_text_buttons_and_history_row_keep_icons_names_and_row_affordance()
     {
         var detail = Load("Now/TaskDetailView.xaml");
-        var ask = FindById(detail, "Detail.Ask");
-        Assert.Equal("Ask Copilot", (string?)ask.Attribute("Content"));
-        Assert.Equal("{StaticResource Icon.Sparkles}", (string?)ask.Attribute(ButtonIconData));
-        Assert.False(string.IsNullOrWhiteSpace((string?)ask.Attribute("ToolTip")));
-        Assert.False(string.IsNullOrWhiteSpace((string?)ask.Attribute(AutomationName)));
-
         var copy = FindById(detail, "Detail.Ask.Copy");
         Assert.Equal("Copy", (string?)copy.Attribute("Content"));
         Assert.Equal("{StaticResource Icon.Copy}", (string?)copy.Attribute(ButtonIconData));

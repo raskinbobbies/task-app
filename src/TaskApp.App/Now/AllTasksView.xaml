@@ -336,26 +336,22 @@
                          AutomationProperties.Name="{Binding WaitingTabName}"/>
             </TabControl>
 
-            <!-- Search: filters as you type, after a short pause. Esc or the clear button empties it.
-                 Everyone and the Asked again filter chip sit inline to its right. -->
-            <Grid Margin="0,0,0,12">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*"/>
-                    <ColumnDefinition Width="Auto"/>
-                    <ColumnDefinition Width="Auto"/>
-                </Grid.ColumnDefinitions>
-                <Grid>
-                    <TextBox x:Name="SearchBox" Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}" MaxLength="100"
-                             Padding="10,8,40,8" ToolTip="Search tasks and contacts (Ctrl+F)" ui:Placeholder.Text="Search tasks and contacts"
-                             AutomationProperties.AutomationId="AllTasks.Search" AutomationProperties.Name="Search tasks and contacts"/>
-                    <Button x:Name="SearchClear" Style="{StaticResource Button.Icon}" HorizontalAlignment="Right" Margin="0,0,4,0"
-                            Command="{Binding ClearSearchCommand}" Click="OnSearchClear" ToolTip="Clear the search (Esc)"
-                            Visibility="{Binding HasSearch, Converter={StaticResource Show}}"
-                            AutomationProperties.AutomationId="AllTasks.Search.Clear" AutomationProperties.Name="Clear the search"
-                            ui:ButtonIcon.Data="{StaticResource Icon.Close}"/>
-                </Grid>
-                <Button x:Name="FilterButton" Grid.Column="1" Margin="8,0,0,0" AutomationProperties.AutomationId="AllTasks.Filter" Style="{StaticResource Button.Secondary}"
-                        Click="OnFilterClick" ToolTip="Pick a contact (E)"
+            <!-- Search: full-width on row 1 so "Search tasks..." never clips. Esc or the clear button empties it. -->
+            <Grid Margin="0,0,0,8">
+                <TextBox x:Name="SearchBox" Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}" MaxLength="100"
+                         Padding="10,8,40,8" ToolTip="Search tasks and contacts (Ctrl+F)" ui:Placeholder.Text="Search tasks..."
+                         AutomationProperties.AutomationId="AllTasks.Search" AutomationProperties.Name="Search tasks and contacts"/>
+                <Button x:Name="SearchClear" Style="{StaticResource Button.Icon}" HorizontalAlignment="Right" Margin="0,0,4,0"
+                        Command="{Binding ClearSearchCommand}" Click="OnSearchClear" ToolTip="Clear the search (Esc)"
+                        Visibility="{Binding HasSearch, Converter={StaticResource Show}}"
+                        AutomationProperties.AutomationId="AllTasks.Search.Clear" AutomationProperties.Name="Clear the search"
+                        ui:ButtonIcon.Data="{StaticResource Icon.Close}"/>
+            </Grid>
+
+            <!-- Filter pills cleanly on row 2 underneath the search bar. -->
+            <WrapPanel Margin="0,0,0,4">
+                <Button x:Name="FilterButton" Margin="0,0,6,6" AutomationProperties.AutomationId="AllTasks.Filter" Style="{StaticResource Button.Ghost.Small}"
+                        Padding="10,4" Click="OnFilterClick" ToolTip="Pick a contact (E)"
                         AutomationProperties.Name="Everyone: filter by contact, opens a menu"
                         Visibility="{Binding IsEveryone, Converter={StaticResource Show}}">
                     <StackPanel Orientation="Horizontal">
@@ -363,7 +359,32 @@
                         <ui:Icon Data="{StaticResource Icon.ChevronDown}" Size="16" Margin="4,0,-2,0" VerticalAlignment="Center"/>
                     </StackPanel>
                 </Button>
-                <ToggleButton x:Name="AskedAgainFilterButton" Grid.Column="2" Margin="8,0,0,0"
+                <!-- The chosen contact, drawn as a checked chip; pressing it clears the filter. -->
+                <Button x:Name="ContactChip" Margin="0,0,6,6" AutomationProperties.AutomationId="AllTasks.Clear" Style="{StaticResource Button.Chip.On}"
+                        Command="{Binding ClearCommand}" ToolTip="{Binding ContactFullName}" Visibility="{Binding IsFiltered, Converter={StaticResource Show}}"
+                        AutomationProperties.Name="{Binding ContactFullName, StringFormat='Showing {0}. Clear the filter'}">
+                    <DockPanel>
+                        <ui:Icon DockPanel.Dock="Right" Data="{StaticResource Icon.Close}" Size="16" Margin="6,0,-4,0" VerticalAlignment="Center"/>
+                        <TextBlock Text="{Binding ContactName}" MaxWidth="200" TextTrimming="CharacterEllipsis"/>
+                    </DockPanel>
+                </Button>
+                <Button x:Name="CategoryFilterButton" Margin="0,0,6,6" AutomationProperties.AutomationId="AllTasks.CategoryFilter" Style="{StaticResource Button.Ghost.Small}"
+                        Padding="10,4" Click="OnCategoryFilterClick" ToolTip="Filter by category" AutomationProperties.Name="Category: filter by category, opens a menu"
+                        Visibility="{Binding IsAllCategories, Converter={StaticResource Show}}">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Text="Category" VerticalAlignment="Center"/>
+                        <ui:Icon Data="{StaticResource Icon.ChevronDown}" Size="16" Margin="4,0,-2,0" VerticalAlignment="Center"/>
+                    </StackPanel>
+                </Button>
+                <Button x:Name="CategoryChip" Margin="0,0,6,6" AutomationProperties.AutomationId="AllTasks.CategoryClear" Style="{StaticResource Button.Chip.On}"
+                        Command="{Binding ClearCategoryCommand}" ToolTip="Clear category filter" Visibility="{Binding IsCategoryFiltered, Converter={StaticResource Show}}"
+                        AutomationProperties.Name="{Binding CategoryName, StringFormat='Category {0}. Clear the filter'}">
+                    <DockPanel>
+                        <ui:Icon DockPanel.Dock="Right" Data="{StaticResource Icon.Close}" Size="16" Margin="6,0,-4,0" VerticalAlignment="Center"/>
+                        <TextBlock Text="{Binding CategoryName}" MaxWidth="200" TextTrimming="CharacterEllipsis"/>
+                    </DockPanel>
+                </Button>
+                <ToggleButton x:Name="AskedAgainFilterButton" Margin="0,0,6,6"
                               IsChecked="{Binding AskedAgainOnly, Mode=TwoWay}"
                               Visibility="{Binding ShowAskedAgainFilter, Converter={StaticResource Show}}"
                               Content="{Binding AskedAgainFilterLabel}"
@@ -371,7 +392,8 @@
                               AutomationProperties.AutomationId="AllTasks.AskedAgainFilter"
                               AutomationProperties.Name="{Binding AskedAgainFilterName}">
                     <ToggleButton.Style>
-                        <Style TargetType="ToggleButton" BasedOn="{StaticResource Button.Secondary}">
+                        <Style TargetType="ToggleButton" BasedOn="{StaticResource Button.Ghost.Small}">
+                            <Setter Property="Padding" Value="10,4"/>
                             <Setter Property="Foreground" Value="{DynamicResource Brush.Nudge}"/>
                             <Style.Triggers>
                                 <Trigger Property="IsChecked" Value="True">
@@ -392,34 +414,6 @@
                         </Style>
                     </ToggleButton.Style>
                 </ToggleButton>
-            </Grid>
-
-            <WrapPanel>
-                <!-- The chosen contact, drawn as a checked chip; pressing it clears the filter. -->
-                <Button x:Name="ContactChip" Margin="0,0,6,6" AutomationProperties.AutomationId="AllTasks.Clear" Style="{StaticResource Button.Chip.On}"
-                        Command="{Binding ClearCommand}" ToolTip="{Binding ContactFullName}" Visibility="{Binding IsFiltered, Converter={StaticResource Show}}"
-                        AutomationProperties.Name="{Binding ContactFullName, StringFormat='Showing {0}. Clear the filter'}">
-                    <DockPanel>
-                        <ui:Icon DockPanel.Dock="Right" Data="{StaticResource Icon.Close}" Size="16" Margin="6,0,-4,0" VerticalAlignment="Center"/>
-                        <TextBlock Text="{Binding ContactName}" MaxWidth="200" TextTrimming="CharacterEllipsis"/>
-                    </DockPanel>
-                </Button>
-                <Button x:Name="CategoryFilterButton" Margin="0,0,6,6" AutomationProperties.AutomationId="AllTasks.CategoryFilter" Style="{StaticResource Button.Secondary}"
-                        Click="OnCategoryFilterClick" ToolTip="Filter by category" AutomationProperties.Name="Categories: filter by category, opens a menu"
-                        Visibility="{Binding IsAllCategories, Converter={StaticResource Show}}">
-                    <StackPanel Orientation="Horizontal">
-                        <TextBlock Text="Categories" VerticalAlignment="Center"/>
-                        <ui:Icon Data="{StaticResource Icon.ChevronDown}" Size="16" Margin="4,0,-2,0" VerticalAlignment="Center"/>
-                    </StackPanel>
-                </Button>
-                <Button x:Name="CategoryChip" Margin="0,0,6,6" AutomationProperties.AutomationId="AllTasks.CategoryClear" Style="{StaticResource Button.Chip.On}"
-                        Command="{Binding ClearCategoryCommand}" ToolTip="Clear category filter" Visibility="{Binding IsCategoryFiltered, Converter={StaticResource Show}}"
-                        AutomationProperties.Name="{Binding CategoryName, StringFormat='Category {0}. Clear the filter'}">
-                    <DockPanel>
-                        <ui:Icon DockPanel.Dock="Right" Data="{StaticResource Icon.Close}" Size="16" Margin="6,0,-4,0" VerticalAlignment="Center"/>
-                        <TextBlock Text="{Binding CategoryName}" MaxWidth="200" TextTrimming="CharacterEllipsis"/>
-                    </DockPanel>
-                </Button>
             </WrapPanel>
             <StackPanel Margin="0,2,0,4" Visibility="{Binding IsAddingCategory, Converter={StaticResource Show}}">
                 <Grid>

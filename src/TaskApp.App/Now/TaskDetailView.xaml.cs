@@ -33,6 +33,7 @@ public partial class TaskDetailView : UserControl
     private UIElement? _focused;
     private bool _side;
     private ContextMenu? _categoryMenu;
+    private ContextMenu? _moreMenu;
 
     /// <summary>Wide All tasks: the page fills the sheet beside the list. The list has Back, and the text is centred at 680.</summary>
     public bool Side
@@ -49,16 +50,6 @@ public partial class TaskDetailView : UserControl
             Page.Margin = value ? new Thickness(32, 28, 32, 20) : new Thickness(0, 0, 12, 0);
             DeletedLine.Margin = value ? new Thickness(32, 8, 32, 12) : new Thickness(0, 8, 0, 0);
             Page.MaxWidth = DeletedLine.MaxWidth = value ? TaskApp.Ui.WideLayout.TaskPage : double.PositiveInfinity;
-            if (value)
-            {
-                OpenMail.SetBinding(VisibilityProperty, new System.Windows.Data.Binding(nameof(TaskDetailViewModel.HasMail)) { Converter = new BooleanToVisibilityConverter() });
-                OpenLatest.SetBinding(VisibilityProperty, new System.Windows.Data.Binding(nameof(TaskDetailViewModel.CanOpenInOutlook)) { Converter = new BooleanToVisibilityConverter() });
-            }
-            else
-            {
-                OpenMail.Visibility = Visibility.Collapsed;
-                OpenLatest.Visibility = Visibility.Collapsed;
-            }
             if (Vm is { } vm) vm.Beside = value;
             AutomationProperties.SetName(this, value ? "Task" : string.Empty);
         }
@@ -152,7 +143,7 @@ public partial class TaskDetailView : UserControl
         }, System.Windows.Threading.DispatcherPriority.Loaded);
     }
 
-    private RadioButton? ChipFor(TaskApp.Core.TaskProgress progress)
+    private Button? ChipFor(TaskApp.Core.TaskProgress progress)
     {
         for (var i = 0; i < StatusList.Items.Count; i++)
             if (StatusList.Items[i] is StatusChoice c && c.Progress == progress
@@ -160,9 +151,9 @@ public partial class TaskDetailView : UserControl
                 return Find(box);
         return null;
 
-        static RadioButton? Find(DependencyObject at)
+        static Button? Find(DependencyObject at)
         {
-            if (at is RadioButton r) return r;
+            if (at is Button b) return b;
             for (var i = 0; i < System.Windows.Media.VisualTreeHelper.GetChildrenCount(at); i++)
                 if (Find(System.Windows.Media.VisualTreeHelper.GetChild(at, i)) is { } found) return found;
             return null;
@@ -193,7 +184,8 @@ public partial class TaskDetailView : UserControl
         else if (e.Key == Key.Escape && Keyboard.Modifiers == ModifierKeys.None)
         {
             // The first Esc closes an open menu, the fold picker, or Done for now strip, then empties a draft, then closes Copilot, then goes back.
-            if (_categoryMenu?.IsOpen == true) _categoryMenu.IsOpen = false;
+            if (_moreMenu?.IsOpen == true) _moreMenu.IsOpen = false;
+            else if (_categoryMenu?.IsOpen == true) _categoryMenu.IsOpen = false;
             else if (vm.FoldPickerOpen) vm.CancelFoldPickerCommand.Execute(null);
             else if (vm.DoneForNow.IsOpen) vm.DoneForNow.Close();
             else if (vm.HasComment) vm.CommentText = string.Empty;
@@ -220,6 +212,53 @@ public partial class TaskDetailView : UserControl
     /// <summary>Pressing the chip sets it; "No status" clears it (the view model decides).</summary>
     private void OnStatusClick(object sender, RoutedEventArgs e) =>
         Vm?.SetStatusCommand.Execute(((FrameworkElement)sender).DataContext);
+
+    private void OnMoreClick(object sender, RoutedEventArgs e)
+    {
+        if (Vm is not { } vm) return;
+        var menu = new ContextMenu { PlacementTarget = MoreButton, Placement = PlacementMode.Bottom };
+        if (vm.CanFold)
+        {
+            var fold = new MenuItem { Header = "Fold into…", Command = vm.OpenFoldPickerCommand, ToolTip = "Fold this task into another open task" };
+            AutomationProperties.SetAutomationId(fold, "Detail.FoldInto");
+            menu.Items.Add(fold);
+        }
+        if (vm.CanSnooze)
+        {
+            var snooze = new MenuItem { Header = "Snooze" };
+            AutomationProperties.SetAutomationId(snooze, "Detail.Snooze");
+            foreach (var choice in vm.SnoozeChoices)
+            {
+                var sub = new MenuItem { Header = choice.Label, Command = vm.SnoozeCommand, CommandParameter = choice };
+                snooze.Items.Add(sub);
+            }
+            menu.Items.Add(snooze);
+        }
+        if (vm.CanDismiss)
+        {
+            if (menu.Items.Count > 0) menu.Items.Add(new Separator());
+            var dismiss = new MenuItem { Header = "Dismiss", Command = vm.DismissCommand, ToolTip = "Drop just this task (keeps watching this thread)" };
+            AutomationProperties.SetAutomationId(dismiss, "Detail.Dismiss");
+            menu.Items.Add(dismiss);
+        }
+        if (vm.IsOpenAsk)
+        {
+            if (vm.HasChase)
+            {
+                var open = new MenuItem { Header = "Open sent email", Command = vm.ChaseCommand };
+                menu.Items.Add(open);
+            }
+            var still = new MenuItem { Header = "Still waiting", Command = vm.StillWaitingCommand };
+            menu.Items.Add(still);
+            menu.Items.Add(new Separator());
+            var drop = new MenuItem { Header = "Drop", Command = vm.DropCommand };
+            menu.Items.Add(drop);
+        }
+        if (menu.Items.Count == 0) return;
+        Shell.HeldKeys.IgnoreRepeats(menu);
+        _moreMenu = menu;
+        menu.IsOpen = true;
+    }
 
     private void OnCategoryClick(object sender, RoutedEventArgs e)
     {

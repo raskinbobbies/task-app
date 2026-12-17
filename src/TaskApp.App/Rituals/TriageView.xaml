@@ -10,42 +10,6 @@
          O open the mail in Outlook. G keep going, U or Ctrl+Z undo, Esc stop (the top-left Back), B or Enter back to Now when paused or done. -->
     <UserControl.Resources>
         <BooleanToVisibilityConverter x:Key="Show"/>
-        <Style x:Key="Big" TargetType="Button" BasedOn="{StaticResource Button.Secondary}">
-            <Setter Property="Padding" Value="0,12,0,10"/>
-            <Setter Property="Margin" Value="0,0,6,0"/>
-            <Style.Triggers>
-                <!-- Wrapped rows: a gap between the rows, and less padding, as multiple rows are tall in a low window. -->
-                <DataTrigger Binding="{Binding Columns, RelativeSource={RelativeSource AncestorType=UniformGrid}}" Value="2">
-                    <Setter Property="Margin" Value="0,0,6,6"/>
-                    <Setter Property="Padding" Value="0,4"/>
-                </DataTrigger>
-                <DataTrigger Binding="{Binding Columns, RelativeSource={RelativeSource AncestorType=UniformGrid}}" Value="3">
-                    <Setter Property="Margin" Value="0,0,6,6"/>
-                    <Setter Property="Padding" Value="0,4"/>
-                </DataTrigger>
-            </Style.Triggers>
-        </Style>
-        <Style x:Key="Big.Primary" TargetType="Button" BasedOn="{StaticResource Button.Primary}">
-            <Setter Property="Padding" Value="0,12,0,10"/>
-            <Setter Property="Margin" Value="0,0,6,0"/>
-            <Style.Triggers>
-                <!-- Wrapped rows: a gap between the rows, and less padding, as multiple rows are tall in a low window. -->
-                <DataTrigger Binding="{Binding Columns, RelativeSource={RelativeSource AncestorType=UniformGrid}}" Value="2">
-                    <Setter Property="Margin" Value="0,0,6,6"/>
-                    <Setter Property="Padding" Value="0,4"/>
-                </DataTrigger>
-                <DataTrigger Binding="{Binding Columns, RelativeSource={RelativeSource AncestorType=UniformGrid}}" Value="3">
-                    <Setter Property="Margin" Value="0,0,6,6"/>
-                    <Setter Property="Padding" Value="0,4"/>
-                </DataTrigger>
-            </Style.Triggers>
-        </Style>
-        <Style x:Key="Key" TargetType="TextBlock">
-            <Setter Property="FontSize" Value="{DynamicResource Font.Caption}"/>
-            <Setter Property="FontWeight" Value="Normal"/>
-            <Setter Property="Opacity" Value="0.7"/>
-            <Setter Property="HorizontalAlignment" Value="Center"/>
-        </Style>
         <Style x:Key="Subject.Narrow" TargetType="TextBlock" BasedOn="{StaticResource Text.Muted}">
             <Setter Property="Text" Value="{Binding MailSubject, StringFormat='Mail: {0}'}"/>
             <Setter Property="Margin" Value="0,4,0,0"/>
@@ -163,80 +127,72 @@
                         <Grid x:Name="MailBlock" VerticalAlignment="Top">
                             <Grid.RowDefinitions>
                                 <RowDefinition Height="Auto"/>
-                                <RowDefinition Height="*"/>
                                 <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="*"/>
                             </Grid.RowDefinitions>
-                            <!-- Its subject (none for captures, Teams, purged rows). -->
-                            <TextBlock x:Name="SubjectLine" Style="{StaticResource Subject.Narrow}" TextTrimming="CharacterEllipsis"
-                                       AutomationProperties.AutomationId="Triage.MailSubject" ToolTip="{Binding MailSubject}"
-                                       Visibility="{Binding HasMailSubject, Converter={StaticResource Show}}"/>
-                            <!-- A live peek at the mail (sender, time, first lines of the new text), read from Outlook when the card shows and
-                                 never stored. A read-only text box drawn as text, as the Now note: selectable, scrolls past its height. In the
-                                 card its room (one Hint line and 116) is there from the moment a card with a mail shows, whatever Outlook
-                                 answers, so the buttons below don't move; a miss is one quiet line in that room. -->
-                            <Grid x:Name="PreviewSlot" Grid.Row="1" Margin="0,8,0,0" Visibility="{Binding HasPreviewSlot, Converter={StaticResource Show}}">
-                                <DockPanel>
-                                    <TextBlock DockPanel.Dock="Top" Style="{StaticResource Text.Hint}" Text="{Binding PreviewHeader}" TextTrimming="CharacterEllipsis"
-                                               Height="{DynamicResource Line.Caption}" ui:TextLines.ToolTipIfTrimmed="True" AutomationProperties.AutomationId="Triage.PreviewHeader"/>
-                                    <TextBox x:Name="PreviewBox" IsReadOnly="True" TextWrapping="Wrap"
-                                             Height="116" Margin="-8,2,-8,0" Padding="7,1" Background="Transparent" BorderBrush="Transparent"
-                                             Foreground="{DynamicResource Brush.Muted}" VerticalScrollBarVisibility="Auto"
-                                             AutomationProperties.Name="Start of the mail" AutomationProperties.AutomationId="Triage.PreviewText">
-                                        <TextBox.Style>
-                                            <Style TargetType="TextBox" BasedOn="{StaticResource {x:Type TextBox}}">
-                                                <Style.Triggers>
-                                                    <DataTrigger Binding="{Binding HasPreview}" Value="False">
-                                                        <Setter Property="Visibility" Value="Hidden"/>
-                                                    </DataTrigger>
-                                                </Style.Triggers>
-                                            </Style>
-                                        </TextBox.Style>
-                                    </TextBox>
-                                </DockPanel>
-                                <TextBlock Style="{StaticResource Text.Hint}" Text="{Binding PreviewNote}" VerticalAlignment="Top" TextWrapping="Wrap"
-                                           AutomationProperties.AutomationId="Triage.PreviewNote" Visibility="{Binding HasPreviewNote, Converter={StaticResource Show}}"/>
-                            </Grid>
-                            <StackPanel Grid.Row="2" Margin="0,8,0,0" Visibility="{Binding CanOpenInOutlook, Converter={StaticResource Show}}">
-                                <WrapPanel>
+                            <!-- Email preview header: subject + deduplicated sender/time on the left, Outlook utility icons pinned top-right. -->
+                            <DockPanel Grid.Row="0" Margin="0,4,0,0">
+                                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Top" Margin="8,0,0,0"
+                                            Visibility="{Binding CanOpenInOutlook, Converter={StaticResource Show}}">
                                     <Button x:Name="OpenButton" Style="{StaticResource Button.Icon}" AutomationProperties.AutomationId="Triage.OpenInOutlook"
-                                            ui:ButtonIcon.Data="{StaticResource Icon.ExternalLink}" Margin="0,0,6,0"
+                                            ui:ButtonIcon.Data="{StaticResource Icon.ExternalLink}" Margin="0,0,4,0"
                                             ToolTip="Open in Outlook (O)" AutomationProperties.Name="Open in Outlook"
                                             Command="{Binding OpenInOutlookCommand}"/>
                                     <Button x:Name="OpenLatestButton" Style="{StaticResource Button.Icon}" AutomationProperties.AutomationId="Triage.OpenLatest"
                                             ui:ButtonIcon.Data="{StaticResource Icon.MessagesSquare}"
                                             ToolTip="Latest in thread" Command="{Binding OpenLatestInThreadCommand}"
                                             AutomationProperties.Name="Open the latest email in this thread in Outlook"/>
-                                </WrapPanel>
-                                <TextBlock x:Name="OpenLine" Style="{StaticResource Text.Hint}" Text="{Binding OpenMessage}" Margin="0,2,0,0" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" ui:LiveRegion.Said="{Binding OpenMessage}"
-                                           Visibility="{Binding HasOpenMessage, Converter={StaticResource Show}}"/>
-                            </StackPanel>
+                                </StackPanel>
+                                <StackPanel>
+                                    <!-- Its subject (none for captures, Teams, purged rows). -->
+                                    <TextBlock x:Name="SubjectLine" Style="{StaticResource Subject.Narrow}" TextTrimming="CharacterEllipsis"
+                                               AutomationProperties.AutomationId="Triage.MailSubject" ToolTip="{Binding MailSubject}"
+                                               Visibility="{Binding HasMailSubject, Converter={StaticResource Show}}"/>
+                                    <TextBlock Style="{StaticResource Text.Hint}" Text="{Binding PreviewHeader}" TextTrimming="CharacterEllipsis"
+                                               Margin="0,2,0,0" Height="{DynamicResource Line.Caption}" ui:TextLines.ToolTipIfTrimmed="True"
+                                               AutomationProperties.AutomationId="Triage.PreviewHeader"
+                                               Visibility="{Binding HasPreviewSlot, Converter={StaticResource Show}}"/>
+                                </StackPanel>
+                            </DockPanel>
+                            <TextBlock x:Name="OpenLine" Grid.Row="1" Style="{StaticResource Text.Hint}" Text="{Binding OpenMessage}" Margin="0,4,0,0"
+                                       TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" ui:LiveRegion.Said="{Binding OpenMessage}"
+                                       Visibility="{Binding HasOpenMessage, Converter={StaticResource Show}}"/>
+                            <!-- A live peek at the mail body, read from Outlook when the card shows and never stored. -->
+                            <Grid x:Name="PreviewSlot" Grid.Row="2" Margin="0,6,0,0" Visibility="{Binding HasPreviewSlot, Converter={StaticResource Show}}">
+                                <TextBox x:Name="PreviewBox" IsReadOnly="True" TextWrapping="Wrap"
+                                         Height="116" Margin="-8,0,-8,0" Padding="7,1" Background="Transparent" BorderBrush="Transparent"
+                                         Foreground="{DynamicResource Brush.Muted}" VerticalScrollBarVisibility="Auto"
+                                         AutomationProperties.Name="Start of the mail" AutomationProperties.AutomationId="Triage.PreviewText">
+                                    <TextBox.Style>
+                                        <Style TargetType="TextBox" BasedOn="{StaticResource {x:Type TextBox}}">
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding HasPreview}" Value="False">
+                                                    <Setter Property="Visibility" Value="Hidden"/>
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </TextBox.Style>
+                                </TextBox>
+                                <TextBlock Style="{StaticResource Text.Hint}" Text="{Binding PreviewNote}" VerticalAlignment="Top" TextWrapping="Wrap"
+                                           AutomationProperties.AutomationId="Triage.PreviewNote" Visibility="{Binding HasPreviewNote, Converter={StaticResource Show}}"/>
+                            </Grid>
                         </Grid>
                     </StackPanel>
                     </ScrollViewer>
-                        <!-- Wraps to 3+2 or 2+2+1 when tight (OnChoicesSized). Wide, each is as wide as its text in one line. -->
-                        <local:ChoiceRow x:Name="Choices" Grid.Row="1" Columns="5" Margin="0,16,-6,0" SizeChanged="OnChoicesSized">
-                            <Button x:Name="KeepButton" AutomationProperties.AutomationId="Triage.Keep" Style="{StaticResource Big.Primary}" Command="{Binding KeepCommand}"
-                                    IsDefault="True" Content="Keep" ToolTip="Keep (K or Enter)" ui:ButtonIcon.Data="{StaticResource Icon.Check}"/>
-                            <Button x:Name="SnoozeButton" Style="{StaticResource Big}" AutomationProperties.AutomationId="Triage.Snooze" Command="{Binding SnoozeCommand}" ToolTip="Snooze till tomorrow (S)"
-                                    AutomationProperties.Name="Snooze till tomorrow">
-                                <StackPanel><TextBlock Text="Snooze" HorizontalAlignment="Center"/><TextBlock Text="till tomorrow" Style="{StaticResource Key}" TextWrapping="Wrap" TextAlignment="Center"/></StackPanel>
-                            </Button>
-                            <Button Style="{StaticResource Big}" AutomationProperties.AutomationId="Triage.Dismiss" Command="{Binding DismissCommand}"
-                                    ToolTip="Drop just this task (keeps watching this thread)" AutomationProperties.Name="Dismiss">
-                                <TextBlock Text="Dismiss" TextAlignment="Center" TextWrapping="Wrap"/>
-                            </Button>
-                            <Button Style="{StaticResource Big}" AutomationProperties.AutomationId="Triage.NotForMe" Command="{Binding NotForMeCommand}"
-                                    ToolTip="Drop this task, mute future asks on this thread, and teach Task" AutomationProperties.Name="Not for me">
-                                <TextBlock Text="Not for me" TextAlignment="Center" TextWrapping="Wrap"/>
-                            </Button>
-                            <!-- The task was dealt with outside Task: closes it, in place of a decision (Undo brings it back). -->
-                            <Button x:Name="DoneButton" Style="{StaticResource Big}" AutomationProperties.AutomationId="Triage.Done" Command="{Binding DoneCommand}" ToolTip="Already done (D)"
-                                    AutomationProperties.Name="Already done">
-                                <!-- Two lines like Snooze: "Already done" in one line fills the 83 px button edge to edge at 440 DIP.
-                                     Wide, both are one line (Wide). -->
-                                <TextBlock TextAlignment="Center"><Run Text="Already"/><LineBreak/><Run Text="done"/></TextBlock>
-                            </Button>
-                        </local:ChoiceRow>
+                        <!-- Single row of decision buttons: Keep (Primary), Tomorrow (Ghost), Done (Ghost), Dismiss (Subtle), Not for me (Icon Danger). -->
+                        <WrapPanel x:Name="Choices" Grid.Row="1" Margin="0,16,-5,-6">
+                            <Button x:Name="KeepButton" AutomationProperties.AutomationId="Triage.Keep" Style="{StaticResource Button.Primary}" Command="{Binding KeepCommand}"
+                                    IsDefault="True" Content="Keep" ToolTip="Keep (K or Enter)" ui:ButtonIcon.Data="{StaticResource Icon.Check}" Padding="10,8" Margin="0,0,5,6"/>
+                            <Button x:Name="SnoozeButton" Style="{StaticResource Button.Ghost}" AutomationProperties.AutomationId="Triage.Snooze" Command="{Binding SnoozeCommand}"
+                                    Content="Tomorrow" ToolTip="Snooze till tomorrow (S)" AutomationProperties.Name="Snooze till tomorrow" Padding="9,8" Margin="0,0,5,6"/>
+                            <Button x:Name="DoneButton" Style="{StaticResource Button.Ghost}" AutomationProperties.AutomationId="Triage.Done" Command="{Binding DoneCommand}"
+                                    Content="Done" ToolTip="Already done (D)" AutomationProperties.Name="Already done" Padding="9,8" Margin="0,0,5,6"/>
+                            <Button Style="{StaticResource Button.Subtle}" AutomationProperties.AutomationId="Triage.Dismiss" Command="{Binding DismissCommand}"
+                                    Content="Dismiss" ToolTip="Drop just this task (keeps watching this thread)" AutomationProperties.Name="Dismiss" Padding="9,8" Margin="0,0,5,6"/>
+                            <Button Style="{StaticResource Button.Icon.Danger}" AutomationProperties.AutomationId="Triage.NotForMe" Command="{Binding NotForMeCommand}"
+                                    ui:ButtonIcon.Data="{StaticResource Icon.Ban}" VerticalAlignment="Center"
+                                    ToolTip="Not for me — drops task, mutes thread, teaches Qwen" AutomationProperties.Name="Not for me" Margin="0,0,5,6"/>
+                        </WrapPanel>
                     </Grid>
                 </Border>
                 </Grid>

@@ -54,12 +54,13 @@ public class AskedAgainTests
         Assert.Equal(2, badges.Count);
         Assert.Contains(badges, b => AutomationProperties.GetName((TextBlock)b.Child) == "Asked again by Jo Park, today");
 
-        // DetailView beside the list shows the amber Asked again pill + detail for the selected chased task.
+        // DetailView beside the list shows the single amber Asked again pill ("Asked again · today") for the selected chased task.
         Assert.Equal(newer.Id, t.Detail.TaskId);
         var detailBadge = t.Find<Border>("Detail.AskedAgain");
         Assert.True(detailBadge.IsVisible);
-        Assert.Equal("Asked again by Jo Park, today", AutomationProperties.GetName((TextBlock)detailBadge.Child));
-        Assert.Equal("Jo Park · today", t.Find<TextBlock>("Detail.AskedAgainDetail").Text);
+        var detailText = (TextBlock)detailBadge.Child;
+        Assert.Equal("Asked again · today", detailText.Text);
+        Assert.Equal("Asked again by Jo Park, today", AutomationProperties.GetName(detailText));
 
         // Selecting the plain task hides the DetailView pill.
         t.AllTasks.Selected = t.AllTasks.ListRows.Single(r => r.Id == plain.Id);
@@ -126,7 +127,7 @@ public class AskedAgainTests
         var badge = t.Find<Border>("Now.AskedAgain");
         Assert.True(badge.IsVisible);
         Assert.Equal("Asked again by Sam Rivers, today", AutomationProperties.GetName((TextBlock)badge.Child));
-        Assert.Equal("Sam Rivers · today", t.Find<TextBlock>("Now.AskedAgainDetail").Text);
+        Assert.Equal("Asked again · today", ((TextBlock)badge.Child).Text);
         var after = new[] { "Now.Start", "Now.Done", "Now.More" }.Select(id => t.Find<Button>(id).RenderSize).ToArray();
         Assert.Equal(before, after);
     });

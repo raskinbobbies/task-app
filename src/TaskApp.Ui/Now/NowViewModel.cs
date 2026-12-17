@@ -319,7 +319,11 @@ public sealed class NowViewModel : Observable
 
     private void SyncPreview()
     {
-        if (IsIdle && _top is { } top) Preview.Load(top.Item.Id, TaskMail.PreviewIdOf(top.Item), top.Item.Summary);
+        if (IsIdle && _top is { } top)
+        {
+            var requester = _chasedFrom.GetValueOrDefault(top.Item.Id) ?? top.Item.Requester;
+            Preview.Load(top.Item.Id, TaskMail.PreviewIdOf(top.Item), top.Item.Summary, requester, isLatest: top.Item.SourceIds.Count > 1, isSent: top.Item.Direction == TaskDirection.Waiting);
+        }
         else Preview.Clear();
     }
 
@@ -487,6 +491,11 @@ public sealed class NowViewModel : Observable
         ? TaskText.AskedAgainSpoken(t.Item, _chasedFrom.GetValueOrDefault(t.Item.Id) ?? t.Item.Requester, _clock)
         : string.Empty;
 
+    /// <summary>Single signal pill text ("Asked again · today"), never repeating the requester name.</summary>
+    public string AskedAgainPillText => _top is { } t && t.Item.AskedAgain
+        ? TaskText.AskedAgainPill(t.Item, _clock)
+        : string.Empty;
+
     /// <summary>Quiet detail beside the badge ("Sam · today", plus "· Flagged again" if also flagged).</summary>
     public string AskedAgainDetail
     {
@@ -506,9 +515,9 @@ public sealed class NowViewModel : Observable
     /// <summary>Visual urgency of the current Now task based on due date or time elapsed since the ask.</summary>
     public TaskUrgency Urgency => _top is { } top ? TaskUrgencyClassifier.Of(top.Item, _clock) : TaskUrgency.None;
 
-    /// <summary>Why it's first. The requester weight ("×2") is left out when the nudge pill already speaks for it.</summary>
+    /// <summary>Unified metadata line (&lt;Due&gt; · &lt;Person&gt; · asked &lt;age&gt;). The requester weight ("×2") is left out when the nudge pill already speaks for it.</summary>
     public string Explanation => _top is null ? string.Empty
-        : TaskText.Card(ShowReply ? ReplyOffer.WithoutExplanation(_top.Explanation)
+        : TaskText.HeaderMeta(ShowReply ? ReplyOffer.WithoutExplanation(_top.Explanation)
                 : HasNudge ? Regex.Replace(_top.Explanation, @" \(×[^)]*\)", string.Empty) : _top.Explanation, _top.Item.Progress,
             _since.TryGetValue(_top.Item.Id, out var at) && at is { } when ? TaskText.Since(when, _clock) : null);
     /// <summary>The Now task's note: the whole text of a capture (the summary is one line of it). Null: none.</summary>

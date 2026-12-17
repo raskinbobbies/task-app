@@ -23,7 +23,7 @@ public class SectionSpacingTests
         {
             (plan, "Remaining today", "Plan.Schedule.Heading", new Thickness(0, 0, 0, 8)),
             (plan, "Won't fit today", "Plan.WontFit.Heading", new Thickness(0, 0, 0, 8)),
-            (plan, "Done today & wrap up", "Plan.WrapUp.Heading", new Thickness(0, 0, 0, 8)),
+            (plan, "Done today", "Plan.WrapUp.Heading", new Thickness(0, 0, 0, 8)),
             (week, "Done", "Week.Done.Heading", new Thickness(0, 0, 0, 8)),
             (week, "Slipped", "Week.Slipped.Heading", new Thickness(0, 0, 0, 8)),
             (week, "Who you owe", "Week.Owed.Heading", new Thickness(0, 0, 0, 8)),

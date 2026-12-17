@@ -26,8 +26,8 @@ public class ClickabilityXamlTests
     {
         var style = Style(Load("Styles/Controls.xaml"), key);
         var setters = Setters(style);
-        Assert.Equal("{DynamicResource Brush.ControlFill}", setters["Background"]);
-        Assert.Equal("{DynamicResource Brush.Line}", setters["BorderBrush"]);
+        Assert.Equal("{DynamicResource Brush.ButtonBg}", setters["Background"]);
+        Assert.Equal("{DynamicResource Brush.ButtonBorder}", setters["BorderBrush"]);
         Assert.Equal("{DynamicResource Brush.Ink}", setters["Foreground"]);
         Assert.Contains(style.Descendants(XName.Get("Setter", P)),
             s => (string?)s.Attribute("Property") == "BorderBrush" && (string?)s.Attribute("Value") == "{DynamicResource Brush.Stroke}");
@@ -37,8 +37,10 @@ public class ClickabilityXamlTests
     public void Derived_link_and_caption_styles_keep_expected_hierarchy_and_surfaces()
     {
         var doc = Load("Styles/Controls.xaml");
-        Assert.Equal("{StaticResource Button.Ghost}", (string?)Style(doc, "Button.Quiet").Attribute("BasedOn"));
-        Assert.Equal("{StaticResource Button.Ghost}", (string?)Style(doc, "Button.Icon").Attribute("BasedOn"));
+        Assert.Equal("{StaticResource Button.Subtle}", (string?)Style(doc, "Button.Quiet").Attribute("BasedOn"));
+        Assert.Equal("{StaticResource Button.Subtle}", (string?)Style(doc, "Button.Icon").Attribute("BasedOn"));
+        Assert.Equal("{StaticResource Button.Icon}", (string?)Style(doc, "Button.Icon.Danger").Attribute("BasedOn"));
+        Assert.Equal("{StaticResource Button.Subtle}", (string?)Style(doc, "Button.Subtle.Danger").Attribute("BasedOn"));
 
         var back = Style(doc, "Button.Back");
         var backSetters = Setters(back);

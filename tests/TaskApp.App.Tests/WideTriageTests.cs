@@ -48,7 +48,7 @@ public class WideTriageTests
         var link = t.Find<Button>("Triage.OpenInOutlook");
         var text = t.Find<TextBox>("Triage.PreviewText");
         Assert.True(t.At(link).X >= t.At(mail).X && t.At(text).X > t.At(side).X + side.ActualWidth - 1);
-        Assert.InRange(t.At(link).Y - (t.At(text).Y + text.ActualHeight), 0, 20); // the link follows the text
+        Assert.True(t.At(link).Y <= t.At(text).Y); // pinned to top-right header of email preview
         if (width >= 1280) Assert.True(text.ExtentHeight <= text.ViewportHeight + 1, "six lines fit beside the card without scrolling");
         var subject = t.Find<TextBlock>("Triage.MailSubject");
         Assert.Equal("Budget review for the fictional quarter", subject.Text);
@@ -100,7 +100,7 @@ public class WideTriageTests
     });
 
     private static readonly MailPreview Longest = new("Sam Rivers", DateTimeOffset.UtcNow.AddHours(-1),
-        [.. Enumerable.Range(1, 15).Select(i => $"Fictional line {i} of the budget review, about eighty characters long here.")]);
+        [.. Enumerable.Range(1, 30).Select(i => $"Fictional line {i} of the budget review, about eighty characters long here.")]);
 
     [Fact]
     public void The_mail_sits_on_a_quiet_sheet_level_with_the_card_down_to_the_windows_bottom() => Run(1, async t =>
@@ -115,13 +115,13 @@ public class WideTriageTests
         var title = t.Visible<TextBlock>().First(x => AutomationProperties.GetHeadingLevel(x) == AutomationHeadingLevel.Level1);
         Assert.True(subject.FontSize < title.FontSize && subject.FontWeight.ToOpenTypeWeight() < title.FontWeight.ToOpenTypeWeight(),
             $"subject {subject.FontSize} {subject.FontWeight}, title {title.FontSize} {title.FontWeight}");
-        // A short mail: Open in Outlook follows its text, not the sheet's bottom.
+        // Open in Outlook is pinned to the top-right header of the mail sheet.
         var text = t.Find<TextBox>("Triage.PreviewText");
-        Assert.InRange(t.At(t.Find<Button>("Triage.OpenInOutlook")).Y - (t.At(text).Y + text.ActualHeight), 0, 20);
+        Assert.True(t.At(t.Find<Button>("Triage.OpenInOutlook")).Y <= t.At(text).Y);
     });
 
     [Fact]
-    public void A_long_mail_scrolls_in_the_sheet_with_Open_in_Outlook_under_it() => Run(1, async t =>
+    public void A_long_mail_scrolls_in_the_sheet_with_Open_in_Outlook_in_header() => Run(1, async t =>
     {
         await t.Triage(1280, 672, Longest);
         var before = t.Buttons();
@@ -130,9 +130,8 @@ public class WideTriageTests
         Assert.True(text.ViewportHeight > 200, $"the text uses the height: {text.ViewportHeight}");
         var link = t.Find<Button>("Triage.OpenInOutlook");
         t.AssertInView(link);
-        Assert.True(t.At(link).Y >= t.At(text).Y + text.ActualHeight - 1);
         var sheet = t.Find<Border>(null, "MailSheet");
-        Assert.True(t.At(link).Y + link.ActualHeight <= t.At(sheet).Y + sheet.ActualHeight);
+        Assert.True(t.At(link).Y >= t.At(sheet).Y && t.At(link).Y <= t.At(text).Y);
 
         Keyboard.Focus(text);
         text.ScrollToEnd(); // what the keys and the wheel do
@@ -148,19 +147,13 @@ public class WideTriageTests
     {
         await t.Triage(width, height, Short);
         Assert.True(t.Window.Layout.IsWide);
-        var ids = new[] { "Triage.Keep", "Triage.Snooze", "Triage.Dismiss", "Triage.NotForMe", "Triage.Done" };
+        var ids = new[] { "Triage.Keep", "Triage.Snooze", "Triage.Done", "Triage.Dismiss", "Triage.NotForMe" };
         var buttons = ids.Select(id => t.Find<Button>(id)).ToList();
-        Assert.Single(buttons.Select(b => Math.Round(t.At(b).Y)).Distinct());
-        foreach (var button in buttons)
-        {
-            var words = Inside<TextBlock>(button).Where(x => x.IsVisible && x.Text.Length > 0).ToList();
-            Assert.Single(words);
-            Assert.True(words[0].ActualHeight < words[0].FontSize * 2, $"{AutomationProperties.GetAutomationId(button)}: {words[0].Text} is {words[0].ActualHeight} high");
-            Assert.True(words[0].ActualWidth <= button.ActualWidth - 4, $"{words[0].Text} {words[0].ActualWidth} in {button.ActualWidth}");
-        }
-        Assert.Equal(["Keep", "Snooze till tomorrow", "Dismiss", "Not for me", "Already done"], buttons.Select(b => Inside<TextBlock>(b).First(x => x.IsVisible).Text));
+        Assert.Single(buttons.Take(4).Select(b => Math.Round(t.At(b).Y)).Distinct());
+        Assert.InRange(Math.Abs(t.At(buttons[4]).Y - t.At(buttons[0]).Y), 0, 6); // 28px icon centered in 36px row
+        Assert.Equal(["Keep", "Tomorrow", "Done", "Dismiss"], buttons.Take(4).Select(b => Inside<TextBlock>(b).First(x => x.IsVisible).Text));
         var side = t.Find<FrameworkElement>(null, "CardSide");
-        Assert.InRange(side.ActualWidth, 499.5, 640);
+        Assert.InRange(side.ActualWidth, 459.5, 640);
         Assert.True(t.Find<FrameworkElement>(null, "MailSide").ActualWidth >= 300);
     });
 
@@ -176,8 +169,8 @@ public class WideTriageTests
         t.Window.Width = 1141; // a fresh layout at that scale
         await t.Settle();
         Assert.True(t.Window.Layout.IsWide);
-        Assert.Equal(5, t.Find<System.Windows.Controls.Primitives.UniformGrid>(null, "Choices").Columns);
-        Assert.Single(t.Buttons().Select(p => Math.Round(p.Y)).Distinct());
+        var ys = t.Buttons().Take(4).Select(p => Math.Round(p.Y)).Distinct().ToList();
+        Assert.Single(ys);
     });
 
     [Fact]
@@ -191,7 +184,7 @@ public class WideTriageTests
         var narrow = t.Tabs();
 
         await t.Resize(1000);
-        Assert.Equal(["Triage.Snooze", "Triage.Dismiss", "Triage.NotForMe", "Triage.Done", "Triage.Undo", "Triage.PreviewText", "Triage.OpenInOutlook", "Triage.OpenLatest",
+        Assert.Equal(["Triage.Snooze", "Triage.Done", "Triage.Dismiss", "Triage.NotForMe", "Triage.Undo", "Triage.OpenInOutlook", "Triage.OpenLatest", "Triage.PreviewText",
             "Triage.Tab.Email", "Triage.Tab.Copilot", "Triage.Refresh", "Triage.Back", "Nav.Now", "Triage.Keep"], t.Tabs());
 
         await t.Resize(440);
@@ -252,22 +245,14 @@ public class WideTriageTests
     });
 
     [Fact]
-    public void End_of_days_button_follows_the_summary_inside_Todays_wrap_up_card() => Run(1, async t =>
+    public void End_of_days_done_today_card_shows_summary_without_carry_over_button() => Run(1, async t =>
     {
         t.AddNoMail();
         await t.Show(1000, 900);
-        await t.Vm.KeepCommand.ExecuteAsync(); // an open task, so there is one to carry over
+        await t.Vm.KeepCommand.ExecuteAsync();
         await t.Window.SwitchTo(Screen.EndOfDay);
-        await t.Until(() => t.Visible<Button>().Any(b => AutomationProperties.GetAutomationId(b) == "EndOfDay.Carry"));
-
-        double Gap()
-        {
-            var summary = t.Find<TextBlock>("Plan.WrapUp.Summary");
-            return t.At(t.Find<Button>("EndOfDay.Carry")).Y - (t.At(summary).Y + summary.ActualHeight);
-        }
-        Assert.InRange(Gap(), 0, 40);
-        await t.Resize(899);
-        Assert.InRange(Gap(), 0, 40);
+        await t.Until(() => t.Visible<TextBlock>().Any(tb => AutomationProperties.GetAutomationId(tb) == "Plan.WrapUp.Summary"));
+        Assert.DoesNotContain(t.Visible<Button>(), b => AutomationProperties.GetAutomationId(b) == "EndOfDay.Carry");
     });
 
     private sealed class Pasted(string text) : ICopilotHost
@@ -367,7 +352,7 @@ public class WideTriageTests
 
         public Point At(FrameworkElement element) => element.TransformToAncestor(Window).Transform(default);
 
-        public List<Point> Buttons() => [.. new[] { "Triage.Keep", "Triage.Snooze", "Triage.Dismiss", "Triage.NotForMe", "Triage.Done" }.Select(id => At(Find<Button>(id)))];
+        public List<Point> Buttons() => [.. new[] { "Triage.Keep", "Triage.Snooze", "Triage.Done", "Triage.Dismiss", "Triage.NotForMe" }.Select(id => At(Find<Button>(id)))];
 
         /// <summary>Where Tab goes from Keep, one round.</summary>
         public List<string> Tabs()

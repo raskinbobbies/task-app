@@ -65,16 +65,16 @@ public class WideNowTests
         t.Add(4);
         await t.Show(1280, 800);
         var top = t.Vm.TopId!.Value;
-        var ids = new[] { "Now.Start", "Now.Done", "Now.DoneForNow", "Now.Tomorrow", "Now.NotForMe", "Now.More" };
+        var ids = new[] { "Now.Start", "Now.Done", "Now.Tomorrow", "Now.DoneForNow", "Now.NotForMe", "Now.More" };
         var buttons = ids.Select(id => t.Find<Button>(id)).ToList();
-        Assert.Equal("Tomorrow", buttons[3].Content);
-        Assert.Equal("Not for me", buttons[4].Content);
-        Assert.Same(t.Vm.SnoozeTomorrowCommand, buttons[3].Command);
+        Assert.Equal("Tomorrow", buttons[2].Content);
+        Assert.Null(buttons[4].Content); // compact Ban icon button
+        Assert.Same(t.Vm.SnoozeTomorrowCommand, buttons[2].Command);
         Assert.Same(t.Vm.NotMineCommand, buttons[4].Command);
-        Assert.Equal("Drop this task, mute future asks on this thread, and teach Task", buttons[4].ToolTip);
+        Assert.Equal("Not for me — drops task, mutes thread, teaches Qwen", buttons[4].ToolTip);
         Assert.Contains(t.Visible<Button>(), b => AutomationProperties.GetAutomationId(b) == "Now.More"); // the rest stays behind More
 
-        buttons[3].Command.Execute(null); // no menu, no day picker
+        buttons[2].Command.Execute(null); // no menu, no day picker
         await t.Until(() => t.Vm.TopId != top);
         Assert.Equal(TaskState.Snoozed, t.Store.Get(top)!.State);
         Assert.True(t.Store.Get(top)!.SnoozedUntil > DateTimeOffset.UtcNow);

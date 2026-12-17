@@ -62,6 +62,7 @@ public sealed class EndOfDayViewModel : Observable
     public int DoneCount => _doneCount;
     public int OpenCount => _openCount;
     public bool HasDone => Done.Count > 0;
+    public string DoneTodaySummary => _doneCount == 0 ? "Nothing finished yet today." : _doneCount == 1 ? "1 finished today." : $"{_doneCount} finished today.";
 
     /// <summary>"and 3 more", or empty.</summary>
     public string MoreDoneText => _doneCount > DoneShown ? $"and {_doneCount - DoneShown} more" : string.Empty;
@@ -246,7 +247,7 @@ public sealed class EndOfDayViewModel : Observable
 
     private void Show()
     {
-        foreach (var name in new[] { nameof(Summary), nameof(DoneCount), nameof(OpenCount), nameof(HasDone), nameof(MoreDoneText),
+        foreach (var name in new[] { nameof(Summary), nameof(DoneTodaySummary), nameof(DoneCount), nameof(OpenCount), nameof(HasDone), nameof(MoreDoneText),
                      nameof(HasMoreDone), nameof(HasSummary), nameof(CanCarryOver), nameof(CarryOverText), nameof(CloseIsMain), nameof(CanUndo) })
             Raise(name);
         RaiseCommands();
