@@ -80,6 +80,10 @@ If you use Microsoft 365 Copilot at work, **Ask Copilot** (right inside Triage a
 
 Morning triage in Task; during the day, press **Launch in Focus** in Task to open that task's workspace and email in [Focus](https://github.com/raskinbobbies/focus-app) over a local-only connection on your PC — optional and off by default in both apps. See [Using Focus and Task together](docs/FOCUS-AND-TASK.md).
 
+| 01 · From inbox noise to one calm workspace | 02 · Built for work laptops. Local by design. |
+| --- | --- |
+| [![Ad 1: From inbox noise to one calm workspace](docs/ads/task-focus-ad-workflow.png)](https://raw.githubusercontent.com/raskinbobbies/raskinbobbies.github.io/main/ads/task-focus-ad-workflow.mp4)<br>[▶ Watch 16s ad (MP4)](https://raw.githubusercontent.com/raskinbobbies/raskinbobbies.github.io/main/ads/task-focus-ad-workflow.mp4) | [![Ad 2: Built for work laptops. Local by design.](docs/ads/task-focus-ad-work-laptop.png)](https://raw.githubusercontent.com/raskinbobbies/raskinbobbies.github.io/main/ads/task-focus-ad-work-laptop.mp4)<br>[▶ Watch 16s ad (MP4)](https://raw.githubusercontent.com/raskinbobbies/raskinbobbies.github.io/main/ads/task-focus-ad-work-laptop.mp4) |
+
 ---
 
 ## How Task connects to Outlook (and why it respects company data policies)
