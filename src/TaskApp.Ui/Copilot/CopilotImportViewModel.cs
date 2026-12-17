@@ -195,7 +195,7 @@ public sealed class CopilotImportViewModel : Observable
         }
     }
 
-    public string CopyButtonLabel => _hasCopied ? "Copied ✓" : "1. Copy prompt";
+    public string CopyButtonLabel => _hasCopied ? "Copied ✓" : "Copy prompt";
 
     /// <summary>Whether the read-only prompt box is expanded. Collapsed by default and automatically collapsed on paste or reset.</summary>
     public bool ShowPromptText

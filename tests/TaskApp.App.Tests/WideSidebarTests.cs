@@ -41,17 +41,20 @@ public class WideSidebarTests
 
         Assert.Equal("Active", t.Nav("Nav.Now").Tag);
 
-        // Seven primary nav items (Now, Triage, Ask Copilot, All tasks, Waiting on, Contacts, This week),
+        // Seven primary nav items grouped by plain 1 px dividers (act today / browse & review / reference & tools),
         // plus bottom utility stack (Add task and Settings only).
         Assert.DoesNotContain(Descendants(t.Window).OfType<Button>(), b => AutomationProperties.GetAutomationId(b) is "Nav.AskedAgain" or "Nav.Plan");
-        Assert.Equal(["Nav.Now", "Nav.Triage", "Nav.Copilot", "Nav.AllTasks", "Nav.Waiting", "Nav.Contacts", "Nav.Week", "Nav.AddTask", "Nav.Settings"],
+        Assert.Equal(["Nav.Now", "Nav.Triage", "Nav.Waiting", "Nav.AllTasks", "Nav.Week", "Nav.Contacts", "Nav.Copilot", "Nav.AddTask", "Nav.Settings"],
             Descendants((DependencyObject)t.Window.FindName("Sidebar")).OfType<Button>()
                 .Select(AutomationProperties.GetAutomationId).Where(id => id.StartsWith("Nav.")));
         var navStack = (StackPanel)t.Nav("Nav.Now").Parent;
         Assert.Same(navStack, t.Nav("Nav.Triage").Parent);
         Assert.Same(navStack, t.Nav("Nav.Copilot").Parent);
         Assert.Equal(7, navStack.Children.OfType<Button>().Count());
-        Assert.DoesNotContain(navStack.Children.OfType<Border>(), _ => true);
+        var dividers = navStack.Children.OfType<Border>().ToList();
+        Assert.Equal(2, dividers.Count);
+        Assert.All(dividers, d => Assert.Equal(1.0, d.Height));
+        Assert.DoesNotContain(navStack.Children.OfType<TextBlock>(), _ => true);
         var utilityStack = (StackPanel)t.Nav("Nav.AddTask").Parent;
         Assert.Equal(["Nav.AddTask", "Nav.Settings"],
             utilityStack.Children.OfType<Button>().Select(AutomationProperties.GetAutomationId));

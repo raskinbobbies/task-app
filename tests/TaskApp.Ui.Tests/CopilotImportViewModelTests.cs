@@ -116,7 +116,7 @@ public class CopilotImportViewModelTests : IDisposable
         await vm.OpenAsync();
 
         Assert.False(vm.HasCopied);
-        Assert.Equal("1. Copy prompt", vm.CopyButtonLabel);
+        Assert.Equal("Copy prompt", vm.CopyButtonLabel);
         Assert.False(vm.ShowPromptText);
         Assert.Equal("Show prompt ▾", vm.PromptToggleLabel);
 
@@ -130,7 +130,7 @@ public class CopilotImportViewModelTests : IDisposable
         // Changing Since invalidates the copied prompt so Step 1 becomes primary again.
         vm.Since = new DateOnly(2025, 12, 5);
         Assert.False(vm.HasCopied);
-        Assert.Equal("1. Copy prompt", vm.CopyButtonLabel);
+        Assert.Equal("Copy prompt", vm.CopyButtonLabel);
 
         await vm.CopyCommand.ExecuteAsync();
         Assert.True(vm.HasCopied);

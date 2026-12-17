@@ -101,7 +101,7 @@ public class TriageLayoutTests
     {
         await t.Show(height, closed);
 
-        foreach (var id in new[] { "Triage.Keep", "Triage.Snooze", "Triage.Dismiss", "Triage.NotForMe", "Triage.Done" })
+        foreach (var id in new[] { "Triage.Keep", "Triage.Snooze", "Triage.Dismiss", "Triage.Done" })
             t.AssertInView(t.Find<Button>(id));
     });
 

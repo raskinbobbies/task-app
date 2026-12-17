@@ -144,5 +144,6 @@ public class UiStabilityTests
 
         Assert.False(vm.CanSetStatus);
         Assert.False(vm.SetStatusCommand.CanExecute(null));
+        Assert.False(vm.CanMore);
     }
 }

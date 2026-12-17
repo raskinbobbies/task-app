@@ -151,7 +151,7 @@
                                             ToolTip="Pick the first day Copilot looks at"/>
                                 </StackPanel>
                             </DockPanel>
-                            <!-- Row 2: 1. Copy prompt + 2. Paste reply side by side on the left (10 px gap), Show prompt right-aligned to Row 1. -->
+                            <!-- Row 2: Copy prompt + Paste reply side by side on the left (10 px gap), Show prompt right-aligned to Row 1. -->
                             <Grid>
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="Auto"/>
@@ -163,7 +163,7 @@
                                 <Button x:Name="CopyButton" Grid.Column="0" Style="{StaticResource CopyActionButton}" Content="{Binding CopyButtonLabel}"
                                         ui:ButtonIcon.Data="{StaticResource Icon.Copy}"
                                         Command="{Binding CopyCommand}" AutomationProperties.AutomationId="Copilot.Copy"/>
-                                <Button x:Name="PasteButton" Grid.Column="2" Style="{StaticResource PasteActionButton}" Content="2. Paste reply"
+                                <Button x:Name="PasteButton" Grid.Column="2" Style="{StaticResource PasteActionButton}" Content="Paste reply"
                                         ui:ButtonIcon.Data="{StaticResource Icon.ClipboardPaste}"
                                         Command="{Binding PasteCommand}" AutomationProperties.AutomationId="Copilot.Paste"
                                         ToolTip="Paste reply (Ctrl+V)"/>

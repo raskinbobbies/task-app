@@ -154,11 +154,11 @@ public class CopilotImportViewTests
         var iconStyle = (Style)Application.Current.FindResource("Button.Icon");
         var linkStyle = (Style)Application.Current.FindResource("Button.Link");
 
-        Assert.Equal("1. Copy prompt", view.CopyButton.Content);
+        Assert.Equal("Copy prompt", view.CopyButton.Content);
         Assert.Same(copyIcon, TaskApp.App.Controls.ButtonIcon.GetData(view.CopyButton));
 
         var paste = All<Button>(view).Single(b => AutomationProperties.GetAutomationId(b) == "Copilot.Paste");
-        Assert.Equal("2. Paste reply", paste.Content);
+        Assert.Equal("Paste reply", paste.Content);
         Assert.Same(pasteIcon, TaskApp.App.Controls.ButtonIcon.GetData(paste));
         Assert.Equal("Paste reply (Ctrl+V)", paste.ToolTip);
 

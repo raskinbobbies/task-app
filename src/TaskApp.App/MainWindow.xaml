@@ -141,20 +141,6 @@
                                 <TextBlock Text="Triage" VerticalAlignment="Center" TextWrapping="Wrap"/>
                             </DockPanel>
                         </Button>
-                        <Button x:Name="NavCopilot" Style="{StaticResource Nav.Item}" Click="OnNavCopilot"
-                                AutomationProperties.AutomationId="Nav.Copilot" AutomationProperties.Name="Ask Copilot">
-                            <DockPanel>
-                                <ui:Icon DockPanel.Dock="Left" Data="{StaticResource Icon.Sparkles}" Size="16" Margin="0,0,10,0" VerticalAlignment="Center"/>
-                                <TextBlock Text="Ask Copilot" VerticalAlignment="Center" TextWrapping="Wrap"/>
-                            </DockPanel>
-                        </Button>
-                        <Button x:Name="NavAllTasks" Style="{StaticResource Nav.Item}" Click="OnNavAllTasks"
-                                AutomationProperties.AutomationId="Nav.AllTasks" AutomationProperties.Name="All tasks">
-                            <DockPanel>
-                                <ui:Icon DockPanel.Dock="Left" Data="{StaticResource Icon.List}" Size="16" Margin="0,0,10,0" VerticalAlignment="Center"/>
-                                <TextBlock Text="All tasks" VerticalAlignment="Center" TextWrapping="Wrap"/>
-                            </DockPanel>
-                        </Button>
                         <Button x:Name="NavWaiting" Style="{StaticResource Nav.Item}" Click="OnNavWaiting"
                                 AutomationProperties.AutomationId="Nav.Waiting" AutomationProperties.Name="Waiting on">
                             <DockPanel>
@@ -165,11 +151,12 @@
                                 <TextBlock Text="Waiting on" VerticalAlignment="Center" TextWrapping="Wrap"/>
                             </DockPanel>
                         </Button>
-                        <Button x:Name="NavContacts" Style="{StaticResource Nav.Item}" Click="OnNavContacts"
-                                AutomationProperties.AutomationId="Nav.Contacts" AutomationProperties.Name="Contacts">
+                        <Border Height="1" Background="{DynamicResource Brush.Line}" Margin="8,6"/>
+                        <Button x:Name="NavAllTasks" Style="{StaticResource Nav.Item}" Click="OnNavAllTasks"
+                                AutomationProperties.AutomationId="Nav.AllTasks" AutomationProperties.Name="All tasks">
                             <DockPanel>
-                                <ui:Icon DockPanel.Dock="Left" Data="{StaticResource Icon.Users}" Size="16" Margin="0,0,10,0" VerticalAlignment="Center"/>
-                                <TextBlock Text="Contacts" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                                <ui:Icon DockPanel.Dock="Left" Data="{StaticResource Icon.List}" Size="16" Margin="0,0,10,0" VerticalAlignment="Center"/>
+                                <TextBlock Text="All tasks" VerticalAlignment="Center" TextWrapping="Wrap"/>
                             </DockPanel>
                         </Button>
                         <Button x:Name="NavWeek" Style="{StaticResource Nav.Item}" Click="OnNavWeek"
@@ -177,6 +164,21 @@
                             <DockPanel>
                                 <ui:Icon DockPanel.Dock="Left" Data="{StaticResource Icon.Calendar}" Size="16" Margin="0,0,10,0" VerticalAlignment="Center"/>
                                 <TextBlock Text="This week" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                            </DockPanel>
+                        </Button>
+                        <Border Height="1" Background="{DynamicResource Brush.Line}" Margin="8,6"/>
+                        <Button x:Name="NavContacts" Style="{StaticResource Nav.Item}" Click="OnNavContacts"
+                                AutomationProperties.AutomationId="Nav.Contacts" AutomationProperties.Name="Contacts">
+                            <DockPanel>
+                                <ui:Icon DockPanel.Dock="Left" Data="{StaticResource Icon.Users}" Size="16" Margin="0,0,10,0" VerticalAlignment="Center"/>
+                                <TextBlock Text="Contacts" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                            </DockPanel>
+                        </Button>
+                        <Button x:Name="NavCopilot" Style="{StaticResource Nav.Item}" Click="OnNavCopilot"
+                                AutomationProperties.AutomationId="Nav.Copilot" AutomationProperties.Name="Ask Copilot">
+                            <DockPanel>
+                                <ui:Icon DockPanel.Dock="Left" Data="{StaticResource Icon.Sparkles}" Size="16" Margin="0,0,10,0" VerticalAlignment="Center"/>
+                                <TextBlock Text="Ask Copilot" VerticalAlignment="Center" TextWrapping="Wrap"/>
                             </DockPanel>
                         </Button>
                     </StackPanel>

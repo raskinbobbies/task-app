@@ -151,6 +151,7 @@ public partial class TriageView : UserControl
 
     private void OnKey(object sender, KeyEventArgs e)
     {
+        if (e.IsRepeat) return;
         if (Vm is not { } vm) return;
         if (e.Key == Key.Z && Keyboard.Modifiers == ModifierKeys.Control) { vm.UndoCommand.Execute(null); e.Handled = true; return; }
         if (Keyboard.Modifiers != ModifierKeys.None) return;
@@ -164,7 +165,7 @@ public partial class TriageView : UserControl
         {
             case Key.K: vm.KeepCommand.Execute(null); break;
             case Key.S: vm.SnoozeCommand.Execute(null); break;
-            case Key.N: vm.NotForMeCommand.Execute(null); break;
+            case Key.N: vm.DismissCommand.Execute(null); break;
             case Key.D: vm.DoneCommand.Execute(null); break;
             case Key.G: vm.KeepGoingCommand.Execute(null); break;
             case Key.U: vm.UndoCommand.Execute(null); break;

@@ -10,21 +10,23 @@ public enum OnboardingTourScreen { Now, Waiting, AllTasks }
 public enum OnboardingSpotlightTarget
 {
     None,
-    TriageAndRefresh,
+    NavTriage,
     HeroDecisions,
-    RefreshButton,
     TodayPlan,
     AllTasks,
+    NavCopilot,
+    NavContacts,
+    NavAddTask,
 }
 
 /// <summary>
 /// First-run onboarding guide (and re-openable from Settings):
-/// a 5-stop live spotlight tour with real cutouts over the app screens, followed by 3 setup steps
+/// a 7-stop live spotlight tour with real cutouts over the app screens, followed by 3 setup steps
 /// (mail scan window with work-laptop time estimates, optional Focus pairing, and summary before starting the scan).
 /// </summary>
 public sealed class OnboardingViewModel : Observable
 {
-    public const int TotalTourStops = 5;
+    public const int TotalTourStops = 7;
     public const int TotalSetupSteps = 3;
     public const int TotalSteps = TotalTourStops + TotalSetupSteps;
     public const int DefaultLookbackDays = 7;
@@ -36,7 +38,7 @@ public sealed class OnboardingViewModel : Observable
         "Estimates are for a typical work laptop running local AI on CPU. Task runs quietly in the background while plugged in — you can start using it right away as tasks appear.";
 
     public const string FocusIntro =
-        "Focus is Task’s companion distraction-free workspace with a live task timer. Everything stays local on your PC.";
+        "Focus is Task’s companion workspace with an inline task timer. Turning on the local bridge in either app syncs it to the other automatically.";
 
     public const string FocusDetectedText = "Focus detected on this PC";
     public const string FocusNotRunningText = "Focus not running yet";
@@ -131,6 +133,8 @@ public sealed class OnboardingViewModel : Observable
     public bool IsTourStop3OrLater => _step >= 3;
     public bool IsTourStop4OrLater => _step >= 4;
     public bool IsTourStop5OrLater => _step >= 5;
+    public bool IsTourStop6OrLater => _step >= 6;
+    public bool IsTourStop7OrLater => _step >= 7;
 
     public bool IsSetupStep1 => _step == TotalTourStops + 1;
     public bool IsSetupStep2 => _step == TotalTourStops + 2;
@@ -143,37 +147,43 @@ public sealed class OnboardingViewModel : Observable
 
     public OnboardingTourScreen CurrentTourScreen => _step switch
     {
-        5 => OnboardingTourScreen.AllTasks,
+        4 => OnboardingTourScreen.AllTasks,
         _ => OnboardingTourScreen.Now,
     };
 
     public OnboardingSpotlightTarget CurrentSpotlightTarget => _step switch
     {
-        1 => OnboardingSpotlightTarget.TriageAndRefresh,
+        1 => OnboardingSpotlightTarget.NavTriage,
         2 => OnboardingSpotlightTarget.HeroDecisions,
-        3 => OnboardingSpotlightTarget.RefreshButton,
-        4 => OnboardingSpotlightTarget.TodayPlan,
-        5 => OnboardingSpotlightTarget.AllTasks,
+        3 => OnboardingSpotlightTarget.TodayPlan,
+        4 => OnboardingSpotlightTarget.AllTasks,
+        5 => OnboardingSpotlightTarget.NavCopilot,
+        6 => OnboardingSpotlightTarget.NavContacts,
+        7 => OnboardingSpotlightTarget.NavAddTask,
         _ => OnboardingSpotlightTarget.None,
     };
 
     public string TourTitle => _step switch
     {
-        1 => "Triage new asks",
-        2 => "Key actions & Not for me",
-        3 => "Manual Refresh (↻)",
-        4 => "Today’s plan & Meetings",
-        5 => "Waiting on & All tasks",
+        1 => "Triage & Refresh",
+        2 => "Now actions & Done ▾",
+        3 => "Today’s plan & Meetings",
+        4 => "All tasks, Merge & Categories",
+        5 => "Ask Copilot (Teams & transcripts)",
+        6 => "Contacts, Priority & Org Chart",
+        7 => "Capture from anywhere",
         _ => string.Empty,
     };
 
     public string TourBody => _step switch
     {
-        1 => "New Outlook asks land here. Click Review → to keep, defer, or drop them in seconds.",
-        2 => "Start, Done, Tomorrow, or Done for now.\n• Not for me (⊘) — drops & teaches Task to skip similar asks (future emails on the thread still arrive).\n• Dismiss (···) — drops once without changing learning.",
-        3 => "Task checks Outlook quietly in the background. Click ↻ anytime to sync Inbox & Sent right away.",
-        4 => "Calendar meetings appear as indigo blocks. Drag tasks up or down to reshape your day.",
-        5 => "Track who owes you a reply in Waiting on, or search and filter by category and contact in All tasks.",
+        1 => "New Outlook asks land in Triage. Use K (Keep), S (Tomorrow), D (Done), N (Dismiss), or O (Open in Outlook). Click ↻ or press F5 anytime to sync right away.",
+        2 => "Click Start (or Launch in Focus), Done, or Dismiss. Done never ignores future emails on the thread. Click the ▾ next to Done to pause with a progress note or move to Tomorrow. Use ⋯ for Draft a reply, Effort, or Status.",
+        3 => "Drag tasks (or Alt+Up/Down) around indigo meetings to reshape your day. After meetings, Task pops up a quick capture card with hold-Space voice-to-text (local Whisper), or click Prep / Actions on any meeting.",
+        4 => "Search with / or Ctrl+F, and check Waiting on for asks auto-tracked from Sent Items. Inside a task: click the top Category pill (local AI learns to auto-tag), use ⋯ → Fold into… to merge duplicate tasks, or click the thread icon for the latest reply.",
+        5 => "Local Outlook can't read Teams chats or meeting transcripts. Ask Copilot is an optional manual copy/paste bridge (Task never calls Copilot) that pulls proposed tasks and contact emails back into Task.",
+        6 => "Switch between List and a zoomable Org Chart Map, add searchable personal memos, and set a person's priority (Top, High, Normal, Low) to boost their tasks on Now.",
+        7 => "Global hotkeys work in any app (rebindable in Settings → Shortcuts): Ctrl+Alt+Space for a quick note, Ctrl+Alt+V from clipboard, and Win+Shift+A to OCR a screen region.",
         _ => string.Empty,
     };
 
@@ -308,6 +318,8 @@ public sealed class OnboardingViewModel : Observable
         Raise(nameof(IsTourStop3OrLater));
         Raise(nameof(IsTourStop4OrLater));
         Raise(nameof(IsTourStop5OrLater));
+        Raise(nameof(IsTourStop6OrLater));
+        Raise(nameof(IsTourStop7OrLater));
         Raise(nameof(IsSetupStep1));
         Raise(nameof(IsSetupStep2));
         Raise(nameof(IsSetupStep3));

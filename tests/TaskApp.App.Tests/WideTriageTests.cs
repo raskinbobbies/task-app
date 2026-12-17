@@ -40,9 +40,8 @@ public class WideTriageTests
         Assert.Equal(column, t.At(mail).X + mail.ActualWidth - 12 - t.At(side).X, 1.5);
         Assert.Equal(40 - 12, t.At(mail).X - t.At(side).X - side.ActualWidth, 1.5);
         Assert.DoesNotContain(t.Visible<Button>(), b => AutomationProperties.GetAutomationId(b) == "Triage.Back");
-        var eight = Math.Round(t.Window.ActualHeight * 0.08);
         var columnTop = t.At((FrameworkElement)t.Window.FindName("Column")).Y;
-        Assert.Equal(columnTop + eight, t.At(side).Y, 1.5);
+        Assert.Equal(columnTop + 12, t.At(side).Y, 1.5);
         var done = t.Find<Button>("Triage.Done");
         Assert.InRange(t.At(t.Find<Button>("Triage.Undo")).Y - (t.At(done).Y + done.ActualHeight), 12, 50); // under the card
         var link = t.Find<Button>("Triage.OpenInOutlook");
@@ -95,7 +94,7 @@ public class WideTriageTests
         await t.Vm.KeepCommand.ExecuteAsync();
         await t.Settle();
         Assert.True(t.Vm.HasStatus);
-        t.AssertInView([.. new[] { "Triage.Keep", "Triage.Snooze", "Triage.Dismiss", "Triage.NotForMe", "Triage.Done", "Triage.Undo" }.Select(id => t.Find<Button>(id)),
+        t.AssertInView([.. new[] { "Triage.Keep", "Triage.Snooze", "Triage.Dismiss", "Triage.Done", "Triage.Undo" }.Select(id => t.Find<Button>(id)),
             t.Visible<TextBlock>().Single(x => x.Text == t.Vm.Status), t.Visible<Button>().Single(b => "Try again".Equals(b.Content))]);
     });
 
@@ -115,9 +114,13 @@ public class WideTriageTests
         var title = t.Visible<TextBlock>().First(x => AutomationProperties.GetHeadingLevel(x) == AutomationHeadingLevel.Level1);
         Assert.True(subject.FontSize < title.FontSize && subject.FontWeight.ToOpenTypeWeight() < title.FontWeight.ToOpenTypeWeight(),
             $"subject {subject.FontSize} {subject.FontWeight}, title {title.FontSize} {title.FontWeight}");
-        // Open in Outlook is pinned to the top-right header of the mail sheet.
+        // Open in Outlook is pinned to the top-right header of the mail sheet, and Refresh is pinned to the top-right of the triage card.
         var text = t.Find<TextBox>("Triage.PreviewText");
         Assert.True(t.At(t.Find<Button>("Triage.OpenInOutlook")).Y <= t.At(text).Y);
+        var refresh = t.Find<Button>("Triage.Refresh");
+        Assert.True(t.At(refresh).Y >= t.At(card).Y && t.At(refresh).Y <= t.At(title).Y + title.ActualHeight);
+        Assert.True(t.At(refresh).X >= t.At(title).X + title.ActualWidth - 1);
+        Assert.True(t.At(refresh).X + refresh.ActualWidth <= t.At(card).X + card.ActualWidth);
     });
 
     [Fact]
@@ -143,15 +146,15 @@ public class WideTriageTests
     [Theory]
     [InlineData(1280, 672, 1)]
     [InlineData(1140, 600, 1)]
-    public void Each_buttons_words_stand_in_one_line_and_the_five_in_one_row(int width, int height, double textScale) => Run(textScale, async t =>
+    public void Each_buttons_words_stand_in_one_line_and_the_four_in_one_row(int width, int height, double textScale) => Run(textScale, async t =>
     {
         await t.Triage(width, height, Short);
         Assert.True(t.Window.Layout.IsWide);
-        var ids = new[] { "Triage.Keep", "Triage.Snooze", "Triage.Done", "Triage.Dismiss", "Triage.NotForMe" };
+        var ids = new[] { "Triage.Keep", "Triage.Snooze", "Triage.Done", "Triage.Dismiss" };
         var buttons = ids.Select(id => t.Find<Button>(id)).ToList();
-        Assert.Single(buttons.Take(4).Select(b => Math.Round(t.At(b).Y)).Distinct());
-        Assert.InRange(Math.Abs(t.At(buttons[4]).Y - t.At(buttons[0]).Y), 0, 6); // 28px icon centered in 36px row
-        Assert.Equal(["Keep", "Tomorrow", "Done", "Dismiss"], buttons.Take(4).Select(b => Inside<TextBlock>(b).First(x => x.IsVisible).Text));
+        Assert.Single(buttons.Select(b => Math.Round(t.At(b).Y)).Distinct());
+        Assert.Equal(["Keep", "Tomorrow", "Done", "Dismiss"], buttons.Select(b => Inside<TextBlock>(b).First(x => x.IsVisible).Text));
+        Assert.DoesNotContain(t.Visible<Button>(), b => AutomationProperties.GetAutomationId(b) == "Triage.NotForMe");
         var side = t.Find<FrameworkElement>(null, "CardSide");
         Assert.InRange(side.ActualWidth, 459.5, 640);
         Assert.True(t.Find<FrameworkElement>(null, "MailSide").ActualWidth >= 300);
@@ -184,8 +187,8 @@ public class WideTriageTests
         var narrow = t.Tabs();
 
         await t.Resize(1000);
-        Assert.Equal(["Triage.Snooze", "Triage.Done", "Triage.Dismiss", "Triage.NotForMe", "Triage.Undo", "Triage.OpenInOutlook", "Triage.OpenLatest", "Triage.PreviewText",
-            "Triage.Refresh", "Nav.Now", "Triage.Keep"], t.Tabs());
+        Assert.Equal(["Triage.Snooze", "Triage.Done", "Triage.Dismiss", "Triage.Undo", "Triage.OpenInOutlook", "Triage.OpenLatest", "Triage.PreviewText",
+            "Nav.Now", "Triage.Refresh", "Triage.Keep"], t.Tabs());
 
         await t.Resize(440);
         Assert.Equal(narrow, t.Tabs());
@@ -383,7 +386,7 @@ public class WideTriageTests
 
         public Point At(FrameworkElement element) => element.TransformToAncestor(Window).Transform(default);
 
-        public List<Point> Buttons() => [.. new[] { "Triage.Keep", "Triage.Snooze", "Triage.Done", "Triage.Dismiss", "Triage.NotForMe" }.Select(id => At(Find<Button>(id)))];
+        public List<Point> Buttons() => [.. new[] { "Triage.Keep", "Triage.Snooze", "Triage.Done", "Triage.Dismiss" }.Select(id => At(Find<Button>(id)))];
 
         /// <summary>Where Tab goes from Keep, one round.</summary>
         public List<string> Tabs()

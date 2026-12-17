@@ -64,12 +64,12 @@ public class NamesTests
         {
             ("Now.Start", "Start working (F)"), ("Now.Start.WithReply", "Start working (F)"),
             ("Now.KeepGoing", "Keep going (F or Enter)"), ("Detail.Start", "Start working"),
-            ("Now.NotForMe", "Not for me — drops this task and teaches Task to skip similar asks"),
-            ("Detail.NotForMe", "Not for me — drops this task and teaches Task to skip similar asks"),
+            ("Now.Dismiss", "Dismiss (N)"), ("Now.EndedDismiss", "Dismiss (N)"),
+            ("Now.DoneMore", "Pause or move to tomorrow"), ("Now.EndedDoneMore", "Pause or move to tomorrow"),
+            ("Detail.Dismiss", "Dismiss this task"), ("Detail.DoneMore", "Pause or move to tomorrow"),
             ("Triage.Undo", "Undo (U)"), ("Triage.OpenInOutlook", "Open in Outlook (O)"), ("Triage.Keep", "Keep (K or Enter)"),
             ("Triage.Snooze", "Snooze till tomorrow (S)"),
-            ("Triage.Dismiss", "Dismiss — drops this task without changing what Task learns"),
-            ("Triage.NotForMe", "Not for me — drops this task and teaches Task to skip similar asks"),
+            ("Triage.Dismiss", "Dismiss (N)"),
             ("Triage.Done", "Already done (D)"),
             ("Triage.KeepGoing", "Keep going (G)"),
             ("Copilot.Card.Dismiss", "Not for me"), ("Copilot.DismissRest", "Skip every task still waiting"),
@@ -89,8 +89,8 @@ public class NamesTests
 
         var rows = t.Menu(t.Window.NowView).Items.Cast<object>()
             .Select(i => i is MenuItem item ? (string)item.Header : (string?)((Separator)i).Tag ?? "---").ToList();
-        Assert.Equal(["---", "Add update…", "Draft a reply…", "---", "Dismiss", "Not for me"], rows.TakeLast(6));
-        Assert.Equal("Set status", rows[rows.FindLastIndex(rows.Count - 7, r => r == "---") + 1]);
+        Assert.Equal(["---", "Add update…", "Draft a reply…"], rows.TakeLast(3));
+        Assert.Equal("Set status", rows[rows.FindLastIndex(rows.Count - 4, r => r == "---") + 1]);
     });
 
     [SkippableTheory]

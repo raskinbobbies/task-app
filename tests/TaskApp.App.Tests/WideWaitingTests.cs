@@ -24,11 +24,12 @@ public class WideWaitingTests
         Assert.StartsWith("Waiting on Sam Rivers · asked ", t.Find<TextBlock>("Detail.Meta").Text);
         Assert.DoesNotContain("Detail.Status", Ids(t));
         Assert.DoesNotContain("Detail.OpenTaskMail", Ids(t));
+        Assert.DoesNotContain("Detail.More", Ids(t));
         Assert.Equal(["Detail.Chase"], Primaries(t)); // Add is Secondary here
         Assert.Equal("Done waiting on Confirm the catering numbers", AutomationProperties.GetName(t.Find<Button>("Detail.Done")));
         Assert.All(OnAsk, id => Assert.Contains("Confirm the catering numbers", AutomationProperties.GetName(t.Find<Button>(id))));
         Keyboard.Focus(Row(t, 0)); // the Waiting on tab has no "Include done and dropped" to stand on
-        Assert.Equal(["Detail.Waiting.OpenLatest", "Detail.Ask", "Detail.More", "Detail.Category", "Detail.Chase", "Detail.StillWaiting", "Detail.Done", "Detail.Drop", "Detail.Comment"], Tabs(t, 9));
+        Assert.Equal(["Detail.Waiting.OpenLatest", "Detail.Ask", "Detail.Category", "Detail.Chase", "Detail.StillWaiting", "Detail.Done", "Detail.Drop", "Detail.Comment"], Tabs(t, 8));
 
         await Select(t, t.AllTasks.Rows[0].Id);
         Assert.DoesNotContain(Ids(t), id => id is "Detail.Chase" or "Detail.StillWaiting" or "Detail.Drop");

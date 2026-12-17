@@ -11,11 +11,11 @@
              Focusable="False">
     <!--
       Keys (only while the window is active and no text box has focus; NowViewModel.MapKey decides):
-      Enter starts the focused button. F = launch in Focus / keep going, D = done, S or M = More (another day, effort, status, reply), N = not for me, Q = quick wins first, T = triage, L = all tasks, U = undo, R = try again, A = add a task (empty card).
+      Enter starts the focused button. F = launch in Focus / keep going, D = done, S or M = More (another day, effort, status, reply), N = dismiss, Q = quick wins first, T = triage, L = all tasks, U = undo, R = try again, A = add a task (empty card).
       On a waiting card (F7): C = chase (opens the sent mail), W = still waiting, D = done, N = drop; F, S and M do nothing. Esc closes an
       open menu, else hides the window. Tab starts on the card's actions, then the status lines (StatusView), the header,
       then the footer. Wide, the page fills a single raised workspace canvas with a centered column under a top bar
-      ("Now", Quick wins, Refresh, menu): at the left the hero task block (Start, Done, Done for now, Tomorrow, Not for me, More),
+      ("Now", Quick wins, Refresh, menu): at the left the hero task block (Start, Done split button, Dismiss, More),
       with Done today and the wrap-up under it; at the right Today's plan (meetings, task slots, Won't fit, Copy day plan).
       Those are PlanViews (one side each) on PlanViewModel: after the card's actions in the Tab order, and the card's keys
       don't act while one has focus. F5 checks for new mail now (the header's Refresh).
@@ -72,7 +72,7 @@
                     <Border x:Name="TriageLinkHost" Margin="0,0,4,0" VerticalAlignment="Center">
                         <Button x:Name="TriageButton" Style="{StaticResource Button.Link}" ui:ButtonIcon.Data="{StaticResource Icon.Inbox}"
                                 AutomationProperties.AutomationId="Header.Triage"
-                                Command="{Binding OpenTriageCommand}" Content="{Binding TriageText}" ToolTip="Triage &amp; Ask Copilot (T)"
+                                Command="{Binding OpenTriageCommand}" Content="{Binding TriageText}" ToolTip="Triage (T)"
                                 Visibility="{Binding ShowTriageLink, Converter={StaticResource Show}}"
                                 AutomationProperties.Name="{Binding TriageSpoken}"/>
                     </Border>
@@ -419,15 +419,14 @@
                                 <Button AutomationProperties.AutomationId="Now.Start.WithReply" Style="{StaticResource Start.Secondary}" Content="{Binding StartButtonText}" ToolTip="{Binding StartButtonToolTip}"
                                         Command="{Binding StartFocusCommand}"/>
                             </Grid>
-                            <Button Style="{StaticResource Button.Ghost}" AutomationProperties.AutomationId="Now.Done" Content="Done" ToolTip="Done (D)" Command="{Binding DoneCommand}" Margin="0,0,6,6"/>
-                            <Button Style="{StaticResource Button.Ghost}" AutomationProperties.AutomationId="Now.Tomorrow" Content="Tomorrow" ToolTip="Snooze to tomorrow morning"
-                                    Command="{Binding SnoozeTomorrowCommand}" Margin="0,0,6,6" AutomationProperties.Name="Tomorrow: snooze this task until tomorrow morning"/>
-                            <Button Style="{StaticResource Button.Subtle}" AutomationProperties.AutomationId="Now.DoneForNow" Content="Done for now" ToolTip="Save progress and shift this task" Command="{Binding DoneForNow.ToggleCommand}" Margin="0,0,6,6"/>
-                            <Button Style="{StaticResource Button.Icon.Danger}" AutomationProperties.AutomationId="Now.NotForMe"
-                                    ui:ButtonIcon.Data="{StaticResource Icon.Ban}" VerticalAlignment="Center"
-                                    ToolTip="Not for me — drops this task and teaches Task to skip similar asks"
-                                    AutomationProperties.Name="Not for me"
-                                    Command="{Binding NotMineCommand}" Margin="0,0,6,6"/>
+                            <StackPanel Orientation="Horizontal" Margin="0,0,6,6">
+                                <Button Style="{StaticResource Button.Split.Ghost.Left}" AutomationProperties.AutomationId="Now.Done" Content="Done" ToolTip="Done (D)" Command="{Binding DoneCommand}"/>
+                                <Button Style="{StaticResource Button.Split.Ghost.Right}" AutomationProperties.AutomationId="Now.DoneMore" Click="OnDoneMoreClick"
+                                        ToolTip="Pause or move to tomorrow" AutomationProperties.Name="More Done options"/>
+                            </StackPanel>
+                            <Button Style="{StaticResource Button.Subtle}" AutomationProperties.AutomationId="Now.Dismiss" Content="Dismiss"
+                                    ToolTip="Dismiss (N)" AutomationProperties.Name="Dismiss"
+                                    Command="{Binding DismissCommand}" Margin="0,0,6,6"/>
                             <Button Style="{StaticResource Button.Icon}" AutomationProperties.AutomationId="Now.More"
                                     ui:ButtonIcon.Data="{StaticResource Icon.More}" VerticalAlignment="Center"
                                     ToolTip="Another day, effort, status or a reply (S or M)" Click="OnMoreClick" Margin="0,0,6,6"
@@ -509,8 +508,14 @@
                         <ProgressBar Style="{StaticResource Progress}" Value="{Binding FocusProgress, Mode=OneWay}" Margin="0,8,0,0"
                                      AutomationProperties.Name="Focus progress"/>
                         <WrapPanel Margin="0,20,0,-6">
-                            <Button x:Name="RunningDone" AutomationProperties.AutomationId="Now.RunningDone" Style="{StaticResource Button.Primary}" Content="Done" ui:ButtonIcon.Data="{StaticResource Icon.Check}" ToolTip="Done (D)" Command="{Binding DoneCommand}" Margin="0,0,6,6"/>
-                            <Button Style="{StaticResource Button.Subtle}" AutomationProperties.AutomationId="Now.RunningDoneForNow" Content="Done for now" ToolTip="Save progress and shift this task" Command="{Binding DoneForNow.ToggleCommand}" Margin="0,0,6,6"/>
+                            <StackPanel Orientation="Horizontal" Margin="0,0,6,6">
+                                <Button x:Name="RunningDone" AutomationProperties.AutomationId="Now.RunningDone" Style="{StaticResource Button.Split.Primary.Left}" Content="Done" ui:ButtonIcon.Data="{StaticResource Icon.Check}" ToolTip="Done (D)" Command="{Binding DoneCommand}"/>
+                                <Border Width="1" Background="{DynamicResource Brush.Accent}" SnapsToDevicePixels="True" IsHitTestVisible="False">
+                                    <Border Background="{DynamicResource Brush.AccentInk}" Opacity="0.25" Margin="0,6"/>
+                                </Border>
+                                <Button Style="{StaticResource Button.Split.Primary.Right}" AutomationProperties.AutomationId="Now.RunningDoneMore" Click="OnRunningDoneMoreClick"
+                                        ToolTip="Pause &amp; pick up later" AutomationProperties.Name="More Done options"/>
+                            </StackPanel>
                             <Button Style="{StaticResource Button.Ghost}" Content="Stop timer" AutomationProperties.AutomationId="Now.StopTimer" Command="{Binding StopFocusCommand}" Margin="0,0,6,6"/>
                         </WrapPanel>
                         <TextBlock Style="{StaticResource Text.Hint}" Text="{Binding FocusMessage}" Margin="0,12,0,0" TextWrapping="Wrap"
@@ -525,15 +530,14 @@
                         <WrapPanel Margin="0,20,0,-6">
                             <Button x:Name="KeepGoing" AutomationProperties.AutomationId="Now.KeepGoing" Style="{StaticResource Button.Primary}" Content="Keep going" ui:ButtonIcon.Data="{StaticResource Icon.Play}" ToolTip="Keep going (F or Enter)"
                                     Command="{Binding KeepGoingCommand}" IsDefault="{Binding KeepGoingIsDefault}" Margin="0,0,6,6"/>
-                            <Button Style="{StaticResource Button.Ghost}" AutomationProperties.AutomationId="Now.EndedDone" Content="Done" ToolTip="Done (D)" Command="{Binding DoneCommand}" Margin="0,0,6,6"/>
-                            <Button Style="{StaticResource Button.Ghost}" AutomationProperties.AutomationId="Now.EndedTomorrow" Content="Tomorrow" ToolTip="Snooze to tomorrow morning"
-                                    Command="{Binding SnoozeTomorrowCommand}" Margin="0,0,6,6" AutomationProperties.Name="Tomorrow: snooze this task until tomorrow morning"/>
-                            <Button Style="{StaticResource Button.Subtle}" AutomationProperties.AutomationId="Now.EndedDoneForNow" Content="Done for now" ToolTip="Save progress and shift this task" Command="{Binding DoneForNow.ToggleCommand}" Margin="0,0,6,6"/>
-                            <Button Style="{StaticResource Button.Icon.Danger}" AutomationProperties.AutomationId="Now.EndedNotForMe"
-                                    ui:ButtonIcon.Data="{StaticResource Icon.Ban}" VerticalAlignment="Center"
-                                    ToolTip="Not for me — drops this task and teaches Task to skip similar asks"
-                                    AutomationProperties.Name="Not for me"
-                                    Command="{Binding NotMineCommand}" Margin="0,0,6,6"/>
+                            <StackPanel Orientation="Horizontal" Margin="0,0,6,6">
+                                <Button Style="{StaticResource Button.Split.Ghost.Left}" AutomationProperties.AutomationId="Now.EndedDone" Content="Done" ToolTip="Done (D)" Command="{Binding DoneCommand}"/>
+                                <Button Style="{StaticResource Button.Split.Ghost.Right}" AutomationProperties.AutomationId="Now.EndedDoneMore" Click="OnEndedDoneMoreClick"
+                                        ToolTip="Pause or move to tomorrow" AutomationProperties.Name="More Done options"/>
+                            </StackPanel>
+                            <Button Style="{StaticResource Button.Subtle}" AutomationProperties.AutomationId="Now.EndedDismiss" Content="Dismiss"
+                                    ToolTip="Dismiss (N)" AutomationProperties.Name="Dismiss"
+                                    Command="{Binding DismissCommand}" Margin="0,0,6,6"/>
                             <Button Style="{StaticResource Button.Icon}" AutomationProperties.AutomationId="Now.EndedMore"
                                     ui:ButtonIcon.Data="{StaticResource Icon.More}" VerticalAlignment="Center"
                                     ToolTip="Another day, effort, status or a reply (S or M)" Click="OnMoreClick" Margin="0,0,6,6"

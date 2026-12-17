@@ -409,7 +409,7 @@
                         <Button Style="{StaticResource Button.Ghost}" Content="Still waiting" Margin="0,0,6,6" ToolTip="Ask again in two working days" Click="OnRowActionClick"
                                 Command="{Binding StillWaitingCommand}" Visibility="{Binding IsOpenAsk, Converter={StaticResource Show}}"
                                 AutomationProperties.Name="{Binding Row.StillWaitingName}" AutomationProperties.AutomationId="Detail.StillWaiting"/>
-                        <!-- Open owed task: Start / Launch in Focus (Primary), Done (Ghost), Done for now (Subtle), Not for me (Subtle.Danger). -->
+                        <!-- Open owed task: Start / Launch in Focus (Primary), Done split button (Ghost), Dismiss (Subtle). -->
                         <Button x:Name="StartButton" Style="{StaticResource Start.Primary}" Content="{Binding StartButtonText}" Margin="0,0,6,6"
                                 ui:ButtonIcon.Data="{StaticResource Icon.Play}" ToolTip="{Binding StartButtonToolTip}"
                                 Command="{Binding StartCommand}"
@@ -418,18 +418,33 @@
                                 ui:ButtonIcon.Data="{StaticResource Icon.Play}" ToolTip="{Binding StartButtonToolTip}"
                                 Command="{Binding StartCommand}"
                                 AutomationProperties.Name="{Binding StartButtonText}" AutomationProperties.AutomationId="Detail.Start.WithProposal"/>
-                        <Button Style="{StaticResource Button.Ghost}" Content="Done" Margin="0,0,6,6" PreviewMouseLeftButtonDown="OnDoneMouseDown"
-                                Command="{Binding DoneCommand}" Visibility="{Binding CanDone, Converter={StaticResource Show}}"
-                                ToolTip="Mark this task done" AutomationProperties.Name="{Binding DoneName}"
-                                AutomationProperties.AutomationId="Detail.Done"/>
-                        <Button Style="{StaticResource Button.Subtle}" Content="Done for now" Margin="0,0,6,6"
-                                Command="{Binding DoneForNow.ToggleCommand}" Visibility="{Binding CanDoneForNow, Converter={StaticResource Show}}"
-                                ToolTip="Save progress and shift this task"
-                                AutomationProperties.Name="Done for now" AutomationProperties.AutomationId="Detail.DoneForNow"/>
-                        <Button Style="{StaticResource Button.Subtle.Danger}" Content="Not for me" Margin="0,0,6,6"
-                                Command="{Binding NotForMeCommand}" Visibility="{Binding CanNotForMe, Converter={StaticResource Show}}"
-                                ToolTip="Not for me — drops this task and teaches Task to skip similar asks"
-                                AutomationProperties.Name="Not for me" AutomationProperties.AutomationId="Detail.NotForMe"/>
+                        <StackPanel Orientation="Horizontal" Margin="0,0,6,6" Visibility="{Binding CanDone, Converter={StaticResource Show}}">
+                            <Button PreviewMouseLeftButtonDown="OnDoneMouseDown" Content="Done" Command="{Binding DoneCommand}"
+                                    ToolTip="Mark this task done" AutomationProperties.Name="{Binding DoneName}"
+                                    AutomationProperties.AutomationId="Detail.Done">
+                                <Button.Style>
+                                    <Style TargetType="Button" BasedOn="{StaticResource Button.Ghost}">
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding CanDoneForNow}" Value="True">
+                                                <Setter Property="ui:ButtonIcon.CornerRadius" Value="8,0,0,8"/>
+                                                <Setter Property="Padding" Value="12,8,10,8"/>
+                                            </DataTrigger>
+                                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                                <Setter Property="Panel.ZIndex" Value="1"/>
+                                            </Trigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Button.Style>
+                            </Button>
+                            <Button x:Name="DoneMoreButton" Style="{StaticResource Button.Split.Ghost.Right}" Click="OnDoneMoreClick"
+                                    Visibility="{Binding CanDoneForNow, Converter={StaticResource Show}}"
+                                    ToolTip="Pause or move to tomorrow" AutomationProperties.Name="More Done options"
+                                    AutomationProperties.AutomationId="Detail.DoneMore"/>
+                        </StackPanel>
+                        <Button Style="{StaticResource Button.Subtle}" Content="Dismiss" Margin="0,0,6,6"
+                                Command="{Binding DismissCommand}" Visibility="{Binding CanDismiss, Converter={StaticResource Show}}"
+                                ToolTip="Dismiss this task"
+                                AutomationProperties.Name="Dismiss" AutomationProperties.AutomationId="Detail.Dismiss"/>
                         <Button Style="{StaticResource Button.Subtle.Danger}" Content="Drop" Margin="0,0,6,6" ToolTip="Stop waiting for an answer"
                                 Command="{Binding DropCommand}" Visibility="{Binding IsOpenAsk, Converter={StaticResource Show}}"
                                 AutomationProperties.Name="{Binding Row.DropName}" AutomationProperties.AutomationId="Detail.Drop"/>

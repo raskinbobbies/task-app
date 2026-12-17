@@ -79,6 +79,9 @@ public sealed partial class TaskService(TaskStore store, CoreOptions options, Ti
         remove => store.TaskCreated -= value;
     }
 
+    /// <summary>The clock this service uses for all timestamps and snooze/morning calculations.</summary>
+    public TimeProvider Clock => clock;
+
     /// <summary>Setting it updates the owner contact when the owner's name, aliases or addresses changed.</summary>
     public CoreOptions Options
     {

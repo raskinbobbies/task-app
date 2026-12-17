@@ -137,7 +137,9 @@ public sealed class NowViewModel : Observable
         OpenLatestWaitingCommand = new AsyncCommand(OpenLatestWaiting, () => !_acting && CanChase);
         StillWaitingCommand = new AsyncCommand(() => Act((s, id) => s.StillWaiting(id), "Still waiting", keepFocus: true), () => !_acting && ShowCard && IsWaiting);
         SnoozeCommand = new AsyncCommand(p => Snooze(p as SnoozeChoice), () => !_acting && ShowCard && !IsWaiting);
-        SnoozeTomorrowCommand = new AsyncCommand(() => SnoozeToDay(FirstPickableDay), () => !_acting && ShowCard && !IsWaiting);
+        SnoozeTomorrowCommand = new AsyncCommand(
+            () => Snooze(new SnoozeChoice("Tomorrow", SnoozeTimes.NextWorkdayMorning(_clock.GetUtcNow(), _core.Service.Options.MorningHour, _clock.LocalTimeZone))),
+            () => !_acting && ShowCard && !IsWaiting);
         SetEffortCommand = new AsyncCommand(p => SetEffort(p as EffortChoice), () => !_acting && ShowCard && !IsWaiting);
         OpenTriageCommand = new AsyncCommand(() => { TriageRequested?.Invoke(); return Task.CompletedTask; });
         UndoCommand = new AsyncCommand(Undo, () => !_acting && _undo is not null);
@@ -868,7 +870,9 @@ public sealed class NowViewModel : Observable
         var choices = new List<SnoozeChoice>();
         if (SnoozeTimes.LaterToday(_clock.GetUtcNow(), _clock.LocalTimeZone) is { } later)
             choices.Add(new($"Later today · {later:HH:mm}", later));
-        choices.Add(new(MorningIsToday() ? "This morning" : "Tomorrow morning", null));
+        choices.Add(MorningIsToday()
+            ? new("This morning", null)
+            : new("Tomorrow morning", SnoozeTimes.NextWorkdayMorning(_clock.GetUtcNow(), _core.Service.Options.MorningHour, _clock.LocalTimeZone)));
         return choices;
     }
 

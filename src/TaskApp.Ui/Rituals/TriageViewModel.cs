@@ -47,7 +47,7 @@ public sealed class TriageViewModel : Observable
     public TriageViewModel(CoreGateway core, TimeProvider? clock = null)
     {
         _core = core;
-        _clock = clock ?? TimeProvider.System;
+        _clock = clock ?? core.Service.Clock;
         _mail = new MailPreviewViewModel("triage", _clock);
         _mail.PropertyChanged += (_, e) => Raise(e.PropertyName); // the same names, gated on the card below
         // One shared gate: K then S before Core answers must not apply two decisions to one task.
@@ -167,7 +167,7 @@ public sealed class TriageViewModel : Observable
     public bool ShowsStopHint => HasCurrent || IsPaused;
 
     /// <summary>The bottom hint: the card's keys, or just Esc while paused (the card's keys do nothing then).</summary>
-    public string KeyHint => HasCurrent ? "K keep · S snooze · D done · N not for me · Esc stop" : "Esc to stop";
+    public string KeyHint => HasCurrent ? "K keep · S snooze · D done · N dismiss · Esc stop" : "Esc to stop";
 
     public TaskItem? Current => HasCurrent ? _items[_pos] : null;
     public string Summary => Current?.Summary ?? string.Empty;
@@ -299,7 +299,7 @@ public sealed class TriageViewModel : Observable
                 _ = decision switch
                 {
                     TriageDecision.Keep => s.Keep(id),
-                    TriageDecision.Snooze => s.SnoozeUntilTomorrowMorning(id),
+                    TriageDecision.Snooze => s.Snooze(id, SnoozeTimes.NextWorkdayMorning(_clock.GetUtcNow(), s.Options.MorningHour, _clock.LocalTimeZone)),
                     TriageDecision.Dismiss => s.Drop(id),
                     TriageDecision.Done => s.Done(id),
                     _ => s.NotMine(id),

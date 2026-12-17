@@ -219,7 +219,7 @@
     </UserControl.Resources>
 
     <Grid>
-        <!-- Live 5-stop Spotlight Tour with real cutout mask + accent ring over the actual app screens -->
+        <!-- Live 7-stop Spotlight Tour with real cutout mask + accent ring over the actual app screens -->
         <Grid Visibility="{Binding IsTourActive, Converter={StaticResource BoolVisible}}" AutomationProperties.AutomationId="Onboarding.Tour">
             <!-- Transparent hit-test shield blocks clicks inside the cutout hole from reaching background controls. -->
             <Border Background="Transparent" IsHitTestVisible="True"/>
@@ -246,6 +246,8 @@
                                     <ColumnDefinition Width="*"/><ColumnDefinition Width="6"/>
                                     <ColumnDefinition Width="*"/><ColumnDefinition Width="6"/>
                                     <ColumnDefinition Width="*"/><ColumnDefinition Width="6"/>
+                                    <ColumnDefinition Width="*"/><ColumnDefinition Width="6"/>
+                                    <ColumnDefinition Width="*"/><ColumnDefinition Width="6"/>
                                     <ColumnDefinition Width="*"/>
                                 </Grid.ColumnDefinitions>
                                 <Border Grid.Column="0" Style="{StaticResource Onboarding.StepBar}" Tag="True"/>
@@ -253,6 +255,8 @@
                                 <Border Grid.Column="4" Style="{StaticResource Onboarding.StepBar}" Tag="{Binding IsTourStop3OrLater}"/>
                                 <Border Grid.Column="6" Style="{StaticResource Onboarding.StepBar}" Tag="{Binding IsTourStop4OrLater}"/>
                                 <Border Grid.Column="8" Style="{StaticResource Onboarding.StepBar}" Tag="{Binding IsTourStop5OrLater}"/>
+                                <Border Grid.Column="10" Style="{StaticResource Onboarding.StepBar}" Tag="{Binding IsTourStop6OrLater}"/>
+                                <Border Grid.Column="12" Style="{StaticResource Onboarding.StepBar}" Tag="{Binding IsTourStop7OrLater}"/>
                             </Grid>
 
                             <TextBlock Style="{StaticResource Text.Subtitle}" FontWeight="SemiBold" Text="{Binding TourTitle}"

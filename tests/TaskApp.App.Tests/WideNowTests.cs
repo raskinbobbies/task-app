@@ -94,31 +94,56 @@ public class WideNowTests
     });
 
     [Fact]
-    public void Tomorrow_and_Not_for_me_are_on_the_card_beside_More_and_act_in_one_click() => Run(async t =>
+    public void Done_split_button_and_Dismiss_are_on_the_card_beside_More_and_act_cleanly() => Run(async t =>
     {
         t.Add(4);
         await t.Show(1280, 800);
         var top = t.Vm.TopId!.Value;
-        var ids = new[] { "Now.Start", "Now.Done", "Now.Tomorrow", "Now.DoneForNow", "Now.NotForMe", "Now.More" };
+        var ids = new[] { "Now.Start", "Now.Done", "Now.DoneMore", "Now.Dismiss", "Now.More" };
         var buttons = ids.Select(id => t.Find<Button>(id)).ToList();
-        Assert.Equal("Tomorrow", buttons[2].Content);
-        Assert.Null(buttons[4].Content); // compact Ban icon button
-        Assert.Same(t.Vm.SnoozeTomorrowCommand, buttons[2].Command);
-        Assert.Same(t.Vm.NotMineCommand, buttons[4].Command);
-        Assert.Equal("Not for me — drops this task and teaches Task to skip similar asks", buttons[4].ToolTip);
-        Assert.Contains(t.Visible<Button>(), b => AutomationProperties.GetAutomationId(b) == "Now.More"); // the rest stays behind More
+        Assert.Equal("Done", buttons[1].Content);
+        Assert.Null(buttons[2].Content); // compact chevron split trigger
+        Assert.Equal("Dismiss", buttons[3].Content);
+        Assert.Same(t.Vm.DoneCommand, buttons[1].Command);
+        Assert.Same(t.Vm.DismissCommand, buttons[3].Command);
+        Assert.Equal("Dismiss (N)", buttons[3].ToolTip);
+        Assert.DoesNotContain(t.Visible<Button>(), b => AutomationProperties.GetAutomationId(b) == "Now.NotForMe");
+        Assert.DoesNotContain(t.Visible<Button>(), b => AutomationProperties.GetAutomationId(b) == "Now.Tomorrow");
+        Assert.DoesNotContain(t.Visible<Button>(), b => AutomationProperties.GetAutomationId(b) == "Now.DoneForNow");
 
-        buttons[2].Command.Execute(null); // no menu, no day picker
+        // Left half of Done split button marks Done in 1 click.
+        buttons[1].Command.Execute(null);
         await t.Until(() => t.Vm.TopId != top);
-        Assert.Equal(TaskState.Snoozed, t.Store.Get(top)!.State);
-        Assert.True(t.Store.Get(top)!.SnoozedUntil > DateTimeOffset.UtcNow);
-        Assert.Equal(DateOnly.FromDateTime(DateTime.Now).AddDays(1), t.Vm.FirstPickableDay);
+        Assert.Equal(TaskState.Done, t.Store.Get(top)!.State);
         Assert.True(t.Vm.HasUndo);
 
-        var next = t.Vm.TopId!.Value;
-        t.Find<Button>("Now.NotForMe").Command.Execute(null);
-        await t.Until(() => t.Vm.TopId != next);
-        Assert.Equal(TaskState.Dropped, t.Store.Get(next)!.State);
+        // Right half opens menu with Pause & pick up later… and Tomorrow.
+        var second = t.Vm.TopId!.Value;
+        buttons[2].RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        var menuField = typeof(TaskApp.App.Now.NowView).GetField("_doneMenu", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+        var menu = Assert.IsType<ContextMenu>(menuField.GetValue(t.Window.NowView));
+        try
+        {
+            var items = menu.Items.OfType<MenuItem>().ToList();
+            Assert.Equal(["Pause & pick up later…", "Tomorrow"], items.Select(i => (string)i.Header));
+            Assert.Equal(["Now.DoneForNow", "Now.Tomorrow"], items.Select(AutomationProperties.GetAutomationId));
+            items[1].Command.Execute(null);
+        }
+        finally
+        {
+            menu.IsOpen = false;
+        }
+        await t.Until(() => t.Vm.TopId != second);
+        Assert.Equal(TaskState.Snoozed, t.Store.Get(second)!.State);
+        Assert.True(t.Store.Get(second)!.SnoozedUntil > DateTimeOffset.UtcNow);
+        Assert.Equal(DateOnly.FromDateTime(DateTime.Now).AddDays(1), t.Vm.FirstPickableDay);
+
+        // Single Dismiss button executes DismissCommand (Dropped, NotMine = false).
+        var third = t.Vm.TopId!.Value;
+        t.Find<Button>("Now.Dismiss").Command.Execute(null);
+        await t.Until(() => t.Vm.TopId != third);
+        Assert.Equal(TaskState.Dropped, t.Store.Get(third)!.State);
+        Assert.False(t.Store.Get(third)!.NotMine);
     });
 
     [Fact]

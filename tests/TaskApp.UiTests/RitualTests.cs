@@ -41,7 +41,7 @@ public class RitualTests
         session.WaitForText(task, "2 of 3");
         session.Click(task, "Triage.Snooze");
         session.WaitForText(task, "3 of 3");
-        session.Click(task, "Triage.NotForMe");
+        session.Click(task, "Triage.Dismiss");
         session.WaitForText(task, "All sorted.");
 
         session.Click(task, "Triage.Back");

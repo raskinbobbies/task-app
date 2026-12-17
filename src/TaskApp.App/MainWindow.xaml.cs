@@ -164,10 +164,10 @@ public partial class MainWindow : Window
         TriageView.BackButton.Visibility = Visibility.Collapsed;
         CopilotView.BackButton.Visibility = Visibility.Collapsed;
 
-        // Triage with items starts 8 % down; empty Triage and Ask Copilot fill the workspace so their centered layouts balance vertically.
-        var top = Math.Round(ActualHeight * 0.08);
+        // Triage with items matches Contacts and Week's 16 px top breathing room (4 px Pad.Window.Top + 12 px);
+        // empty Triage and Ask Copilot fill the workspace so their centered layouts balance vertically.
         TriageView.VerticalAlignment = VerticalAlignment.Stretch;
-        TriageView.Margin = _triage.ShowEmptyState ? default : new Thickness(0, top, 0, 0);
+        TriageView.Margin = _triage.ShowEmptyState ? default : new Thickness(0, 12, 0, 0);
         CopilotView.VerticalAlignment = VerticalAlignment.Stretch;
         CopilotView.Margin = default;
 
@@ -423,16 +423,20 @@ public partial class MainWindow : Window
     {
         var element = target switch
         {
-            OnboardingSpotlightTarget.TriageAndRefresh =>
-                NowView.TriageSpotlightTarget ?? VisibleNavTarget(NavNow),
+            OnboardingSpotlightTarget.NavTriage =>
+                VisibleNavTarget(NavTriage) ?? NowView.TriageSpotlightTarget ?? VisibleNavTarget(NavNow),
             OnboardingSpotlightTarget.HeroDecisions =>
                 NowView.HeroActionsSpotlightTarget ?? VisibleNavTarget(NavNow),
-            OnboardingSpotlightTarget.RefreshButton =>
-                NowView.RefreshSpotlightTarget ?? VisibleNavTarget(NavNow),
             OnboardingSpotlightTarget.TodayPlan =>
                 NowView.PlanSpotlightTarget ?? VisibleNavTarget(NavNow),
             OnboardingSpotlightTarget.AllTasks =>
                 AllTasksView.FilterSpotlightTarget ?? VisibleNavTarget(NavAllTasks),
+            OnboardingSpotlightTarget.NavCopilot =>
+                VisibleNavTarget(NavCopilot) ?? VisibleNavTarget(NavNow),
+            OnboardingSpotlightTarget.NavContacts =>
+                VisibleNavTarget(NavContacts) ?? VisibleNavTarget(NavNow),
+            OnboardingSpotlightTarget.NavAddTask =>
+                VisibleNavTarget(NavAddTask) ?? VisibleNavTarget(NavNow),
             _ => null,
         };
         return GetBoundsInOverlay(element);

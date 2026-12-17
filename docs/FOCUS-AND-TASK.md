@@ -37,7 +37,7 @@ Both apps must run under the same Windows user account (if only one runs as admi
 - **Suggest a view name:** Focus's **Suggest name** button can ask Task's on-device AI model to suggest a short name for a view based on its open tab titles — 100% on your PC, with no extra model download.
 - **Keep empty linked views:** a view linked to a task stays open until you close it, even if you close its only email tab.
 - **Unlink a view:** right-click the view name in Focus and choose **Forget linked tasks** — the next time you press Start in Task, Focus will ask again.
-- **Shortcut clash (`Ctrl+Alt+Space`):** both apps default to **`Ctrl+Alt+Space`** (Quick Capture in Task, Quick Switcher in Focus). You can change Focus's Quick Switcher shortcut in **Settings → General** (for example to **`Ctrl+Alt+K`** or **`Off`**, while keeping **``Alt+` ``** for switching views), or change Task's shortcut in **Settings → Shortcuts**.
+- **No shortcut clash out of the box:** Focus defaults to **`Ctrl+Alt+K`** for Quick Switcher and Task defaults to **`Ctrl+Alt+Space`** for Quick Capture, so both work together with no conflict. Both remain remappable in Settings (**Settings → General** in Focus, **Settings → Shortcuts** in Task).
 - **Matching Light & Dark appearance:** both apps follow Windows by default. When the bridge is on and you switch Appearance between **Match Windows**, **Light**, or **Dark** in either app's Settings, the other app updates to match automatically. Windows High Contrast always wins.
 
 ---

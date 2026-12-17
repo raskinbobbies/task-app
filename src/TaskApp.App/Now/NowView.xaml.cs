@@ -22,9 +22,11 @@ public partial class NowView : UserControl
     private ContextMenu? _menu;
     private Popup? _picker;
 
-    // The More menu and the task it was opened for: it and its day picker act on whatever the card shows when clicked.
+    // The More menu and Done split-button menu and the task they were opened for: they act on whatever the card shows when clicked.
     private ContextMenu? _moreMenu;
     private Guid? _moreFor;
+    private ContextMenu? _doneMenu;
+    private Guid? _doneFor;
 
     /// <summary>How long a card the owner hasn't seen is on screen (window active) before its keys act.</summary>
     internal static readonly TimeSpan DefaultSettleTime = TimeSpan.FromMilliseconds(600);
@@ -228,6 +230,7 @@ public partial class NowView : UserControl
         if (active) StartSettling();
         UpdateDefault();
         var onCard = Card.IsKeyboardFocusWithin || _moreMenu is { IsOpen: true, IsKeyboardFocusWithin: true }
+            || _doneMenu is { IsOpen: true, IsKeyboardFocusWithin: true }
             || _picker is { IsOpen: true, Child.IsKeyboardFocusWithin: true };
         // The heading stays while the card shows; if the card goes, RepairFocus moves on to the new main action. Focus on
         // the empty card's buttons is lost when they hide and is repaired to the heading the same way.
@@ -299,9 +302,15 @@ public partial class NowView : UserControl
         else if (e.PropertyName == "")
         {
             if (vm.TopId != _moreFor || !vm.ShowCard || vm.IsRunning || vm.IsWaiting) CloseMore();
+            if (vm.TopId != _doneFor || !vm.ShowCard || vm.IsWaiting) CloseDoneMenu();
             RepairFocus();
             _freshShow = false;
         }
+    }
+
+    private void CloseDoneMenu()
+    {
+        if (_doneMenu is { IsOpen: true } menu) menu.IsOpen = false;
     }
 
     /// <summary>The card changed or went away under the More menu or its day picker: a choice made now would act on a task
@@ -428,7 +437,7 @@ public partial class NowView : UserControl
             case NowKey.Start: (vm.IsEnded ? vm.KeepGoingCommand : vm.StartFocusCommand).Execute(null); break;
             case NowKey.Done: vm.DoneCommand.Execute(null); break;
             case NowKey.More: OpenMoreMenu(e.OriginalSource as FrameworkElement ?? this, fromKeyboard: true); break;
-            case NowKey.NotForMe: vm.NotMineCommand.Execute(null); break;
+            case NowKey.NotForMe: (vm.IsWaiting ? vm.DropCommand : vm.DismissCommand).Execute(null); break;
             case NowKey.Chase: vm.ChaseCommand.Execute(null); break;
             case NowKey.StillWaiting: vm.StillWaitingCommand.Execute(null); break;
             case NowKey.QuickWins: vm.EnergyLow = !vm.EnergyLow; break;
@@ -503,10 +512,47 @@ public partial class NowView : UserControl
         menu.IsOpen = true;
     }
 
+    private void OnDoneMoreClick(object sender, RoutedEventArgs e) =>
+        OpenDoneMenu((FrameworkElement)sender, "Now.DoneForNow", "Now.Tomorrow");
+
+    private void OnRunningDoneMoreClick(object sender, RoutedEventArgs e) =>
+        OpenDoneMenu((FrameworkElement)sender, "Now.RunningDoneForNow", null);
+
+    private void OnEndedDoneMoreClick(object sender, RoutedEventArgs e) =>
+        OpenDoneMenu((FrameworkElement)sender, "Now.EndedDoneForNow", "Now.EndedTomorrow");
+
+    private void OpenDoneMenu(FrameworkElement anchor, string doneForNowId, string? tomorrowId)
+    {
+        if (Vm is not { } vm) return;
+        var fromKeyboard = Keyboard.IsKeyDown(Key.Enter) || Keyboard.IsKeyDown(Key.Space);
+        var target = System.Windows.Media.VisualTreeHelper.GetParent(anchor) as FrameworkElement ?? anchor;
+        var menu = new ContextMenu { PlacementTarget = target, Placement = PlacementMode.Bottom };
+        var pause = new MenuItem { Header = "Pause & pick up later…", Command = vm.DoneForNow.ToggleCommand };
+        AutomationProperties.SetAutomationId(pause, doneForNowId);
+        menu.Items.Add(pause);
+        if (tomorrowId is not null)
+        {
+            var tomorrow = new MenuItem { Header = "Tomorrow", Command = vm.SnoozeTomorrowCommand };
+            AutomationProperties.SetAutomationId(tomorrow, tomorrowId);
+            menu.Items.Add(tomorrow);
+        }
+        if (_menu is { IsOpen: true } prev) prev.IsOpen = false;
+        if (fromKeyboard) menu.Opened += (_, _) => (menu.Items[0] as MenuItem)?.Focus();
+        menu.Closed += (_, _) =>
+        {
+            if (ReferenceEquals(_menu, menu)) _menu = null;
+            if (ReferenceEquals(_doneMenu, menu)) { _doneMenu = null; _doneFor = null; }
+        };
+        Shell.HeldKeys.IgnoreRepeats(menu);
+        _menu = _doneMenu = menu;
+        _doneFor = vm.TopId;
+        menu.IsOpen = true;
+    }
+
     private void OnMoreClick(object sender, RoutedEventArgs e) =>
         OpenMoreMenu((FrameworkElement)sender, fromKeyboard: Keyboard.IsKeyDown(Key.Enter) || Keyboard.IsKeyDown(Key.Space));
 
-    /// <summary>The More menu: the snooze choices, "Pick a day…", the effort, "Set status", then "Add update…" and "Draft a reply…", then "Dismiss" and "Not for me". From the keyboard the first item
+    /// <summary>The More menu: the snooze choices, "Pick a day…", the effort, "Set status", then "Add update…" and "Draft a reply…". From the keyboard the first item
     /// takes focus, so arrows, Enter and Esc work straight away.</summary>
     private void OpenMoreMenu(FrameworkElement anchor, bool fromKeyboard)
     {
@@ -557,15 +603,6 @@ public partial class NowView : UserControl
             AutomationProperties.SetAutomationId(reply, "MoreMenu.DraftReply");
             menu.Items.Add(reply);
         }
-        menu.Items.Add(new Separator());
-        var dismiss = new MenuItem { Header = "Dismiss", ToolTip = "Dismiss — drops this task without changing what Task learns" };
-        AutomationProperties.SetAutomationId(dismiss, "MoreMenu.Dismiss");
-        dismiss.Click += (_, _) => vm.DismissCommand.Execute(null);
-        menu.Items.Add(dismiss);
-        var notMine = new MenuItem { Header = "Not for me", InputGestureText = "N", ToolTip = "Not for me — drops this task and teaches Task to skip similar asks" };
-        AutomationProperties.SetAutomationId(notMine, "MoreMenu.NotForMe");
-        notMine.Click += (_, _) => vm.NotMineCommand.Execute(null);
-        menu.Items.Add(notMine);
         if (_menu is { IsOpen: true } prev) prev.IsOpen = false;
         if (fromKeyboard) menu.Opened += (_, _) => (menu.Items[0] as MenuItem)?.Focus();
         menu.Closed += (_, _) =>

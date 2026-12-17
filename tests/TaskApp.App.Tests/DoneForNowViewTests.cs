@@ -84,7 +84,7 @@ public sealed class DoneForNowViewTests
     }
 
     [Fact]
-    public void NowView_toggles_cancels_on_Esc_and_submits_Done_for_now_strip() => RunAsync(async () =>
+    public void NowView_Done_split_button_toggles_Done_for_now_strip_and_closes_menu_on_Esc() => RunAsync(async () =>
     {
         var (core, store, clock) = MakeCore();
         var first = SaveTask(store, "First owed task", -2);
@@ -96,10 +96,48 @@ public sealed class DoneForNowViewTests
 
         var strip = (DoneForNowStrip)view.FindName("DoneForNowStrip");
         Assert.Equal(Visibility.Collapsed, strip.Visibility);
-        Assert.NotNull(FindById<Button>(view, "Now.RunningDoneForNow"));
-        Assert.NotNull(FindById<Button>(view, "Now.EndedDoneForNow"));
+        Assert.NotNull(FindById<Button>(view, "Now.DoneMore"));
+        Assert.NotNull(FindById<Button>(view, "Now.RunningDoneMore"));
+        Assert.NotNull(FindById<Button>(view, "Now.EndedDoneMore"));
+        Assert.Null(FindOrNull<Button>(view, "Now.NotForMe"));
+        Assert.Null(FindOrNull<Button>(view, "Now.EndedNotForMe"));
+        Assert.NotNull(FindById<Button>(view, "Now.Dismiss"));
+        Assert.NotNull(FindById<Button>(view, "Now.EndedDismiss"));
 
-        FindById<Button>(view, "Now.DoneForNow").Command.Execute(null);
+        // Opening Done ▾ shows Pause & pick up later… and Tomorrow; Esc closes the menu first.
+        var doneMore = FindById<Button>(view, "Now.DoneMore");
+        doneMore.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        var menuField = typeof(TaskApp.App.Now.NowView).GetField("_doneMenu", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+        var menu = Assert.IsType<ContextMenu>(menuField.GetValue(view));
+        Assert.Equal(["Pause & pick up later…", "Tomorrow"], menu.Items.OfType<MenuItem>().Select(m => (string)m.Header));
+        Assert.True(SendEsc(view).Handled);
+        Assert.False(menu.IsOpen);
+
+        // Running split button opens menu with only Pause & pick up later….
+        FindById<Button>(view, "Now.RunningDoneMore").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        var runningMenu = Assert.IsType<ContextMenu>(menuField.GetValue(view));
+        try
+        {
+            Assert.Equal(["Pause & pick up later…"], runningMenu.Items.OfType<MenuItem>().Select(m => (string)m.Header));
+            Assert.Equal("Now.RunningDoneForNow", AutomationProperties.GetAutomationId(runningMenu.Items.OfType<MenuItem>().Single()));
+        }
+        finally
+        {
+            runningMenu.IsOpen = false;
+        }
+
+        // Trigger Pause & pick up later… from idle split button menu -> opens DoneForNowStrip.
+        doneMore.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        menu = Assert.IsType<ContextMenu>(menuField.GetValue(view));
+        try
+        {
+            var pause = menu.Items.OfType<MenuItem>().Single(m => AutomationProperties.GetAutomationId(m) == "Now.DoneForNow");
+            pause.Command.Execute(null);
+        }
+        finally
+        {
+            menu.IsOpen = false;
+        }
         Measure(view);
         Assert.Equal(Visibility.Visible, strip.Visibility);
 
@@ -107,7 +145,7 @@ public sealed class DoneForNowViewTests
         Measure(view);
         Assert.Equal(Visibility.Collapsed, strip.Visibility);
 
-        FindById<Button>(view, "Now.DoneForNow").Command.Execute(null);
+        vm.DoneForNow.ToggleCommand.Execute(null);
         vm.DoneForNow.Note = "Pushed to tomorrow";
         await ((AsyncCommand)FindById<Button>(strip, "DoneForNow.Confirm").Command).ExecuteAsync(null);
         Assert.Equal(second.Id, vm.TopId);
@@ -115,7 +153,7 @@ public sealed class DoneForNowViewTests
     });
 
     [Fact]
-    public void TaskDetailView_Done_for_now_Esc_and_Not_for_me_work() => RunAsync(async () =>
+    public void TaskDetailView_Done_split_button_and_single_Dismiss_work() => RunAsync(async () =>
     {
         var (core, store, clock) = MakeCore();
         var item = SaveTask(store, "Owed detail task");
@@ -126,8 +164,31 @@ public sealed class DoneForNowViewTests
         await vm.OpenAsync(item.Id);
         Measure(view);
 
+        Assert.Null(FindOrNull<Button>(view, "Detail.NotForMe"));
+        Assert.Null(FindOrNull<Button>(view, "Detail.DoneForNow"));
+
         var strip = (DoneForNowStrip)view.FindName("DoneForNowStrip");
-        FindById<Button>(view, "Detail.DoneForNow").Command.Execute(null);
+        var doneMore = FindById<Button>(view, "Detail.DoneMore");
+        doneMore.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        var doneMenuField = typeof(TaskDetailView).GetField("_doneMenu", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+        var doneMenu = Assert.IsType<ContextMenu>(doneMenuField.GetValue(view));
+        Assert.Equal(["Pause & pick up later…", "Tomorrow"], doneMenu.Items.OfType<MenuItem>().Select(m => (string)m.Header));
+        Assert.Equal(["Detail.DoneForNow", "Detail.Tomorrow"], doneMenu.Items.OfType<MenuItem>().Select(AutomationProperties.GetAutomationId));
+        Assert.True(SendEsc(view).Handled);
+        Assert.False(doneMenu.IsOpen);
+        Assert.False(closed);
+
+        // Open Pause & pick up later… from the split-button menu.
+        doneMore.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        doneMenu = Assert.IsType<ContextMenu>(doneMenuField.GetValue(view));
+        try
+        {
+            doneMenu.Items.OfType<MenuItem>().First().Command.Execute(null);
+        }
+        finally
+        {
+            doneMenu.IsOpen = false;
+        }
         Measure(view);
         Assert.Equal(Visibility.Visible, strip.Visibility);
 
@@ -136,19 +197,21 @@ public sealed class DoneForNowViewTests
         Assert.False(closed);
 
         Assert.Equal(Visibility.Visible, FindById<Button>(view, "Detail.More").Visibility);
-        await vm.DismissCommand.ExecuteAsync(null);
+        var dismiss = FindById<Button>(view, "Detail.Dismiss");
+        Assert.Equal("Dismiss", dismiss.Content);
+        await ((AsyncCommand)dismiss.Command).ExecuteAsync(null);
         Assert.Equal((TaskState.Dropped, false), (core.Service.Get(item.Id)!.State, core.Service.Get(item.Id)!.NotMine));
         Assert.Equal("Dismissed · ", vm.UndoText);
         await vm.UndoCommand.ExecuteAsync(null);
         Assert.Equal(TaskState.Active, core.Service.Get(item.Id)!.State);
 
-        await ((AsyncCommand)FindById<Button>(view, "Detail.NotForMe").Command).ExecuteAsync(null);
-        Assert.True(core.Service.Get(item.Id)!.NotMine);
-        Assert.Equal("Not for me · ", vm.UndoText);
+        // Left half of Done split button marks Done in 1 click.
+        await ((AsyncCommand)FindById<Button>(view, "Detail.Done").Command).ExecuteAsync(null);
+        Assert.Equal(TaskState.Done, core.Service.Get(item.Id)!.State);
     });
 
     [Fact]
-    public void TaskDetailView_More_menu_flattens_Snooze_choices_without_submenu() => RunAsync(async () =>
+    public void TaskDetailView_More_menu_flattens_Snooze_choices_and_omits_duplicate_Dismiss() => RunAsync(async () =>
     {
         var (core, store, clock) = MakeCore();
         var item = SaveTask(store, "Owed detail task");
@@ -168,6 +231,7 @@ public sealed class DoneForNowViewTests
             var snoozeItems = menu.Items.OfType<MenuItem>().Where(m => ReferenceEquals(m.Command, vm.SnoozeCommand)).ToList();
             Assert.Equal(vm.SnoozeChoices.Count, snoozeItems.Count);
             Assert.All(menu.Items.OfType<MenuItem>(), m => Assert.Empty(m.Items));
+            Assert.DoesNotContain(menu.Items.OfType<MenuItem>(), m => Equals(m.Header, "Dismiss"));
         }
         finally
         {

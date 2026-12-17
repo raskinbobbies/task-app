@@ -82,7 +82,7 @@ public class TriageViewModelTests : IDisposable
         _h.Add("A", TaskState.New);
         var vm = Vm();
         await vm.StartAsync();
-        Assert.Equal("K keep · S snooze · D done · N not for me · Esc stop", vm.KeyHint);
+        Assert.Equal("K keep · S snooze · D done · N dismiss · Esc stop", vm.KeyHint);
 
         await vm.KeepCommand.ExecuteAsync();
 

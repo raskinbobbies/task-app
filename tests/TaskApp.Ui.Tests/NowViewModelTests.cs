@@ -829,6 +829,43 @@ public class SnoozeTimesTests
     [Fact]
     public void No_later_today_late_in_the_evening() =>
         Assert.Null(SnoozeTimes.LaterToday(new DateTimeOffset(2025, 12, 10, 21, 10, 0, TimeSpan.FromHours(1)), Zone));
+
+    [Fact]
+    public async Task Friday_tomorrow_lands_on_Monday_across_Now_Triage_and_TaskDetail()
+    {
+        using var h = new Harness();
+        h.Clock.Advance(TimeSpan.FromDays(2)); // Wed 2025-12-10 10:00 +01 -> Fri 2025-12-12 10:00 +01
+        var mondayMorning = new DateTimeOffset(2025, 12, 15, 9, 0, 0, TimeSpan.FromHours(1));
+
+        // Now: SnoozeTomorrowCommand
+        var nowTask = h.Add("Now tomorrow");
+        var nowVm = new NowViewModel(h.Core, h.Clock);
+        await nowVm.RefreshAsync();
+        await nowVm.SnoozeTomorrowCommand.ExecuteAsync();
+        Assert.Equal(mondayMorning, h.Service.Get(nowTask.Id)!.SnoozedUntil);
+
+        // Now: SnoozeChoices() "Tomorrow morning"
+        var nowChoiceTask = h.Add("Now choice tomorrow");
+        await nowVm.RefreshAsync();
+        var tomorrowChoice = Assert.Single(nowVm.SnoozeChoices(), c => c.Label == "Tomorrow morning");
+        await nowVm.SnoozeCommand.ExecuteAsync(tomorrowChoice);
+        Assert.Equal(mondayMorning, h.Service.Get(nowChoiceTask.Id)!.SnoozedUntil);
+
+        // Triage: SnoozeCommand (S)
+        var triageTask = h.Add("Triage tomorrow", TaskState.New);
+        var triageVm = new TaskApp.Ui.Rituals.TriageViewModel(h.Core, h.Clock);
+        await triageVm.StartAsync();
+        await triageVm.SnoozeCommand.ExecuteAsync();
+        Assert.Equal(mondayMorning, h.Service.Get(triageTask.Id)!.SnoozedUntil);
+
+        // Task Detail: SnoozeChoices "Tomorrow"
+        var detailTask = h.Add("Detail tomorrow");
+        var detailVm = new TaskDetailViewModel(h.Core, h.Clock);
+        await detailVm.OpenAsync(detailTask.Id);
+        var detailTomorrow = Assert.Single(detailVm.SnoozeChoices, c => c.Label == "Tomorrow");
+        await detailVm.SnoozeCommand.ExecuteAsync(detailTomorrow);
+        Assert.Equal(mondayMorning, h.Service.Get(detailTask.Id)!.SnoozedUntil);
+    }
 }
 
 public class TaskCaptureSinkTests : IDisposable

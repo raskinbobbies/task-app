@@ -228,7 +228,7 @@ public sealed class TaskDetailViewModel : Observable
     public bool CanNotForMe => _task is { IsOpen: true, Direction: TaskDirection.Owed };
     public bool CanSnooze => _task is { IsOpen: true, Direction: TaskDirection.Owed };
     public bool CanFold => _task is { IsOpen: true, Direction: TaskDirection.Owed };
-    public bool CanMore => CanFold || CanDismiss || CanSnooze || IsOpenAsk;
+    public bool CanMore => CanFold || CanSnooze;
     public bool FoldPickerOpen => _foldPickerOpen;
     public ObservableCollection<FoldCandidate> FoldCandidates { get; } = [];
     public bool HasFoldCandidates => FoldCandidates.Count > 0;

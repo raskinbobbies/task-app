@@ -58,7 +58,7 @@ public class CopilotViewXamlTests
 
         var paste = buttons.Single(b => (string?)b.Attribute("AutomationProperties.AutomationId") == "Copilot.Paste");
         Assert.Equal("{StaticResource PasteActionButton}", (string?)paste.Attribute("Style"));
-        Assert.Equal("2. Paste reply", (string?)paste.Attribute("Content"));
+        Assert.Equal("Paste reply", (string?)paste.Attribute("Content"));
         Assert.Equal("{StaticResource Icon.ClipboardPaste}", (string?)paste.Attribute(ButtonIconData));
         Assert.Equal("Paste reply (Ctrl+V)", (string?)paste.Attribute("ToolTip"));
 
