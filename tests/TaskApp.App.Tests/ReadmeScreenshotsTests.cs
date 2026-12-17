@@ -68,7 +68,7 @@ public class ReadmeScreenshotsTests
     private static void CaptureWideNowLight(string path) => RunLight(async s =>
     {
         var plan = s.SeedTodayPlan();
-        await s.Show(1320, 780, Screen.Now, plan: plan);
+        await s.Show(1320, 830, Screen.Now, plan: plan);
         await s.Until(() => s.Now.Preview.HasPreview && plan.HasPlan);
         s.SavePng(path);
     });
@@ -101,7 +101,7 @@ public class ReadmeScreenshotsTests
         var topId = s.SeedAllTasksWithTimeline();
         await s.Show(1480, 900, Screen.AllTasks);
         await s.AllTasks.SetHistoryAsync(true);
-        await s.Until(() => s.Detail.TaskId == topId && s.Detail.Preview.HasPreview && s.AllTasks.HasHistoryRows);
+        await s.Until(() => s.Detail.TaskId == topId && s.Detail.HasCategory && s.Detail.Preview.HasPreview && s.AllTasks.HasHistoryRows);
         s.SavePng(path);
     });
 
@@ -117,8 +117,9 @@ public class ReadmeScreenshotsTests
     private static void CaptureWideContactsLight(string path) => RunLight(async s =>
     {
         s.SeedContactsDirectory();
-        await s.Show(1160, 760, Screen.Contacts);
-        await s.Until(() => s.Contacts.Rows.Count >= 5);
+        s.Contacts.GroupMode = ContactGroupMode.TeamOrOrg;
+        await s.Show(1160, 920, Screen.Contacts);
+        await s.Until(() => s.Contacts.Rows.Count >= 6 && s.Contacts.Rows.Any(r => r.HasHeader) && s.Contacts.Rows.Any(r => r.IndentLevel > 0));
         s.SavePng(path);
     });
 
@@ -202,7 +203,15 @@ public class ReadmeScreenshotsTests
         public StatusViewModel Status { get; }
         public MainWindow Window { get; private set; } = null!;
 
-        private Contact AddContact(string name, string address, double? weight = null)
+        private Contact AddContact(
+            string name,
+            string address,
+            double? weight = null,
+            string? department = null,
+            string? jobTitle = null,
+            string? company = null,
+            string? managerAddress = null,
+            string? memo = null)
         {
             var contact = new Contact
             {
@@ -214,6 +223,10 @@ public class ReadmeScreenshotsTests
             };
             _contactStore.Add(contact);
             _contactStore.AddKey(new ContactKey(contact.Id, ContactKeyKind.Address, address, ContactKeyOrigin.Auto, _now.AddDays(-20)));
+            if (department is not null || jobTitle is not null || company is not null || managerAddress is not null)
+                _contactStore.SetOrgInfo(contact.Id, department, jobTitle, company, managerAddress, _now.AddDays(-1));
+            if (memo is not null)
+                _contactStore.SetMemo(contact.Id, memo);
             return contact;
         }
 
@@ -447,6 +460,10 @@ public class ReadmeScreenshotsTests
         {
             SeedNewTriageItems(4);
 
+            var planning = Service.AddCategory("Q1 Planning");
+            var operations = Service.AddCategory("Operations");
+            var design = Service.AddCategory("Design");
+
             var created = new DateTimeOffset(2026, 12, 10, 8, 15, 0, _now.Offset);
             var dueToday = new DateTimeOffset(_now.Date.AddHours(23).AddMinutes(59).AddSeconds(59), _now.Offset);
             var topId = Guid.NewGuid();
@@ -467,6 +484,8 @@ public class ReadmeScreenshotsTests
                 DueAt = dueToday,
                 Effort = Effort.Medium,
                 State = TaskState.Active,
+                CategoryId = planning.Id,
+                CategoryManual = true,
             }, TaskEventCause.Mail, created, "mail-staffing-1");
 
             // Add realistic timeline entries in chronological order using real TaskService actions,
@@ -491,11 +510,11 @@ public class ReadmeScreenshotsTests
 
             // Other active tasks (mix of red Urgent, amber Soon, and neutral urgency bars).
             AddActive("Approve the vendor invoice for the March offsite", "Priya Nair", "priya.nair@example.com",
-                askedDaysAgo: 1, dueInDays: 1, Effort.Quick, "mail-invoice");
+                askedDaysAgo: 1, dueInDays: 1, Effort.Quick, "mail-invoice", categoryId: operations.Id);
             AddActive("Book the room for the design review", "Sam Patel", "sam.patel@example.com",
-                askedDaysAgo: 2, dueInDays: null, Effort.Quick, "mail-room", chasedAt: _now.AddHours(-1));
+                askedDaysAgo: 2, dueInDays: null, Effort.Quick, "mail-room", chasedAt: _now.AddHours(-1), categoryId: design.Id);
             AddActive("Order the new badge printer", "Jonas Berg", "jonas.berg@example.com",
-                askedDaysAgo: 5, dueInDays: null, Effort.Medium, "mail-printer");
+                askedDaysAgo: 5, dueInDays: null, Effort.Medium, "mail-printer", categoryId: operations.Id);
 
             // One Done and one Not-for-me task so "Include done and dropped" shows emerald and muted-rose closed states.
             AddDoneToday("Confirm the travel budget line with finance", "Maya Lin", "maya.lin@example.com", doneHour: 9, doneMinute: 10, "mail-done-budget");
@@ -592,12 +611,32 @@ public class ReadmeScreenshotsTests
         {
             SeedNewTriageItems(4);
 
-            var sam = AddContact("Sam Patel", "sam.patel@example.com", weight: 3.0);      // Top
-            var priya = AddContact("Priya Nair", "priya.nair@example.com", weight: 2.0); // High
-            var jordan = AddContact("Jordan Lee", "jordan.lee@example.com", weight: 1.0); // Normal
-            var maya = AddContact("Maya Lin", "maya.lin@example.com", weight: 1.0);      // Normal
-            var jonas = AddContact("Jonas Berg", "jonas.berg@example.com", weight: 0.5); // Low
-            var elena = AddContact("Elena Ortiz", "elena.ortiz@example.com", weight: 2.0); // High
+            var sam = AddContact(
+                "Sam Patel", "sam.patel@example.com", weight: 3.0,
+                department: "Finance & Ops", jobTitle: "VP Finance & Operations", company: "Example Corp",
+                memo: "Prefers bullet summaries before 5 p.m.");
+            var jordan = AddContact(
+                "Jordan Lee", "jordan.lee@example.com", weight: 1.0,
+                department: "Finance & Ops", jobTitle: "Procurement Lead", company: "Example Corp",
+                managerAddress: "sam.patel@example.com",
+                memo: "Approves offsite & vendor POs");
+            var jonas = AddContact(
+                "Jonas Berg", "jonas.berg@example.com", weight: 0.5,
+                department: "Finance & Ops", jobTitle: "Workplace Operations", company: "Example Corp",
+                managerAddress: "sam.patel@example.com");
+
+            var elena = AddContact(
+                "Elena Ortiz", "elena.ortiz@example.com", weight: 2.0,
+                department: "Product Engineering", jobTitle: "Director of Engineering", company: "Example Corp");
+            var priya = AddContact(
+                "Priya Nair", "priya.nair@example.com", weight: 2.0,
+                department: "Product Engineering", jobTitle: "Staff Product Designer", company: "Example Corp",
+                managerAddress: "elena.ortiz@example.com",
+                memo: "Weekly 1:1 on Tuesdays at 4 p.m.");
+            var maya = AddContact(
+                "Maya Lin", "maya.lin@example.com", weight: 1.0,
+                department: "Product Engineering", jobTitle: "Product Marketing Manager", company: "Example Corp",
+                managerAddress: "elena.ortiz@example.com");
 
             AddActive("Send Sam the revised Q1 staffing numbers", sam.DisplayName, "sam.patel@example.com", 4, 0, Effort.Medium, "c-sam-1", contactId: sam.Id);
             AddActive("Confirm Q1 hiring sign-off sheet", sam.DisplayName, "sam.patel@example.com", 2, 2, Effort.Quick, "c-sam-2", contactId: sam.Id);
@@ -705,7 +744,7 @@ public class ReadmeScreenshotsTests
             AddWaiting("Share the revised Q1 lab testing schedule", jordan.DisplayName, "jordan.lee@example.com", 3, "w-wait-3", contactId: jordan.Id);
         }
 
-        private void AddActive(string summary, string requester, string address, int askedDaysAgo, int? dueInDays, Effort effort, string sourceId, DateTimeOffset? chasedAt = null, Guid? contactId = null)
+        private void AddActive(string summary, string requester, string address, int askedDaysAgo, int? dueInDays, Effort effort, string sourceId, DateTimeOffset? chasedAt = null, Guid? contactId = null, Guid? categoryId = null)
         {
             var at = askedDaysAgo == 0 ? _now.AddHours(-2) : new DateTimeOffset(_now.AddDays(-askedDaysAgo).Date.AddHours(10), _now.Offset);
             DateTimeOffset? due = dueInDays is { } d
@@ -727,6 +766,8 @@ public class ReadmeScreenshotsTests
                 DueAt = due,
                 Effort = effort,
                 State = TaskState.Active,
+                CategoryId = categoryId,
+                CategoryManual = categoryId is not null,
             }, TaskEventCause.Owner, at, sourceId);
         }
 
