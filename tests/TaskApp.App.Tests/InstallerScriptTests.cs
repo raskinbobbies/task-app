@@ -151,6 +151,15 @@ public class InstallerScriptTests
     }
 
     [Fact]
+    public void In_app_update_relaunches_visibly_when_show_after_update_is_set()
+    {
+        Assert.Contains(TaskApp.App.Updates.InstallerLauncher.ShowAfterUpdateParameter, TaskApp.App.Updates.InstallerLauncher.SilentArguments);
+        Assert.Contains("Filename: \"{app}\\Task.exe\"; Flags: nowait skipifnotsilent; Check: ShowAfterUpdate", Script);
+        Assert.Contains("ExpandConstant('{param:SHOWAFTERUPDATE|0}') = '1'", Script);
+        Assert.Contains("not ShowAfterUpdate() and (WasRunning or WizardIsTaskSelected('autostart'))", Script);
+    }
+
+    [Fact]
     public void Upgrade_wipes_only_a_registered_install_and_refuses_a_downgrade()
     {
         Assert.Contains(@"Name: ""{app}\*""; Check: IsUpgrade", Script);

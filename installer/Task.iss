@@ -102,6 +102,8 @@ Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: 
 
 [Run]
 Filename: "{app}\Task.exe"; Description: "Start Task now"; Flags: postinstall nowait skipifsilent
+; An in-app update (/SHOWAFTERUPDATE=1) always relaunches visibly, even if Task exited before setup checked or autostart is off.
+Filename: "{app}\Task.exe"; Flags: nowait skipifnotsilent; Check: ShowAfterUpdate
 ; A silent upgrade can't ask: put Task back (tray only) if it was running before, or if it starts at sign-in.
 Filename: "{app}\Task.exe"; Parameters: "--background"; Flags: nowait skipifnotsilent; Check: StartAfterSilentInstall
 
@@ -307,9 +309,14 @@ begin
     RegDeleteValue(HKCU, RunKey, RunValue);
 end;
 
+function ShowAfterUpdate(): Boolean;
+begin
+  Result := ExpandConstant('{param:SHOWAFTERUPDATE|0}') = '1';
+end;
+
 function StartAfterSilentInstall(): Boolean;
 begin
-  Result := WasRunning or WizardIsTaskSelected('autostart');
+  Result := not ShowAfterUpdate() and (WasRunning or WizardIsTaskSelected('autostart'));
 end;
 
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);

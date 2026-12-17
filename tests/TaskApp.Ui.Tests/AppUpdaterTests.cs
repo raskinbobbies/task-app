@@ -199,6 +199,36 @@ public sealed class AppUpdaterTests : IDisposable
         Assert.False(hitEvil);
     }
 
+    [Fact]
+    public void UpdateRelaunch_marker_overrides_background_start_once_and_deletes_itself()
+    {
+        var markerPath = UpdateRelaunch.MarkerPath(_tempRoot);
+
+        // Without marker, background flag behaves normally.
+        Assert.True(UpdateRelaunch.ShouldStartInTray(backgroundArg: true, _tempRoot));
+        Assert.False(UpdateRelaunch.ShouldStartInTray(backgroundArg: false, _tempRoot));
+
+        // With marker, background start is overridden to visible and marker is deleted.
+        Assert.True(UpdateRelaunch.WriteMarker(_tempRoot));
+        Assert.True(File.Exists(markerPath));
+        Assert.False(UpdateRelaunch.ShouldStartInTray(backgroundArg: true, _tempRoot));
+        Assert.False(File.Exists(markerPath));
+
+        // One-shot: subsequent background start goes to tray again.
+        Assert.True(UpdateRelaunch.ShouldStartInTray(backgroundArg: true, _tempRoot));
+
+        // Even when relaunched visibly (without --background), the marker is still consumed.
+        Assert.True(UpdateRelaunch.WriteMarker(_tempRoot));
+        Assert.False(UpdateRelaunch.ShouldStartInTray(backgroundArg: false, _tempRoot));
+        Assert.False(File.Exists(markerPath));
+        Assert.True(UpdateRelaunch.ShouldStartInTray(backgroundArg: true, _tempRoot));
+
+        // ClearMarker removes a marker written before a failed installer launch.
+        Assert.True(UpdateRelaunch.WriteMarker(_tempRoot));
+        UpdateRelaunch.ClearMarker(_tempRoot);
+        Assert.False(File.Exists(markerPath));
+    }
+
     private static string ReleaseJson(string tag, string setupUrl, string? sumsUrl) =>
         $"[{{ \"tag_name\": \"{tag}\", \"draft\": false, \"assets\": [{(sumsUrl is null ? $"{{ \"name\": \"TaskSetup-0.1.0.exe\", \"browser_download_url\": \"{setupUrl}\" }}" : $"{{ \"name\": \"TaskSetup-0.1.0.exe\", \"browser_download_url\": \"{setupUrl}\" }}, {{ \"name\": \"SHA256SUMS.txt\", \"browser_download_url\": \"{sumsUrl}\" }}")}] }}]";
 

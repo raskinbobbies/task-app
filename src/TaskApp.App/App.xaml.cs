@@ -100,8 +100,11 @@ public partial class App : Application
             Shutdown();
             return;
         }
+        var startInTray = synced
+            ? IsBackgroundStart(e.Args)
+            : UpdateRelaunch.ShouldStartInTray(IsBackgroundStart(e.Args));
         var waited = !_instance.IsPrimary;
-        if (waited && !HandOver(_instance, IsBackgroundStart(e.Args))) return;
+        if (waited && !HandOver(_instance, startInTray)) return;
         _instance.Listen(command => Dispatcher.BeginInvoke(() => HandleCommand(command)));
 
         if (synced)
@@ -347,12 +350,12 @@ public partial class App : Application
         if (TrayNoticeQueue.Combine(startup, AppLog.Path) is { } notice) _tray.Show(notice);
         _started = true;
 
-        var showOnboarding = problem is null && OnboardingViewModel.ShouldShowOnStartup(settings, hasExistingTasks) && !IsBackgroundStart(e.Args);
+        var showOnboarding = problem is null && OnboardingViewModel.ShouldShowOnStartup(settings, hasExistingTasks) && !startInTray;
         if (showOnboarding) OpenOnboarding();
 
         // Starting Task opens its window: with only a tray icon (hidden in the overflow on Windows 11) a first launch
         // looked like nothing had happened. "--background" is for a start nobody asked for (sign-in), tray only.
-        if (!IsBackgroundStart(e.Args)) ShowMain(afterWaiting: waited);
+        if (!startInTray) ShowMain(afterWaiting: waited);
 
         // Background sync starts once startup is done (or once first-run onboarding completes, so the chosen lookback applies).
         if (!showOnboarding)
