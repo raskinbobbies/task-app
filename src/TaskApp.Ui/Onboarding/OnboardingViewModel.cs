@@ -186,7 +186,7 @@ public sealed class OnboardingViewModel : Observable
     public string TourBody => _step switch
     {
         1 => "New Outlook asks land in Triage. Use K (Keep), S (Tomorrow), D (Done), N (Dismiss), or O (Open in Outlook). Click ↻ or press F5 anytime to sync right away.",
-        2 => "Click Start (or Launch in Focus), Done, or Dismiss. Done never ignores future emails on the thread. Click the ▾ next to Done to pause with a progress note or move to Tomorrow. Use ⋯ for Draft a reply, Effort, or Status.",
+        2 => "Click Start (or Launch in Focus), Done, or Dismiss. Done never ignores future emails on the thread. Click the ▾ next to Done to pause with a progress note or move to Tomorrow. Use ⋯ for Draft a reply or Effort.",
         3 => "Drag tasks (or Alt+Up/Down) around indigo meetings to reshape your day. After meetings, Task pops up a quick capture card with hold-Space voice-to-text (local Whisper), or click Prep / Actions on any meeting.",
         4 => "Search with / or Ctrl+F, and check Waiting on for asks auto-tracked from Sent Items. Inside a task: click the top Category pill (local AI learns to auto-tag), use ⋯ → Fold into… to merge duplicate tasks, or click the thread icon for the latest reply.",
         5 => "Local Outlook can't read Teams chats or meeting transcripts. Ask Copilot is an optional manual copy/paste bridge (Task never calls Copilot) that pulls proposed tasks and contact emails back into Task.",

@@ -90,7 +90,7 @@ public class NamesTests
         var rows = t.Menu(t.Window.NowView).Items.Cast<object>()
             .Select(i => i is MenuItem item ? (string)item.Header : (string?)((Separator)i).Tag ?? "---").ToList();
         Assert.Equal(["---", "Add update…", "Draft a reply…"], rows.TakeLast(3));
-        Assert.Equal("Set status", rows[rows.FindLastIndex(rows.Count - 4, r => r == "---") + 1]);
+        Assert.DoesNotContain("Set status", rows);
     });
 
     [SkippableTheory]

@@ -123,6 +123,65 @@ public sealed class TaskCaptureSink(CoreGateway core, Func<IReadOnlyCollection<s
         return core.ActAsync(s => s.Ingest(message, ask));
     }
 
+    public Task SaveAsync(SourceMessage message, CaptureOrigin origin, CaptureMetadata? metadata, CancellationToken cancellationToken)
+    {
+        if (metadata is null)
+            return SaveAsync(message, origin, cancellationToken);
+
+        var owners = ownerNames?.Invoke() ?? [];
+        var effectiveKind = metadata.SourceKind ?? CaptureMessageFactory.SourceKindFor(origin);
+        var effectiveMessage = message with { Kind = effectiveKind };
+        var ask = ToAsk(effectiveMessage, owners);
+
+        var requester = ResolveRequester(metadata.Requester, ask.Requester, metadata.AttachedNotes, owners);
+        ask = ask with { Requester = requester, DueAt = metadata.DueAt ?? ask.DueAt };
+
+        var notesToSave = !string.IsNullOrWhiteSpace(metadata.AttachedNotes)
+            ? metadata.AttachedNotes.Trim()
+            : effectiveKind is SourceKind.TeamsDigest or SourceKind.Email
+                ? CaptureText.Notes(effectiveMessage.Body, ask.Summary ?? string.Empty)
+                : null;
+
+        return core.ActAsync(s =>
+        {
+            var ingested = s.Ingest(effectiveMessage, ask);
+            if (ingested.Task is { } task && !string.IsNullOrWhiteSpace(notesToSave))
+                s.SetNotes(task.Id, notesToSave);
+            return ingested;
+        });
+    }
+
+    private static string ResolveRequester(
+        string? extractedRequester,
+        string? baseRequester,
+        string? attachedNotes,
+        IReadOnlyCollection<string> owners)
+    {
+        if (!string.IsNullOrWhiteSpace(extractedRequester))
+        {
+            var trimmed = extractedRequester.Trim();
+            if (!IsOwnerName(trimmed, owners))
+                return trimmed;
+            return Requester;
+        }
+
+        if (!string.IsNullOrWhiteSpace(baseRequester) && !string.Equals(baseRequester, Requester, StringComparison.OrdinalIgnoreCase))
+            return baseRequester;
+
+        if (!string.IsNullOrWhiteSpace(attachedNotes) && PastedSender(attachedNotes, owners) is { } sender)
+            return sender;
+
+        return baseRequester ?? Requester;
+    }
+
+    private static bool IsOwnerName(string name, IReadOnlyCollection<string> owners)
+    {
+        static string FirstLast(string n) =>
+            n.Split(',', 2, StringSplitOptions.TrimEntries) is [var last, var first] ? $"{first} {last}" : n.Trim();
+        var candidate = FirstLast(name);
+        return owners.Any(o => string.Equals(FirstLast(o), candidate, StringComparison.OrdinalIgnoreCase));
+    }
+
     /// <summary>
     /// Summary: the message's subject (the first line that isn't a header or a greeting). Requester: "Me" for typed
     /// and meeting captures; for pasted text (no <see cref="SourceMessage.From"/>), the sender its header or chat

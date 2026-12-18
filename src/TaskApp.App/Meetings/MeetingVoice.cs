@@ -32,7 +32,7 @@ internal static class MeetingMap
 }
 
 /// <summary>
-/// Push-to-talk for the meeting prompt: the default microphone and local Whisper (TaskApp.Speech). The model is
+/// Push-to-talk for the meeting prompt and the quick-capture box (one instance, shared): the default microphone and local Whisper (TaskApp.Speech). The model is
 /// downloaded on first use through <see cref="ModelInstaller"/>; one download at a time, which keeps going if the
 /// prompt is dismissed and stops on Cancel (the caller's token) or exit. The recorder's LimitReached/DeviceLost come on the capture thread and are only marshalled
 /// to the UI thread (<paramref name="stoppedByItself"/>); the stop happens there.

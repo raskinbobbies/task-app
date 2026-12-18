@@ -88,6 +88,34 @@ public sealed class MailSummaryGeneratorTests
         Assert.Null(await new MailSummaryGenerator(() => failing).SummarizeAsync("S", "F", "Body", CancellationToken.None));
     }
 
+    [Fact]
+    public async Task SummarizeAsync_on_demand_allows_cold_load_and_bypasses_passive_canRun_while_respecting_busyGuard()
+    {
+        bool? seenResident = null;
+        var stub = new StubTryGenerator((_, reqRes) =>
+        {
+            seenResident = reqRes;
+            return new(TryGenerateStatus.Ok, new("Please confirm the Q3 forecast by Friday."));
+        });
+
+        // Passive call respects canRun == false and does not call the generator.
+        var passive = await new MailSummaryGenerator(() => stub, new FakeBusyGuard(false), () => false)
+            .SummarizeAsync("Q3 forecast", "Jordan", "Body", CancellationToken.None, loadModelIfNeeded: false);
+        Assert.Null(passive);
+        Assert.Null(seenResident);
+
+        // On-demand call bypasses passive canRun and passes requireResident: false so an idle-unloaded model can wake.
+        var onDemand = await new MailSummaryGenerator(() => stub, new FakeBusyGuard(false), () => false)
+            .SummarizeAsync("Q3 forecast", "Jordan", "Body", CancellationToken.None, loadModelIfNeeded: true);
+        Assert.False(seenResident);
+        Assert.Equal("Please confirm the Q3 forecast by Friday.", onDemand);
+
+        // Busy guard is still respected even on demand.
+        var busyBlocked = await new MailSummaryGenerator(() => stub, new FakeBusyGuard(true), () => true)
+            .SummarizeAsync("Q3 forecast", "Jordan", "Body", CancellationToken.None, loadModelIfNeeded: true);
+        Assert.Null(busyBlocked);
+    }
+
     private sealed class FakeBusyGuard(bool busy) : IBusyGuard { public bool IsBusy() => busy; }
 
     private sealed class StubTryGenerator(Func<GenerationRequest, bool, TryGenerationResult> handler) : ITextGenerator, ITryTextGenerator

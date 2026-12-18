@@ -16,8 +16,13 @@ public sealed class MailPreviewViewModel : Observable, IDisposable
     /// includes any wait behind other Outlook work), so this only matters for a seam that doesn't.</summary>
     public static readonly TimeSpan Limit = TimeSpan.FromSeconds(6);
     public static readonly TimeSpan SummaryLimit = TimeSpan.FromSeconds(15);
+    public static readonly TimeSpan OnDemandSummaryLimit = TimeSpan.FromSeconds(45);
     public const int MinSummaryBodyChars = 160;
+    public const int MinOnDemandSummaryBodyChars = 80;
     public const int MaxCachedSummaries = 64;
+
+    public const string SummaryUnavailableNote = "Couldn't summarize right now — local AI isn't ready or is busy.";
+    public const string SummaryTimedOutNote = "Couldn't summarize right now — timed out.";
 
     private readonly string _what;
     private readonly TimeProvider _clock;
@@ -35,6 +40,7 @@ public sealed class MailPreviewViewModel : Observable, IDisposable
     private bool _isSent;
     private MailPreview? _preview;
     private string? _summary;
+    private string? _summaryNote;
     private bool _summarizing;
     private bool _missed;          // asked and got nothing: the quiet line shows
     private CancellationTokenSource? _limit;
@@ -46,10 +52,14 @@ public sealed class MailPreviewViewModel : Observable, IDisposable
         _what = what;
         _clock = clock ?? TimeProvider.System;
         RetryCommand = new AsyncCommand(() => { Retry(); return Task.CompletedTask; }, () => CanRetry);
+        SummarizeCommand = new AsyncCommand(() => { SummarizeOnDemand(); return Task.CompletedTask; }, () => ShowSummarizeButton);
     }
 
     /// <summary>Retries loading the mail preview after a miss.</summary>
     public AsyncCommand RetryCommand { get; }
+
+    /// <summary>Generates a local AI summary on demand, waking the local model if it idle-unloaded.</summary>
+    public AsyncCommand SummarizeCommand { get; }
 
     private bool CanRetry => !_disposed && _missed && _previewer is not null && _for is not null && _mailId is not null;
 
@@ -67,7 +77,10 @@ public sealed class MailPreviewViewModel : Observable, IDisposable
         (_summarizer, _subjectOf) = (summarizer, subjectOf);
         CancelSummary();
         ClearSummaryCache();
-        if (_summary is not null) { _summary = null; RaiseSummary(); }
+        _summary = null;
+        _summaryNote = null;
+        RaiseSummary();
+        Raise(nameof(CanSummarizeOnDemand));
     }
 
     /// <summary>A reader is wired, so a task with a mail will get a preview or the quiet line.</summary>
@@ -103,6 +116,10 @@ public sealed class MailPreviewViewModel : Observable, IDisposable
     public bool HasPreview => PreviewHeader.Length > 0 || PreviewText.Length > 0;
     public string SummaryText => _summary ?? string.Empty;
     public bool HasSummary => SummaryText.Length > 0;
+    public bool CanSummarizeOnDemand => !_disposed && _summarizer is not null;
+    public bool ShowSummarizeButton => HasPreview && !HasSummary && !IsSummarizing && CanSummarizeOnDemand && PreviewText.Length >= MinOnDemandSummaryBodyChars;
+    public string SummaryNote => _summaryNote ?? string.Empty;
+    public bool HasSummaryNote => SummaryNote.Length > 0;
     public bool IsSummarizing
     {
         get => _summarizing;
@@ -111,6 +128,8 @@ public sealed class MailPreviewViewModel : Observable, IDisposable
             if (_summarizing == value) return;
             _summarizing = value;
             Raise(nameof(IsSummarizing));
+            Raise(nameof(ShowSummarizeButton));
+            SummarizeCommand.RaiseCanExecuteChanged();
         }
     }
 
@@ -177,14 +196,34 @@ public sealed class MailPreviewViewModel : Observable, IDisposable
             }
             RaiseAll(); // live preview renders immediately; never waits for AI
             if (got is not null && summarizer is not null && body.Length >= MinSummaryBodyChars)
-                StartSummary(taskId, mailId, subject, got.From, body, summarizer, _subjectOf);
+                StartSummary(taskId, mailId, subject, got.From, body, summarizer, _subjectOf, loadModelIfNeeded: false);
         }
     }
 
-    private void StartSummary(Guid taskId, string mailId, string? subject, string sender, string body,
-        IMailSummarizer summarizer, Func<string, string?>? subjectOf)
+    private void SummarizeOnDemand()
     {
-        var summaryLimit = _summaryLimit = new CancellationTokenSource(SummaryLimit);
+        if (!ShowSummarizeButton || _preview is not { } preview || _for is not { } taskId || _mailId is not { } mailId || _summarizer is not { } summarizer)
+            return;
+        if (TryGetCachedSummary(mailId, out var cached))
+        {
+            _summary = cached;
+            _summaryNote = null;
+            RaiseSummary();
+            return;
+        }
+        StartSummary(taskId, mailId, _subject, preview.From, PreviewText, summarizer, _subjectOf, loadModelIfNeeded: true);
+    }
+
+    private void StartSummary(Guid taskId, string mailId, string? subject, string sender, string body,
+        IMailSummarizer summarizer, Func<string, string?>? subjectOf, bool loadModelIfNeeded)
+    {
+        if (_summaryNote is not null)
+        {
+            _summaryNote = null;
+            Raise(nameof(SummaryNote));
+            Raise(nameof(HasSummaryNote));
+        }
+        var summaryLimit = _summaryLimit = new CancellationTokenSource(loadModelIfNeeded ? OnDemandSummaryLimit : SummaryLimit);
         var summaryToken = summaryLimit.Token;
         IsSummarizing = true;
         _ = FetchSummary();
@@ -192,18 +231,23 @@ public sealed class MailPreviewViewModel : Observable, IDisposable
         async Task FetchSummary()
         {
             string? raw = null;
+            var timedOut = false;
             try
             {
                 raw = await Task.Run(async () =>
                 {
                     var resolved = subjectOf?.Invoke(mailId);
                     var subj = string.IsNullOrWhiteSpace(resolved) ? subject ?? string.Empty : resolved;
-                    return await summarizer.SummarizeAsync(subj, sender, body, summaryToken).ConfigureAwait(false);
+                    return await summarizer.SummarizeAsync(subj, sender, body, summaryToken, loadModelIfNeeded).ConfigureAwait(false);
                 }, summaryToken);
             }
             catch (OperationCanceledException) { }
             catch (Exception ex) { UiLog.Info($"{_what} preview summary: failed ({ex.GetType().Name})"); }
-            finally { summaryLimit.Dispose(); }
+            finally
+            {
+                timedOut = summaryToken.IsCancellationRequested && ReferenceEquals(_summaryLimit, summaryLimit) && !_disposed;
+                summaryLimit.Dispose();
+            }
 
             if (_disposed || !ReferenceEquals(_summaryLimit, summaryLimit) || _for != taskId || _mailId != mailId) return;
             if (!string.IsNullOrWhiteSpace(raw))
@@ -211,7 +255,14 @@ public sealed class MailPreviewViewModel : Observable, IDisposable
                 var clean = raw.Trim();
                 CacheSummary(mailId, clean);
                 _summary = clean;
+                _summaryNote = null;
                 RaiseSummary();
+            }
+            else if (loadModelIfNeeded)
+            {
+                _summaryNote = timedOut ? SummaryTimedOutNote : SummaryUnavailableNote;
+                Raise(nameof(SummaryNote));
+                Raise(nameof(HasSummaryNote));
             }
             IsSummarizing = false;
         }
@@ -223,8 +274,8 @@ public sealed class MailPreviewViewModel : Observable, IDisposable
         try { _limit?.Cancel(); }
         catch (ObjectDisposedException) { }
         CancelSummary();
-        var had = _for is not null || _preview is not null || _summary is not null || _missed;
-        (_limit, _preview, _summary, _missed, _for, _mailId, _subject, _requester, _isLatest, _isSent) = (null, null, null, false, null, null, null, null, true, false);
+        var had = _for is not null || _preview is not null || _summary is not null || _summaryNote is not null || _missed;
+        (_limit, _preview, _summary, _summaryNote, _missed, _for, _mailId, _subject, _requester, _isLatest, _isSent) = (null, null, null, null, false, null, null, null, null, true, false);
         if (had) RaiseAll();
     }
 
@@ -233,7 +284,10 @@ public sealed class MailPreviewViewModel : Observable, IDisposable
         _disposed = true;
         Clear();
         ClearSummaryCache();
+        Raise(nameof(CanSummarizeOnDemand));
+        Raise(nameof(ShowSummarizeButton));
         RetryCommand.RaiseCanExecuteChanged();
+        SummarizeCommand.RaiseCanExecuteChanged();
     }
 
     private void CancelSummary()
@@ -284,12 +338,21 @@ public sealed class MailPreviewViewModel : Observable, IDisposable
 
     public void ClearSummaryCache() { lock (_cacheGate) { _summaryCache.Clear(); _summaryOrder.Clear(); } }
 
-    private void RaiseSummary() { Raise(nameof(SummaryText)); Raise(nameof(HasSummary)); }
+    private void RaiseSummary()
+    {
+        Raise(nameof(SummaryText));
+        Raise(nameof(HasSummary));
+        Raise(nameof(SummaryNote));
+        Raise(nameof(HasSummaryNote));
+        Raise(nameof(ShowSummarizeButton));
+        SummarizeCommand.RaiseCanExecuteChanged();
+    }
 
     private void RaiseAll()
     {
-        foreach (var name in new[] { nameof(PreviewHeader), nameof(PreviewText), nameof(HasPreview), nameof(SummaryText), nameof(HasSummary), nameof(IsSummarizing), nameof(PreviewNote), nameof(HasPreviewNote), nameof(IsShown), nameof(For) })
+        foreach (var name in new[] { nameof(PreviewHeader), nameof(PreviewText), nameof(HasPreview), nameof(SummaryText), nameof(HasSummary), nameof(SummaryNote), nameof(HasSummaryNote), nameof(CanSummarizeOnDemand), nameof(ShowSummarizeButton), nameof(IsSummarizing), nameof(PreviewNote), nameof(HasPreviewNote), nameof(IsShown), nameof(For) })
             Raise(name);
         RetryCommand.RaiseCanExecuteChanged();
+        SummarizeCommand.RaiseCanExecuteChanged();
     }
 }

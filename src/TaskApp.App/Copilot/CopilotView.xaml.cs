@@ -98,6 +98,15 @@ public partial class CopilotView : UserControl
             e.Handled = true;
             return;
         }
+        // D marks the current Copilot card as already done while a review card is showing.
+        if (e.Key == Key.D && Keyboard.Modifiers == ModifierKeys.None)
+        {
+            if (e.IsRepeat) return;
+            if (!vm.ShowCard || !vm.DoneCommand.CanExecute(null)) return;
+            vm.DoneCommand.Execute(null);
+            e.Handled = true;
+            return;
+        }
         // Esc in a box that holds the prompt is still "back": nothing here is a draft to lose.
         if (e.Key != Key.Escape || Keyboard.Modifiers != ModifierKeys.None) return;
         vm.CloseCommand.Execute(null);

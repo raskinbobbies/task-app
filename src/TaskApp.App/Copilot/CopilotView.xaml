@@ -253,8 +253,8 @@
                                            ui:TextLines.Max="2" ui:TextLines.ToolTipIfTrimmed="True" AutomationProperties.AutomationId="Copilot.Card.LinkText"/>
                             </StackPanel>
 
-                            <!-- Keep and Not for me side by side (as in email triage); on a closed-task match, Skip is primary alongside Keep anyway. -->
-                            <UniformGrid Columns="2" Margin="0,16,-6,0">
+                            <!-- Keep, Done and Not for me side by side (as in email triage); on a closed-task match, Skip is primary alongside Keep anyway. -->
+                            <UniformGrid Columns="3" Margin="0,16,-6,0">
                                 <UniformGrid.Style>
                                     <Style TargetType="UniformGrid">
                                         <Style.Triggers>
@@ -267,6 +267,10 @@
                                 <Button x:Name="KeepButton" Style="{StaticResource Big.Primary}" Content="Keep" ToolTip="Add it as a task"
                                         Command="{Binding DataContext.KeepCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
                                         AutomationProperties.AutomationId="Copilot.Card.Keep"/>
+                                <Button x:Name="DoneButton" Style="{StaticResource Button.Ghost}" Content="Done" ToolTip="Already done (D)"
+                                        AutomationProperties.Name="Already done" AutomationProperties.AutomationId="Copilot.Done"
+                                        Padding="0,12,0,10" Margin="0,0,6,0"
+                                        Command="{Binding DataContext.DoneCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"/>
                                 <Button Style="{StaticResource Big}" Content="Not for me" ToolTip="Not for me"
                                         Command="{Binding DataContext.DismissCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
                                         AutomationProperties.AutomationId="Copilot.Card.Dismiss"/>

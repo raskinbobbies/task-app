@@ -830,4 +830,71 @@ public class CopilotImportViewModelTests : IDisposable
         Assert.Contains("Win32Exception 1155", line);
         Assert.DoesNotContain("secret-thread", line);
     }
+
+    [Fact]
+    public async Task Done_on_new_proposal_creates_done_task_with_requester_and_email_and_advances()
+    {
+        const string withEmail = "TASK | 2025-12-18 | Avery Quinn <avery.quinn@contoso.example> | teams | 2025-12-08 | Send the deck to the finance team | none";
+        var vm = await Pasted(withEmail, Budget);
+
+        Assert.True(vm.DoneCommand.CanExecute(null));
+        Assert.Equal("1 of 2", vm.ProgressText);
+
+        await vm.DoneCommand.ExecuteAsync();
+
+        var doneTask = Assert.Single(_h.Store.All(null), t => t.State == TaskState.Done);
+        Assert.Equal("Send the deck to the finance team", doneTask.Summary);
+        Assert.Equal("Avery Quinn", doneTask.Requester);
+        Assert.Equal("avery.quinn@contoso.example", doneTask.RequesterAddress);
+        Assert.NotNull(doneTask.ClosedAt);
+        Assert.NotNull(doneTask.ContactId);
+        Assert.Equal(new DateOnly(2025, 12, 18), DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(doneTask.DueAt!.Value, _h.Clock.LocalTimeZone).DateTime));
+        Assert.DoesNotContain(_h.Store.All(null), t => t.State == TaskState.Active);
+
+        // Advances cleanly to the second item, then finishes.
+        Assert.True(vm.ShowCard);
+        Assert.Equal("Book the budget review room", vm.Current!.Summary);
+        Assert.Equal("2 of 2", vm.ProgressText);
+
+        await vm.DoneCommand.ExecuteAsync();
+        Assert.Equal(2, _h.Store.All(null).Count(t => t.State == TaskState.Done));
+        Assert.False(vm.HasCurrent);
+        Assert.True(vm.ShowAllDone);
+    }
+
+    [Fact]
+    public async Task Done_on_open_task_match_merges_and_completes_the_existing_open_task()
+    {
+        var open = _h.Add("Send the deck to the finance team", TaskState.Active, requester: "Avery Quinn");
+        var vm = await Pasted(Deck, Budget);
+
+        Assert.True(vm.Current!.HasSameAs);
+        Assert.Equal(open.Id, vm.Current.SameAsTaskId);
+
+        await vm.DoneCommand.ExecuteAsync();
+
+        var updated = _h.Service.Get(open.Id)!;
+        Assert.Equal(TaskState.Done, updated.State);
+        Assert.NotNull(updated.ClosedAt);
+        Assert.Single(_h.Store.All(null)); // no duplicate created
+        Assert.Contains(updated.SourceIds, s => s.StartsWith("copilot:", StringComparison.Ordinal));
+        Assert.Equal("Book the budget review room", vm.Current!.Summary);
+    }
+
+    [Fact]
+    public async Task Done_on_already_closed_match_skips_without_creating_duplicate()
+    {
+        var existing = _h.Add("Send the deck to the finance team", TaskState.Active, requester: "Avery Quinn");
+        _h.Service.Done(existing.Id);
+
+        var vm = await Pasted(Deck, Budget);
+
+        Assert.True(vm.Current!.IsClosedMatch);
+
+        await vm.DoneCommand.ExecuteAsync();
+
+        Assert.Single(_h.Store.All(null)); // no duplicate created
+        Assert.Equal(TaskState.Done, _h.Service.Get(existing.Id)!.State);
+        Assert.Equal("Book the budget review room", vm.Current!.Summary);
+    }
 }

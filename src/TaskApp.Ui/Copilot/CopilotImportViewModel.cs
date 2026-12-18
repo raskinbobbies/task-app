@@ -103,8 +103,9 @@ public sealed class CopilotImportViewModel : Observable
         (_core, _host, _clock) = (core, host, clock ?? TimeProvider.System);
         // One shared gate: Keep then Dismiss before Core answers must not decide one card twice.
         CopyCommand = new AsyncCommand(CopyAsync, () => !_busy);
-        PasteCommand = new AsyncCommand(() => Gated(PasteAsync), () => !_busy);
+        PasteCommand = new AsyncCommand(PasteFromClipboardAsync, () => !_busy);
         KeepCommand = new AsyncCommand(() => Gated(() => Decide(c => s => s.KeepProposal(c.Key))), () => !_busy && HasCurrent);
+        DoneCommand = new AsyncCommand(() => Gated(() => Decide(c => s => s.DoneProposal(c.Key))), () => !_busy && HasCurrent);
         SameAsCommand = new AsyncCommand(() => Gated(() => Decide(c => s => s.MergeProposal(c.Key, c.SameAsTaskId!.Value))), () => !_busy && Current?.HasSameAs == true);
         DismissCommand = new AsyncCommand(() => Gated(() => Decide(c => s => s.DismissProposal(c.Key))), () => !_busy && HasCurrent);
         DismissRestCommand = new AsyncCommand(() => Gated(DismissRestAsync), () => !_busy && _pending.Count > 0);
@@ -130,6 +131,7 @@ public sealed class CopilotImportViewModel : Observable
     public AsyncCommand CopyCommand { get; }
     public AsyncCommand PasteCommand { get; }
     public AsyncCommand KeepCommand { get; }
+    public AsyncCommand DoneCommand { get; }
     public AsyncCommand SameAsCommand { get; }
     public AsyncCommand DismissCommand { get; }
     public AsyncCommand DismissRestCommand { get; }
@@ -458,7 +460,7 @@ public sealed class CopilotImportViewModel : Observable
 
     private void RaiseCommands()
     {
-        foreach (var c in new[] { CopyCommand, PasteCommand, KeepCommand, SameAsCommand, DismissCommand, DismissRestCommand, PasteAnotherCommand,
+        foreach (var c in new[] { CopyCommand, PasteCommand, KeepCommand, DoneCommand, SameAsCommand, DismissCommand, DismissRestCommand, PasteAnotherCommand,
                      BackToProposalsCommand, OpenLinkCommand, ConfirmHostCommand, NotMyHostCommand, IgnoreCommand, RetryCommand })
             c.RaiseCanExecuteChanged();
     }
@@ -477,6 +479,9 @@ public sealed class CopilotImportViewModel : Observable
         else (Notice, Status) = (null, CopyFailedText);
         return Task.CompletedTask;
     }
+
+    /// <summary>Reads the clipboard and proposes its Copilot reply (the same action as clicking Paste reply).</summary>
+    public Task PasteFromClipboardAsync() => Gated(PasteAsync);
 
     private async Task PasteAsync()
     {

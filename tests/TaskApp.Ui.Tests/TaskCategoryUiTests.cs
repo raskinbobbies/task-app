@@ -111,6 +111,47 @@ public class TaskCategoryUiTests
     }
 
     [Fact]
+    public async Task TaskDetailViewModel_creates_category_inline_assigns_it_and_syncs_list()
+    {
+        var (store, svc, core) = CreateCore();
+        using var _ = store;
+        svc.AddCategory("Finance");
+        var t = SeedActive(store, "Prepare Q2 roadmap");
+
+        var list = new AllTasksViewModel(core, clock: new StubClock());
+        await list.OpenAsync();
+        var vm = new TaskDetailViewModel(core, new StubClock()) { Beside = true };
+        vm.UseList(list);
+        await vm.OpenAsync(t.Id);
+
+        vm.IsAddingCategory = true;
+        Assert.False(vm.AddCategoryCommand.CanExecute(null));
+
+        // Duplicate name shows inline error and keeps the strip open.
+        vm.NewCategoryName = "finance";
+        Assert.True(vm.AddCategoryCommand.CanExecute(null));
+        await vm.AddCategoryCommand.ExecuteAsync();
+        Assert.True(vm.IsAddingCategory);
+        Assert.True(vm.HasCategoryError);
+        Assert.Null(svc.Get(t.Id)!.CategoryId);
+
+        // Valid new name creates the category, assigns it to the task, refreshes choices, and syncs AllTasksViewModel.
+        vm.NewCategoryName = "Product";
+        Assert.False(vm.HasCategoryError);
+        await vm.AddCategoryCommand.ExecuteAsync();
+        Assert.False(vm.IsAddingCategory);
+        Assert.Equal(string.Empty, vm.NewCategoryName);
+        Assert.Equal("Product", vm.CategoryLabel);
+        Assert.Equal("Product", vm.CategoryPillText);
+        Assert.Contains(vm.CategoryChoices, c => c.Label == "Product" && c.IsCurrent);
+        var saved = svc.Get(t.Id)!;
+        Assert.NotNull(saved.CategoryId);
+        Assert.Equal(saved.CategoryId, vm.CategoryId);
+        Assert.Contains(list.Categories, c => c.Name == "Product");
+        Assert.Equal("Product", list.Rows.Single(r => r.Id == t.Id).CategoryName);
+    }
+
+    [Fact]
     public async Task SettingsViewModel_adds_renames_and_deletes_categories()
     {
         var (store, svc, core) = CreateCore();

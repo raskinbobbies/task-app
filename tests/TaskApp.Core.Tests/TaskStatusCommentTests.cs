@@ -208,6 +208,63 @@ public class TaskStatusCommentTests : IDisposable
     }
 
     [Fact]
+    public void EditComment_rewrites_the_owners_comment_in_place_trimmed_and_counts_as_an_owner_action()
+    {
+        var t = In(Fx.Msg());
+        var first = _svc.AddComment(t.Id, "Asked the venue for a quote");
+        var other = _svc.AddComment(t.Id, "Called the supplier");
+        _clock.Advance(TimeSpan.FromHours(1));
+
+        Assert.True(_svc.EditComment(t.Id, first.Seq, "  Asked the venue for two quotes  "));
+
+        var edited = _svc.History(t.Id).Single(e => e.Seq == first.Seq);
+        Assert.Equal((TaskEventKind.Comment, TaskEventCause.Owner, "Asked the venue for two quotes", first.At),
+            (edited.Kind, edited.Cause, edited.Text, edited.At)); // same time and place
+        Assert.Equal("Called the supplier", _svc.History(t.Id).Single(e => e.Seq == other.Seq).Text);
+        Assert.Equal(_clock.GetUtcNow(), _store.Get(t.Id)!.LastTouchedAt);
+        Assert.Equal([other.Seq, first.Seq], _svc.History(t.Id).Where(e => e.Kind == TaskEventKind.Comment).Select(e => e.Seq));
+
+        Assert.True(_svc.EditComment(t.Id, first.Seq, new string('x', CaptureText.NotesLength + 50)));
+        Assert.True(_svc.History(t.Id).Single(e => e.Seq == first.Seq).Text!.Length <= CaptureText.NotesLength);
+    }
+
+    [Fact]
+    public void EditComment_rejects_blank_text_and_leaves_the_comment()
+    {
+        var t = In(Fx.Msg());
+        var c = _svc.AddComment(t.Id, "Draft sent for review");
+
+        Assert.Throws<ArgumentException>(() => _svc.EditComment(t.Id, c.Seq, "   "));
+        Assert.Throws<ArgumentException>(() => _svc.EditComment(t.Id, c.Seq, ""));
+        Assert.Equal("Draft sent for review", _svc.History(t.Id).Single(e => e.Seq == c.Seq).Text);
+    }
+
+    [Fact]
+    public void EditComment_refuses_system_lines_mail_comments_and_missing_or_other_tasks_comments()
+    {
+        var t = In(Fx.Msg());
+        var c = _svc.AddComment(t.Id, "Draft sent for review");
+        var created = _svc.History(t.Id).Single(e => e.Kind == TaskEventKind.Created);
+        var mailSeq = _store.Atomic(() => _store.AppendEvent(new TaskEvent
+        {
+            TaskId = t.Id, At = _clock.GetUtcNow(), Kind = TaskEventKind.Comment, Cause = TaskEventCause.Mail,
+            SourceId = "fake-sent-1", Text = "Sent the draft to Sam",
+        }));
+        var touched = _store.Get(t.Id)!.LastTouchedAt;
+        _clock.Advance(TimeSpan.FromHours(1));
+
+        Assert.False(_svc.EditComment(t.Id, created.Seq, "Hijacked")); // a system line
+        Assert.False(_svc.EditComment(t.Id, mailSeq, "Hijacked")); // taken from a sent mail, not the owner's
+        Assert.False(_svc.EditComment(Guid.NewGuid(), c.Seq, "Hijacked")); // another task's
+        Assert.True(_svc.DeleteComment(t.Id, c.Seq));
+        Assert.False(_svc.EditComment(t.Id, c.Seq, "Hijacked")); // gone
+
+        Assert.DoesNotContain(_svc.History(t.Id), e => e.Text == "Hijacked");
+        Assert.Equal("Sent the draft to Sam", _svc.History(t.Id).Single(e => e.Seq == mailSeq).Text);
+        Assert.Equal(touched, _store.Get(t.Id)!.LastTouchedAt); // a refused edit is no owner action
+    }
+
+    [Fact]
     public void History_is_newest_first_by_seq_not_by_time()
     {
         var t = In(Fx.Msg());

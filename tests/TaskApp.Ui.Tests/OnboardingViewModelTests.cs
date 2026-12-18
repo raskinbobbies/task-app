@@ -54,7 +54,7 @@ public sealed class OnboardingViewModelTests : IDisposable
         Assert.Equal("Now actions & Done ▾", vm.TourTitle);
         Assert.Contains("Done never ignores future emails on the thread", vm.TourBody);
         Assert.Contains("Dismiss", vm.TourBody);
-        Assert.Contains("Status", vm.TourBody);
+        Assert.Contains("Effort", vm.TourBody);
         Assert.DoesNotContain("Pause reading mail", vm.TourBody);
         Assert.True(vm.IsTourStop2OrLater);
         Assert.False(vm.IsTourStop3OrLater);

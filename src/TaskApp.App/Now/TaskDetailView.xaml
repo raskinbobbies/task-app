@@ -7,7 +7,7 @@
              xmlns:ask="clr-namespace:TaskApp.Ui.Copilot;assembly=TaskApp.Ui"
              xmlns:local="clr-namespace:TaskApp.App.Now"
              Focusable="False">
-    <!-- One task's page: its status (three chips), one comment box with one primary Add, and one timeline, newest first.
+    <!-- One task's page: one comment box with one primary Add, and one timeline, newest first.
          Keys: Ctrl+Enter adds the update, Esc empties the box (when it holds text) and then goes back. Tab: status,
          the box, Add, the timeline's buttons. Back is the top-left button (first in the tab order). The whole page scrolls. -->
     <UserControl.Resources>
@@ -229,23 +229,48 @@
 
                 <!-- Right column: comment card, system event line, or history-starts marker. -->
                 <Grid Grid.Column="2">
-                    <!-- A comment: subtle surface card with body text, optional Open in Outlook (mail-sourced) and a delete icon. -->
+                    <!-- A comment: subtle surface card with body text, optional Open in Outlook (mail-sourced), Edit (own comments)
+                         and a delete icon. In edit mode the text becomes a compact inline box with Save and Cancel. -->
                     <Border Style="{StaticResource Timeline.CommentCard}">
-                        <DockPanel>
-                            <Button DockPanel.Dock="Right" Style="{StaticResource Button.Icon}" ToolTip="Delete this comment" VerticalAlignment="Top"
-                                    Margin="2,-6,0,-6" ui:ButtonIcon.Data="{StaticResource Icon.Trash}"
-                                    Visibility="{Binding CanDelete, Converter={StaticResource Show}}"
-                                    Command="{Binding DataContext.DeleteCommentCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
-                                    CommandParameter="{Binding}" AutomationProperties.Name="{Binding DeleteName}"
-                                    AutomationProperties.AutomationId="Detail.DeleteComment"/>
-                            <Button DockPanel.Dock="Right" Style="{StaticResource Button.Icon}" ToolTip="Open in Outlook" VerticalAlignment="Top"
-                                    Margin="2,-6,0,-6" ui:ButtonIcon.Data="{StaticResource Icon.ExternalLink}"
-                                    Visibility="{Binding HasMail, Converter={StaticResource Show}}"
-                                    Command="{Binding DataContext.OpenInOutlookCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
-                                    CommandParameter="{Binding}" AutomationProperties.Name="{Binding OpenName}"
-                                    AutomationProperties.AutomationId="Detail.OpenInOutlook"/>
-                            <TextBlock Style="{StaticResource Text.Body}" Text="{Binding Text}" AutomationProperties.Name="{Binding Display}"/>
-                        </DockPanel>
+                        <Grid>
+                            <DockPanel Visibility="{Binding IsCommentDisplay, Converter={StaticResource Show}}">
+                                <Button DockPanel.Dock="Right" Style="{StaticResource Button.Icon}" ToolTip="Delete this comment" VerticalAlignment="Top"
+                                        Margin="2,-6,0,-6" ui:ButtonIcon.Data="{StaticResource Icon.Trash}"
+                                        Visibility="{Binding CanDelete, Converter={StaticResource Show}}"
+                                        Command="{Binding DataContext.DeleteCommentCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                        CommandParameter="{Binding}" AutomationProperties.Name="{Binding DeleteName}"
+                                        AutomationProperties.AutomationId="Detail.DeleteComment"/>
+                                <Button DockPanel.Dock="Right" Style="{StaticResource Button.Link}" Content="Edit" ToolTip="Edit this comment" VerticalAlignment="Top"
+                                        Margin="2,-4,0,-4" Visibility="{Binding ShowEdit, Converter={StaticResource Show}}"
+                                        Command="{Binding DataContext.BeginEditCommentCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                        CommandParameter="{Binding}" AutomationProperties.Name="{Binding EditName}"
+                                        AutomationProperties.AutomationId="Detail.Comment.Edit"/>
+                                <Button DockPanel.Dock="Right" Style="{StaticResource Button.Icon}" ToolTip="Open in Outlook" VerticalAlignment="Top"
+                                        Margin="2,-6,0,-6" ui:ButtonIcon.Data="{StaticResource Icon.ExternalLink}"
+                                        Visibility="{Binding HasMail, Converter={StaticResource Show}}"
+                                        Command="{Binding DataContext.OpenInOutlookCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                        CommandParameter="{Binding}" AutomationProperties.Name="{Binding OpenName}"
+                                        AutomationProperties.AutomationId="Detail.OpenInOutlook"/>
+                                <TextBlock Style="{StaticResource Text.Body}" Text="{Binding Text}" AutomationProperties.Name="{Binding Display}"/>
+                            </DockPanel>
+                            <StackPanel Visibility="{Binding IsEditing, Converter={StaticResource Show}}">
+                                <TextBox Text="{Binding DataContext.EditingCommentText, RelativeSource={RelativeSource AncestorType=UserControl}, UpdateSourceTrigger=PropertyChanged}"
+                                         AcceptsReturn="True" TextWrapping="Wrap" MinHeight="48" MaxHeight="160" Padding="8,6"
+                                         VerticalScrollBarVisibility="Auto" MaxLength="{x:Static core:CaptureText.NotesLength}" VerticalContentAlignment="Top"
+                                         ToolTip="Edit the comment (Ctrl+Enter saves, Esc cancels)"
+                                         AutomationProperties.AutomationId="Detail.Comment.EditBox" AutomationProperties.Name="Edit the comment"/>
+                                <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
+                                    <Button Style="{StaticResource Button.Ghost}" Content="Save" ToolTip="Save (Ctrl+Enter)"
+                                            Command="{Binding DataContext.SaveEditCommentCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                            Click="OnEditDoneClick"
+                                            AutomationProperties.AutomationId="Detail.Comment.Save" AutomationProperties.Name="Save the edited comment"/>
+                                    <Button Style="{StaticResource Button.Link}" Content="Cancel" ToolTip="Cancel (Esc)" Margin="6,0,0,0"
+                                            Command="{Binding DataContext.CancelEditCommentCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                            Click="OnEditDoneClick"
+                                            AutomationProperties.AutomationId="Detail.Comment.Cancel" AutomationProperties.Name="Cancel editing the comment"/>
+                                </StackPanel>
+                            </StackPanel>
+                        </Grid>
                     </Border>
                     <!-- A system line: quiet caption text ("You replied" highlighted in Ink) with optional Open in Outlook. -->
                     <DockPanel>
@@ -298,78 +323,85 @@
         <ScrollViewer x:Name="PageScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False"
                       KeyboardNavigation.TabIndex="1" KeyboardNavigation.TabNavigation="Local" Margin="0,0,-12,0">
             <StackPanel x:Name="Page" Margin="0,0,12,0">
-                <!-- Unified header top strip (matching Now): left = signal/closed pills + compact Category selector pill; right = utility icon cluster. -->
-                <DockPanel Margin="0,0,0,4">
-                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="8,0,0,0"
-                                Visibility="{Binding HasTask, Converter={StaticResource Show}}">
-                        <Button x:Name="OpenMail" Style="{StaticResource Button.Icon}" Margin="0,0,4,0" VerticalAlignment="Center"
-                                ui:ButtonIcon.Data="{StaticResource Icon.ExternalLink}" ToolTip="Open in Outlook"
-                                Command="{Binding OpenTaskMailCommand}" Visibility="{Binding ShowOwedMailIcons, Converter={StaticResource Show}}"
-                                AutomationProperties.Name="Open this task's mail in Outlook" AutomationProperties.AutomationId="Detail.OpenTaskMail"/>
-                        <Button x:Name="OpenLatest" Style="{StaticResource Button.Icon}" Margin="0,0,4,0" VerticalAlignment="Center"
-                                ui:ButtonIcon.Data="{StaticResource Icon.MessagesSquare}" ToolTip="Latest in thread"
-                                Command="{Binding OpenLatestInThreadCommand}" Visibility="{Binding ShowOwedMailIcons, Converter={StaticResource Show}}"
-                                AutomationProperties.Name="Open the latest email in this thread in Outlook" AutomationProperties.AutomationId="Detail.OpenLatest"/>
-                        <Button Style="{StaticResource Button.Icon}" ui:ButtonIcon.Data="{StaticResource Icon.MessagesSquare}" Margin="0,0,4,0" VerticalAlignment="Center"
-                                ToolTip="Latest in thread" Click="OnMailButtonClick"
-                                Command="{Binding OpenLatestWaitingCommand}" Visibility="{Binding HasChase, Converter={StaticResource Show}}"
-                                AutomationProperties.Name="{Binding Row.OpenLatestName}" AutomationProperties.AutomationId="Detail.Waiting.OpenLatest"/>
-                        <Button x:Name="AskButton" Style="{StaticResource Button.Icon}" ui:ButtonIcon.Data="{StaticResource Icon.Sparkles}"
-                                Margin="0,0,4,0" VerticalAlignment="Center" ToolTip="Ask Copilot about this" Command="{Binding Ask.ToggleCommand}"
-                                Visibility="{Binding HasAsk, Converter={StaticResource Show}}"
-                                AutomationProperties.AutomationId="Detail.Ask" AutomationProperties.Name="{Binding Ask.ToggleName}"/>
-                        <Button x:Name="MoreButton" Style="{StaticResource Button.Icon}" ui:ButtonIcon.Data="{StaticResource Icon.More}"
-                                VerticalAlignment="Center" ToolTip="More actions" Click="OnMoreClick"
-                                Visibility="{Binding CanMore, Converter={StaticResource Show}}"
-                                AutomationProperties.AutomationId="Detail.More" AutomationProperties.Name="More actions"/>
-                    </StackPanel>
-                    <WrapPanel VerticalAlignment="Center" Visibility="{Binding HasTask, Converter={StaticResource Show}}">
-                        <!-- Chased since last acted: single amber pill ("Asked again · today"), never repeating requester name. -->
-                        <Border Style="{StaticResource Pill.Badge}" Margin="0,0,6,2" VerticalAlignment="Center"
-                                Visibility="{Binding ShowAskedAgain, Converter={StaticResource Show}}"
-                                AutomationProperties.AutomationId="Detail.AskedAgain">
-                            <TextBlock Text="{Binding AskedAgainPillText}" FontSize="{DynamicResource Font.Caption}" LineHeight="{DynamicResource Line.Caption}"
-                                       FontWeight="Medium" Foreground="{DynamicResource Brush.Nudge}"
-                                       AutomationProperties.Name="{Binding AskedAgainSpoken}"/>
-                        </Border>
-                        <!-- Open waiting task: [Waiting] or [Answered] signal pill. -->
-                        <Border Style="{StaticResource Pill.Waiting}" Tag="{Binding WaitingPillKind}" Margin="0,0,6,2" VerticalAlignment="Center"
-                                Visibility="{Binding ShowWaitingPill, Converter={StaticResource Show}}"
-                                AutomationProperties.AutomationId="Detail.WaitingPill">
-                            <TextBlock Style="{StaticResource Text.WaitingPill}" Tag="{Binding WaitingPillKind}" Text="{Binding WaitingPillLabel}"/>
-                        </Border>
-                        <!-- Closed task: green Done or muted rose Dropped / Not for me pill; collapsed while open. -->
-                        <Border Style="{StaticResource Pill.Closed}" Tag="{Binding ClosedKind}" HorizontalAlignment="Left" Margin="0,0,6,2" VerticalAlignment="Center"
-                                AutomationProperties.AutomationId="Detail.ClosedPill">
-                            <TextBlock Style="{StaticResource Text.ClosedPill}" Tag="{Binding ClosedKind}" Text="{Binding ClosedLabel}"
-                                       AutomationProperties.Name="{Binding ClosedLabel, StringFormat='Task is {0}'}"/>
-                        </Border>
-                        <!-- Compact clickable Category selector pill: immediately visible above the title & email preview. -->
-                        <Button x:Name="CategoryButton" Style="{StaticResource Button.Ghost.Small}" Padding="8,2" Margin="0,0,0,2"
-                                VerticalAlignment="Center" Click="OnCategoryClick"
-                                ToolTip="Set or clear this task's category"
-                                AutomationProperties.AutomationId="Detail.Category"
-                                AutomationProperties.Name="{Binding CategoryLabel, StringFormat='Category: {0}. Opens a menu'}">
-                            <TextBlock FontSize="{DynamicResource Font.Caption}" LineHeight="{DynamicResource Line.Caption}"
-                                       FontWeight="Medium" Text="{Binding CategoryPillText}"
-                                       MaxWidth="180" TextTrimming="CharacterEllipsis" VerticalAlignment="Center">
-                                <TextBlock.Style>
-                                    <Style TargetType="TextBlock">
-                                        <Setter Property="Foreground" Value="{DynamicResource Brush.Muted}"/>
-                                        <Style.Triggers>
-                                            <DataTrigger Binding="{Binding HasCategory}" Value="True">
-                                                <Setter Property="Foreground" Value="{DynamicResource Brush.Ink}"/>
-                                            </DataTrigger>
-                                        </Style.Triggers>
-                                    </Style>
-                                </TextBlock.Style>
-                            </TextBlock>
-                        </Button>
-                    </WrapPanel>
-                </DockPanel>
+                <!-- Unified header top strip: calm metadata pills + compact Category selector pill. -->
+                <WrapPanel Margin="0,0,0,4" VerticalAlignment="Center" Visibility="{Binding HasTask, Converter={StaticResource Show}}">
+                    <!-- Chased since last acted: single amber pill ("Asked again · today"), never repeating requester name. -->
+                    <Border Style="{StaticResource Pill.Badge}" Margin="0,0,6,2" VerticalAlignment="Center"
+                            Visibility="{Binding ShowAskedAgain, Converter={StaticResource Show}}"
+                            AutomationProperties.AutomationId="Detail.AskedAgain">
+                        <TextBlock Text="{Binding AskedAgainPillText}" FontSize="{DynamicResource Font.Caption}" LineHeight="{DynamicResource Line.Caption}"
+                                   FontWeight="Medium" Foreground="{DynamicResource Brush.Nudge}"
+                                   AutomationProperties.Name="{Binding AskedAgainSpoken}"/>
+                    </Border>
+                    <!-- Open waiting task: [Waiting] or [Answered] signal pill. -->
+                    <Border Style="{StaticResource Pill.Waiting}" Tag="{Binding WaitingPillKind}" Margin="0,0,6,2" VerticalAlignment="Center"
+                            Visibility="{Binding ShowWaitingPill, Converter={StaticResource Show}}"
+                            AutomationProperties.AutomationId="Detail.WaitingPill">
+                        <TextBlock Style="{StaticResource Text.WaitingPill}" Tag="{Binding WaitingPillKind}" Text="{Binding WaitingPillLabel}"/>
+                    </Border>
+                    <!-- Closed task: green Done or muted rose Dropped / Not for me pill; collapsed while open. -->
+                    <Border Style="{StaticResource Pill.Closed}" Tag="{Binding ClosedKind}" HorizontalAlignment="Left" Margin="0,0,6,2" VerticalAlignment="Center"
+                            AutomationProperties.AutomationId="Detail.ClosedPill">
+                        <TextBlock Style="{StaticResource Text.ClosedPill}" Tag="{Binding ClosedKind}" Text="{Binding ClosedLabel}"
+                                   AutomationProperties.Name="{Binding ClosedLabel, StringFormat='Task is {0}'}"/>
+                    </Border>
+                    <!-- Where the task came from: Outlook, Teams, Meeting, Note, Voice, Screen. -->
+                    <Border Style="{StaticResource Pill.Source}" Margin="0,0,6,2" VerticalAlignment="Center"
+                            Visibility="{Binding HasSource, Converter={StaticResource Show}}"
+                            AutomationProperties.AutomationId="Detail.SourcePill">
+                        <StackPanel Orientation="Horizontal">
+                            <ui:Icon Data="{Binding SourceLabel, Converter={x:Static ui:SourceIconConverter.Instance}}" Size="12" Margin="0,0,4,0" VerticalAlignment="Center"
+                                     Foreground="{DynamicResource Brush.Muted}"/>
+                            <TextBlock Style="{StaticResource Text.CategoryPill}" Text="{Binding SourceLabel}" VerticalAlignment="Center"/>
+                        </StackPanel>
+                    </Border>
+                    <!-- Compact clickable Category selector pill: immediately visible above the title & email preview. -->
+                    <Button x:Name="CategoryButton" Style="{StaticResource Button.Ghost.Small}" Padding="8,2" Margin="0,0,0,2"
+                            VerticalAlignment="Center" Click="OnCategoryClick"
+                            ToolTip="Set or clear this task's category"
+                            AutomationProperties.AutomationId="Detail.Category"
+                            AutomationProperties.Name="{Binding CategoryLabel, StringFormat='Category: {0}. Opens a menu'}">
+                        <TextBlock FontSize="{DynamicResource Font.Caption}" LineHeight="{DynamicResource Line.Caption}"
+                                   FontWeight="Medium" Text="{Binding CategoryPillText}"
+                                   MaxWidth="180" TextTrimming="CharacterEllipsis" VerticalAlignment="Center">
+                            <TextBlock.Style>
+                                <Style TargetType="TextBlock">
+                                    <Setter Property="Foreground" Value="{DynamicResource Brush.Muted}"/>
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding HasCategory}" Value="True">
+                                            <Setter Property="Foreground" Value="{DynamicResource Brush.Ink}"/>
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </TextBlock.Style>
+                        </TextBlock>
+                    </Button>
+                </WrapPanel>
+                <!-- Inline category creation strip opened from "+ New category…" in the Category pill menu. -->
+                <StackPanel x:Name="NewCategoryStrip" Margin="0,4,0,6" Visibility="{Binding IsAddingCategory, Converter={StaticResource Show}}"
+                            IsVisibleChanged="OnNewCategoryVisibleChanged"
+                            AutomationProperties.AutomationId="Detail.NewCategory.Strip">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBox x:Name="NewCategoryBox" Text="{Binding NewCategoryName, UpdateSourceTrigger=PropertyChanged}" MaxLength="60" Padding="8,6"
+                                 ui:Placeholder.Text="New category name" PreviewKeyDown="OnNewCategoryKey"
+                                 AutomationProperties.AutomationId="Detail.NewCategory" AutomationProperties.Name="New category name"/>
+                        <Button Grid.Column="1" Margin="6,0,0,0" Style="{StaticResource Button.Secondary}" Content="Create"
+                                Command="{Binding AddCategoryCommand}" AutomationProperties.AutomationId="Detail.NewCategory.Add"/>
+                        <Button Grid.Column="2" Margin="4,0,0,0" Style="{StaticResource Button.Icon}" ui:ButtonIcon.Data="{StaticResource Icon.Close}"
+                                Command="{Binding CancelAddCategoryCommand}" ToolTip="Cancel (Esc)"
+                                AutomationProperties.AutomationId="Detail.NewCategory.Cancel" AutomationProperties.Name="Cancel adding category"/>
+                    </Grid>
+                    <TextBlock Style="{StaticResource Text.Error}" Text="{Binding CategoryError}" Margin="0,4,0,0"
+                               AutomationProperties.LiveSetting="Assertive" AutomationProperties.AutomationId="Detail.NewCategory.Error"
+                               Visibility="{Binding HasCategoryError, Converter={StaticResource Show}}"/>
+                </StackPanel>
                 <TextBlock Style="{StaticResource Text.Title}" Text="{Binding Summary}" AutomationProperties.HeadingLevel="Level1"
-                           AutomationProperties.AutomationId="Detail.Summary" TextTrimming="CharacterEllipsis"
-                           ui:TextLines.Max="3" ui:TextLines.ToolTipIfTrimmed="True" Margin="0,4,0,0"/>
+                           AutomationProperties.AutomationId="Detail.Summary" TextWrapping="Wrap" Margin="0,4,0,0"/>
                 <TextBlock Style="{StaticResource Text.Muted}" Text="{Binding Meta}" Margin="0,4,0,0" AutomationProperties.AutomationId="Detail.Meta"/>
 
                 <!-- Failed load: a plain line and Try again; the rest of the page has nothing to show. -->
@@ -397,8 +429,8 @@
                                 AutomationProperties.Name="{Binding Row.NotYetName}" AutomationProperties.AutomationId="Detail.NotYet"/>
                         </WrapPanel>
                     </StackPanel>
-                    <!-- Single clean primary action row (open tasks only). -->
-                    <WrapPanel Margin="0,16,0,-6" Visibility="{Binding CanDone, Converter={StaticResource Show}}">
+                    <!-- Single unified action row: open-task decision buttons plus utility icons (utility icons remain visible on closed tasks). -->
+                    <WrapPanel x:Name="ActionBar" Margin="0,16,0,-6" Visibility="{Binding HasTask, Converter={StaticResource Show}}">
                         <!-- Open waiting ask: Open sent email (Primary), Still waiting (Ghost), Done (Ghost), Drop (Subtle.Danger). -->
                         <Button Style="{StaticResource Chase.Primary}" Content="Open sent email" Margin="0,0,6,6" ui:ButtonIcon.Data="{StaticResource Icon.ExternalLink}" ToolTip="Show the mail you sent in Outlook" Click="OnMailButtonClick"
                                 Command="{Binding ChaseCommand}"
@@ -448,6 +480,27 @@
                         <Button Style="{StaticResource Button.Subtle.Danger}" Content="Drop" Margin="0,0,6,6" ToolTip="Stop waiting for an answer"
                                 Command="{Binding DropCommand}" Visibility="{Binding IsOpenAsk, Converter={StaticResource Show}}"
                                 AutomationProperties.Name="{Binding Row.DropName}" AutomationProperties.AutomationId="Detail.Drop"/>
+                        <!-- Utility icon actions on the same action row (matching Now). -->
+                        <Button x:Name="OpenMail" Style="{StaticResource Button.Icon}" Margin="0,0,6,6" VerticalAlignment="Center"
+                                ui:ButtonIcon.Data="{StaticResource Icon.ExternalLink}" ToolTip="Open in Outlook"
+                                Command="{Binding OpenTaskMailCommand}" Visibility="{Binding ShowOwedMailIcons, Converter={StaticResource Show}}"
+                                AutomationProperties.Name="Open this task's mail in Outlook" AutomationProperties.AutomationId="Detail.OpenTaskMail"/>
+                        <Button x:Name="OpenLatest" Style="{StaticResource Button.Icon}" Margin="0,0,6,6" VerticalAlignment="Center"
+                                ui:ButtonIcon.Data="{StaticResource Icon.MessagesSquare}" ToolTip="Latest in thread"
+                                Command="{Binding OpenLatestInThreadCommand}" Visibility="{Binding ShowOwedMailIcons, Converter={StaticResource Show}}"
+                                AutomationProperties.Name="Open the latest email in this thread in Outlook" AutomationProperties.AutomationId="Detail.OpenLatest"/>
+                        <Button Style="{StaticResource Button.Icon}" ui:ButtonIcon.Data="{StaticResource Icon.MessagesSquare}" Margin="0,0,6,6" VerticalAlignment="Center"
+                                ToolTip="Latest in thread" Click="OnMailButtonClick"
+                                Command="{Binding OpenLatestWaitingCommand}" Visibility="{Binding HasChase, Converter={StaticResource Show}}"
+                                AutomationProperties.Name="{Binding Row.OpenLatestName}" AutomationProperties.AutomationId="Detail.Waiting.OpenLatest"/>
+                        <Button x:Name="AskButton" Style="{StaticResource Button.Icon}" ui:ButtonIcon.Data="{StaticResource Icon.Sparkles}"
+                                Margin="0,0,6,6" VerticalAlignment="Center" ToolTip="Ask Copilot about this" Command="{Binding Ask.ToggleCommand}"
+                                Visibility="{Binding HasAsk, Converter={StaticResource Show}}"
+                                AutomationProperties.AutomationId="Detail.Ask" AutomationProperties.Name="{Binding Ask.ToggleName}"/>
+                        <Button x:Name="MoreButton" Style="{StaticResource Button.Icon}" ui:ButtonIcon.Data="{StaticResource Icon.More}"
+                                Margin="0,0,6,6" VerticalAlignment="Center" ToolTip="More actions" Click="OnMoreClick"
+                                Visibility="{Binding CanMore, Converter={StaticResource Show}}"
+                                AutomationProperties.AutomationId="Detail.More" AutomationProperties.Name="More actions"/>
                     </WrapPanel>
                     <local:DoneForNowStrip x:Name="DoneForNowStrip" DataContext="{Binding DoneForNow}" Margin="0,12,0,0"
                                            IsVisibleChanged="OnDoneForNowVisibleChanged"/>
@@ -498,27 +551,7 @@
                     <!-- The live start of the task's mail (or the ask a waiting task sent), in memory only. -->
                     <local:MailPreviewCard x:Name="PreviewCard" DataContext="{Binding Preview}" Margin="0,16,0,0"/>
 
-                    <!-- Segmented Status control (open owed tasks only). -->
-                    <Border Style="{StaticResource Segment.Container}" Margin="0,16,0,6" HorizontalAlignment="Left"
-                            Visibility="{Binding CanSetStatus, Converter={StaticResource Show}}">
-                        <ItemsControl x:Name="StatusList" ItemsSource="{Binding StatusChoices}" Focusable="False"
-                                      AutomationProperties.Name="Status" AutomationProperties.AutomationId="Detail.Status">
-                            <ItemsControl.ItemsPanel>
-                                <ItemsPanelTemplate>
-                                    <StackPanel Orientation="Horizontal"/>
-                                </ItemsPanelTemplate>
-                            </ItemsControl.ItemsPanel>
-                            <ItemsControl.ItemTemplate>
-                                <DataTemplate DataType="{x:Type now:StatusChoice}">
-                                    <Button Style="{StaticResource Segment.Item}" Content="{Binding ShortLabel}" Tag="{Binding ActiveTag}"
-                                            Click="OnStatusClick" AutomationProperties.Name="{Binding Label}"
-                                            AutomationProperties.AutomationId="{Binding AutomationId, StringFormat=Detail.{0}}"/>
-                                </DataTemplate>
-                            </ItemsControl.ItemTemplate>
-                        </ItemsControl>
-                    </Border>
-
-                    <!-- The comment box: the one place to write. Add stays cleanly aligned underneath (Ask Copilot lives in the top-right utility cluster). -->
+                    <!-- The comment box: the one place to write. Add stays cleanly aligned underneath (Ask Copilot lives on the action bar). -->
                     <TextBlock Style="{StaticResource Text.Section}" Text="Update" Margin="2,10,0,8" AutomationProperties.HeadingLevel="Level2"/>
                     <Grid>
                         <TextBox x:Name="CommentBox" Text="{Binding CommentText, UpdateSourceTrigger=PropertyChanged}"

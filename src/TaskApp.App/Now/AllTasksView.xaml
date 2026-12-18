@@ -76,9 +76,8 @@
                                 <TextBlock Style="{StaticResource Text.CategoryPill}" Text="{Binding CategoryName}" AutomationProperties.Name="{Binding CategorySpoken}"/>
                             </Border>
                         </WrapPanel>
-                        <TextBlock Text="{Binding Summary}" TextWrapping="Wrap" TextTrimming="CharacterEllipsis"
-                                   ui:TextLines.Max="2" ui:TextLines.ToolTipIfTrimmed="True"/>
-                        <TextBlock Style="{StaticResource Text.Hint}" Text="{Binding Explanation}" TextWrapping="Wrap"/>
+                        <TextBlock Text="{Binding Summary}" TextWrapping="Wrap"/>
+                        <TextBlock Style="{StaticResource Text.Hint}" Text="{Binding Meta}" TextWrapping="Wrap"/>
                         <TextBlock Style="{StaticResource Text.Hint}" Text="{Binding ReplyLine}" TextWrapping="Wrap"
                                    AutomationProperties.AutomationId="AllTasks.ReplyLine" Visibility="{Binding HasReply, Converter={StaticResource Show}}"/>
                         <!-- The sent mail behind the line, next to "Not yet" in the tab order; nothing is read. -->
@@ -238,14 +237,13 @@
                                             <TextBlock Style="{StaticResource Text.CategoryPill}" Text="{Binding Row.CategoryName}" AutomationProperties.Name="{Binding Row.CategorySpoken}"/>
                                         </Border>
                                     </WrapPanel>
-                                    <TextBlock x:Name="Summary" LineHeight="{DynamicResource Line.Body}" Text="{Binding Row.Summary}" TextWrapping="Wrap" TextTrimming="CharacterEllipsis"
-                                               ui:TextLines.Max="2" ui:TextLines.ToolTipIfTrimmed="True"/>
+                                    <TextBlock x:Name="Summary" LineHeight="{DynamicResource Line.Body}" Text="{Binding Row.Summary}" TextWrapping="Wrap"/>
                                     <DockPanel>
                                         <Border DockPanel.Dock="Left" Style="{StaticResource Pill.Closed}" Tag="{Binding ClosedKind}" Margin="0,0,6,0"
                                                 AutomationProperties.AutomationId="AllTasks.Row.ClosedPill">
                                             <TextBlock Style="{StaticResource Text.ClosedPill}" Tag="{Binding ClosedKind}" Text="{Binding ClosedLabel}"/>
                                         </Border>
-                                        <TextBlock x:Name="Why" Style="{StaticResource Text.Hint}" Text="{Binding Row.Explanation}" TextWrapping="Wrap"/>
+                                        <TextBlock x:Name="Why" Style="{StaticResource Text.Hint}" Text="{Binding Row.Meta}" TextWrapping="Wrap"/>
                                     </DockPanel>
                                     <TextBlock x:Name="Reply" Style="{StaticResource Text.Hint}" Text="{Binding Row.ReplyLine}" TextWrapping="Wrap"
                                                Visibility="{Binding Row.HasReply, Converter={StaticResource Show}}"/>
@@ -485,9 +483,8 @@
                                                 <TextBlock Style="{StaticResource Text.CategoryPill}" Text="{Binding CategoryName}"
                                                            AutomationProperties.Name="{Binding CategorySpoken}"/>
                                             </Border>
-                                            <TextBlock Text="{Binding Summary}" TextWrapping="Wrap" TextTrimming="CharacterEllipsis"
-                                                       ui:TextLines.Max="2" ui:TextLines.ToolTipIfTrimmed="True"/>
-                                            <TextBlock Style="{StaticResource Text.Hint}" Text="{Binding Explanation}" TextWrapping="Wrap"/>
+                                            <TextBlock Text="{Binding Summary}" TextWrapping="Wrap"/>
+                                            <TextBlock Style="{StaticResource Text.Hint}" Text="{Binding Meta}" TextWrapping="Wrap"/>
                                             <TextBlock Style="{StaticResource Text.Hint}" Text="{Binding ReplyLine}" TextWrapping="Wrap"
                                                        AutomationProperties.AutomationId="AllTasks.Waiting.ReplyLine" Visibility="{Binding HasReply, Converter={StaticResource Show}}"/>
                                             <Button Style="{StaticResource Button.Link}" Content="{Binding ShowReplyLabel}" ui:ButtonIcon.Data="{StaticResource Icon.ExternalLink}"
@@ -532,15 +529,14 @@
                                                     <TextBlock Style="{StaticResource Text.CategoryPill}" Text="{Binding CategoryName}"
                                                                AutomationProperties.Name="{Binding CategorySpoken}"/>
                                                 </Border>
-                                                <TextBlock Style="{StaticResource Text.Body}" Text="{Binding Summary}" TextWrapping="Wrap"
-                                                           TextTrimming="CharacterEllipsis" Foreground="{DynamicResource Brush.Muted}"
-                                                           FontWeight="Normal" ui:TextLines.Max="2" ui:TextLines.ToolTipIfTrimmed="True"/>
+                                                <TextBlock Style="{StaticResource Text.Body}" Text="{Binding Summary}" TextWrapping="Wrap" Foreground="{DynamicResource Brush.Muted}"
+                                                           FontWeight="Normal"/>
                                                 <DockPanel>
                                                     <Border DockPanel.Dock="Left" Style="{StaticResource Pill.Closed}" Tag="{Binding ClosedKind}" Margin="0,0,6,0"
                                                             AutomationProperties.AutomationId="AllTasks.History.Pill">
                                                         <TextBlock Style="{StaticResource Text.ClosedPill}" Tag="{Binding ClosedKind}" Text="{Binding ClosedLabel}"/>
                                                     </Border>
-                                                    <TextBlock Style="{StaticResource Text.Hint}" Text="{Binding Explanation}" TextWrapping="Wrap" FontWeight="Normal"/>
+                                                    <TextBlock Style="{StaticResource Text.Hint}" Text="{Binding Meta}" TextWrapping="Wrap" FontWeight="Normal"/>
                                                 </DockPanel>
                                             </StackPanel>
                                         </DockPanel>

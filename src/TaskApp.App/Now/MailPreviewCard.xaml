@@ -20,8 +20,20 @@
     </UserControl.Style>
     <Border Background="{DynamicResource Brush.ControlFill}" CornerRadius="{StaticResource Radius.Small}" Padding="12,10">
         <StackPanel>
-            <TextBlock x:Name="PreviewHeader" Style="{StaticResource Text.Hint}" Text="{Binding PreviewHeader}" TextTrimming="CharacterEllipsis"
-                       AutomationProperties.AutomationId="MailPreview.Header" Visibility="{Binding HasPreview, Converter={StaticResource PreviewShow}}"/>
+            <DockPanel Visibility="{Binding HasPreview, Converter={StaticResource PreviewShow}}">
+                <Button x:Name="SummarizePreviewButton" DockPanel.Dock="Right" Style="{StaticResource Button.Ghost.Small}"
+                        Content="Summarize" ui:ButtonIcon.Data="{StaticResource Icon.Sparkles}"
+                        Padding="8,2" Margin="8,0,0,0" VerticalAlignment="Center"
+                        FontSize="{DynamicResource Font.Caption}"
+                        Command="{Binding SummarizeCommand}"
+                        Visibility="{Binding ShowSummarizeButton, Converter={StaticResource PreviewShow}}"
+                        ToolTip="Summarize this email with local AI"
+                        AutomationProperties.Name="Summarize this email"
+                        AutomationProperties.AutomationId="MailPreview.Summarize"/>
+                <TextBlock x:Name="PreviewHeader" Style="{StaticResource Text.Hint}" Text="{Binding PreviewHeader}" TextTrimming="CharacterEllipsis"
+                           VerticalAlignment="Center"
+                           AutomationProperties.AutomationId="MailPreview.Header"/>
+            </DockPanel>
             <!-- Optional local AI summary (in-memory only, never persisted): quiet loading row while in flight, then summary block. -->
             <Border x:Name="PreviewSummarizingBlock" Margin="0,6,0,4" Padding="8,5" CornerRadius="{StaticResource Radius.Small}"
                     Background="{DynamicResource Brush.Card}" BorderThickness="1" HorizontalAlignment="Left"
@@ -52,6 +64,11 @@
                                Foreground="{DynamicResource Brush.Muted}" VerticalAlignment="Center"/>
                 </StackPanel>
             </Border>
+            <TextBlock x:Name="PreviewSummaryNote" Style="{StaticResource Text.Hint}" Text="{Binding SummaryNote}" TextWrapping="Wrap"
+                       Margin="0,4,0,2"
+                       Visibility="{Binding HasSummaryNote, Converter={StaticResource PreviewShow}}"
+                       AutomationProperties.LiveSetting="Polite" ui:LiveRegion.Said="{Binding SummaryNote}"
+                       AutomationProperties.AutomationId="MailPreview.SummaryNote"/>
             <Border x:Name="PreviewSummaryBlock" Margin="0,6,0,4" Padding="10,7" CornerRadius="{StaticResource Radius.Small}"
                     Background="{DynamicResource Brush.AccentSoft}" BorderThickness="1"
                     Visibility="{Binding HasSummary, Converter={StaticResource PreviewShow}}"

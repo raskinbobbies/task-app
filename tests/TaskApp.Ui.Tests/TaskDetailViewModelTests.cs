@@ -980,6 +980,93 @@ public class TaskDetailViewModelTests : IDisposable
     }
 
     [Fact]
+    public async Task Begin_edit_puts_one_own_comment_in_edit_mode_and_Save_rewrites_it()
+    {
+        var task = _h.Add("Send the deck");
+        var vm = Vm();
+        await vm.OpenAsync(task.Id);
+        vm.CommentText = "Sam says Friday";
+        await vm.AddCommentCommand.ExecuteAsync();
+        vm.CommentText = "Venue booked";
+        await vm.AddCommentCommand.ExecuteAsync();
+        var system = vm.Lines.First(l => !l.IsComment);
+        var friday = vm.Lines.Single(l => l.Text == "Sam says Friday");
+        Assert.True(friday.CanEdit);
+        Assert.False(system.CanEdit);
+
+        await vm.BeginEditCommentCommand.ExecuteAsync(system); // system lines never edit
+        Assert.False(vm.IsEditingComment);
+
+        await vm.BeginEditCommentCommand.ExecuteAsync(friday);
+        Assert.Equal(friday.Seq, vm.EditingCommentSeq);
+        Assert.Equal("Sam says Friday", vm.EditingCommentText);
+        Assert.Equal(friday.Seq, vm.Lines.Single(l => l.IsEditing).Seq);
+
+        vm.EditingCommentText = "   ";
+        Assert.False(vm.SaveEditCommentCommand.CanExecute(null));
+        vm.EditingCommentText = "Sam says Monday";
+        Assert.True(vm.SaveEditCommentCommand.CanExecute(null));
+        await vm.SaveEditCommentCommand.ExecuteAsync();
+
+        Assert.False(vm.IsEditingComment);
+        Assert.Null(vm.EditingCommentSeq);
+        Assert.DoesNotContain(vm.Lines, l => l.IsEditing);
+        Assert.Contains(vm.Lines, l => l.Seq == friday.Seq && l.Text == "Sam says Monday");
+        Assert.Contains(vm.Lines, l => l.Text == "Venue booked");
+        Assert.Equal("Sam says Monday", _h.Service.History(task.Id).Single(e => e.Seq == friday.Seq).Text);
+        Assert.False(vm.HasStatus);
+    }
+
+    [Fact]
+    public async Task Cancel_edit_or_opening_another_task_leaves_edit_mode_without_saving()
+    {
+        var task = _h.Add("Send the deck");
+        var other = _h.Add("Book the venue");
+        var vm = Vm();
+        await vm.OpenAsync(task.Id);
+        vm.CommentText = "Sam says Friday";
+        await vm.AddCommentCommand.ExecuteAsync();
+        var comment = vm.Lines.Single(l => l.IsComment);
+
+        await vm.BeginEditCommentCommand.ExecuteAsync(comment);
+        vm.EditingCommentText = "Changed my mind";
+        await vm.CancelEditCommentCommand.ExecuteAsync();
+
+        Assert.False(vm.IsEditingComment);
+        Assert.Equal(string.Empty, vm.EditingCommentText);
+        Assert.DoesNotContain(vm.Lines, l => l.IsEditing);
+        Assert.Equal("Sam says Friday", _h.Service.History(task.Id).Single(e => e.Seq == comment.Seq).Text);
+
+        await vm.BeginEditCommentCommand.ExecuteAsync(vm.Lines.Single(l => l.IsComment));
+        Assert.True(vm.IsEditingComment);
+        await vm.OpenAsync(other.Id);
+        Assert.False(vm.IsEditingComment);
+        await vm.OpenAsync(task.Id);
+        Assert.False(vm.IsEditingComment);
+        Assert.DoesNotContain(vm.Lines, l => l.IsEditing);
+    }
+
+    [Fact]
+    public async Task Editing_a_comment_deleted_elsewhere_says_so_and_leaves_edit_mode()
+    {
+        var task = _h.Add("Send the deck");
+        var vm = Vm();
+        await vm.OpenAsync(task.Id);
+        vm.CommentText = "Sam says Friday";
+        await vm.AddCommentCommand.ExecuteAsync();
+        var comment = vm.Lines.Single(l => l.IsComment);
+        await vm.BeginEditCommentCommand.ExecuteAsync(comment);
+        vm.EditingCommentText = "Sam says Monday";
+
+        _h.Service.DeleteComment(task.Id, comment.Seq); // another window
+        await vm.SaveEditCommentCommand.ExecuteAsync();
+
+        Assert.False(vm.IsEditingComment);
+        Assert.Equal(TaskDetailViewModel.CommentGoneText, vm.Status);
+        Assert.DoesNotContain(vm.Lines, l => l.IsComment);
+    }
+
+    [Fact]
     public async Task The_now_card_says_since_when_the_status_was_set()
     {
         var task = _h.Add("Send the deck", daysAgo: 3);

@@ -55,10 +55,15 @@ public sealed class TaskDetailViewModel : Observable
     private List<(FoldCandidate Candidate, string Searchable)> _foldPool = [];
     private int _foldLoad;
     private TaskEvent? _deleted; // the comment just deleted, kept in memory only while its Undo shows
+    private long? _editingSeq; // the one comment row in edit mode, if any
+    private string _editingText = string.Empty;
     private TaskItem? _earlier; // the done task this one follows (TaskItem.FollowsTaskId)
     private string? _requester;
     private bool _earlierExpanded;
     private IReadOnlyList<TaskCategory> _categories = [];
+    private bool _isAddingCategory;
+    private string _newCategoryName = string.Empty;
+    private string? _categoryError;
     private readonly Stack<Guid> _backStack = new();
 
     public TaskDetailViewModel(CoreGateway core, TimeProvider clock)
@@ -69,8 +74,13 @@ public sealed class TaskDetailViewModel : Observable
         DoneForNow = new DoneForNowViewModel("detail", SubmitDoneForNowAsync, () => !_acting && CanDoneForNow);
         AddCommentCommand = new AsyncCommand(AddComment, () => !_acting && HasComment);
         DeleteCommentCommand = new AsyncCommand(p => DeleteComment(p as TimelineLine), () => !_acting);
+        BeginEditCommentCommand = new AsyncCommand(p => { BeginEditComment(p as TimelineLine); return Task.CompletedTask; }, () => !_acting);
+        SaveEditCommentCommand = new AsyncCommand(SaveEditComment, () => !_acting && CanSaveEditComment);
+        CancelEditCommentCommand = new AsyncCommand(() => { CancelEditComment(); return Task.CompletedTask; });
         SetStatusCommand = new AsyncCommand(p => SetStatus(p as StatusChoice), () => !_acting && CanSetStatus);
         SetCategoryCommand = new AsyncCommand(p => SetCategoryAsync(p switch { CategoryChoice c => c.Id, TaskCategory cat => cat.Id, Guid g => g, _ => null }), () => !_acting && HasTask);
+        AddCategoryCommand = new AsyncCommand(AddCategoryAsync, () => !_acting && HasTask && !string.IsNullOrWhiteSpace(_newCategoryName));
+        CancelAddCategoryCommand = new AsyncCommand(() => { IsAddingCategory = false; return Task.CompletedTask; });
         ManageCategoriesCommand = new AsyncCommand(() => { ManageCategoriesRequested?.Invoke(); return Task.CompletedTask; });
         OpenInOutlookCommand = new AsyncCommand(p => OpenInOutlook((p as TimelineLine)?.MailId));
         OpenTaskMailCommand = new AsyncCommand(() => OpenInOutlook(_task is null ? null : TaskMail.IdOf(_task)));
@@ -163,11 +173,46 @@ public sealed class TaskDetailViewModel : Observable
     /// <summary>Parameter: a comment's <see cref="TimelineLine"/>.</summary>
     public AsyncCommand DeleteCommentCommand { get; }
 
+    /// <summary>Puts one of the owner's own comments (parameter: its <see cref="TimelineLine"/>) in inline edit mode. One row
+    /// at a time: another row's Edit moves the box there. System lines and mail-sourced comments never edit.</summary>
+    public AsyncCommand BeginEditCommentCommand { get; }
+
+    /// <summary>Saves the edited comment through <c>TaskService.EditComment</c> and leaves edit mode.</summary>
+    public AsyncCommand SaveEditCommentCommand { get; }
+
+    /// <summary>Leaves edit mode without saving (Esc, Cancel, another task opening).</summary>
+    public AsyncCommand CancelEditCommentCommand { get; }
+
+    /// <summary>The seq of the comment being edited; null when none is.</summary>
+    public long? EditingCommentSeq => _editingSeq;
+
+    public bool IsEditingComment => _editingSeq is not null;
+
+    /// <summary>The inline edit box's text.</summary>
+    public string EditingCommentText
+    {
+        get => _editingText;
+        set
+        {
+            if (!Set(ref _editingText, value ?? string.Empty)) return;
+            Raise(nameof(CanSaveEditComment));
+            SaveEditCommentCommand.RaiseCanExecuteChanged();
+        }
+    }
+
+    public bool CanSaveEditComment => _editingSeq is not null && !string.IsNullOrWhiteSpace(_editingText);
+
     /// <summary>Parameter: a <see cref="StatusChoice"/> from <see cref="StatusChoices"/>. The current one does nothing; "No status" clears.</summary>
     public AsyncCommand SetStatusCommand { get; }
 
     /// <summary>Sets or clears the task's category (parameter: <see cref="CategoryChoice"/>, <see cref="TaskCategory"/>, <see cref="Guid"/>, or null).</summary>
     public AsyncCommand SetCategoryCommand { get; }
+
+    /// <summary>Creates a new category inline and immediately assigns it to the shown task.</summary>
+    public AsyncCommand AddCategoryCommand { get; }
+
+    /// <summary>Closes the inline new-category strip without creating a category.</summary>
+    public AsyncCommand CancelAddCategoryCommand { get; }
 
     public AsyncCommand ManageCategoriesCommand { get; }
 
@@ -335,9 +380,47 @@ public sealed class TaskDetailViewModel : Observable
     public Guid? CategoryId => _task?.CategoryId;
     public string CategoryLabel => _categories.FirstOrDefault(c => c.Id == _task?.CategoryId)?.Name ?? "None";
     public bool HasCategory => _task?.CategoryId is { } cid && _categories.Any(c => c.Id == cid);
+    /// <summary>"Outlook", "Teams", "Meeting", "Note", "Voice" or "Screen": where this task came from.</summary>
+    public string SourceLabel => _task is null ? string.Empty : TaskText.SourceLabel(_task.SourceKind);
+    public bool HasSource => SourceLabel.Length > 0;
+
     public string CategoryPillText => HasCategory ? CategoryLabel : "+ Category";
     public IReadOnlyList<CategoryChoice> CategoryChoices =>
         [new CategoryChoice(null, "None", !HasCategory), .. _categories.Select(c => new CategoryChoice(c.Id, c.Name, _task?.CategoryId == c.Id))];
+
+    public bool IsAddingCategory
+    {
+        get => _isAddingCategory;
+        set
+        {
+            if (!Set(ref _isAddingCategory, value)) return;
+            if (!value)
+            {
+                _newCategoryName = string.Empty;
+                SetCategoryError(null);
+                Raise(nameof(NewCategoryName));
+            }
+            AddCategoryCommand.RaiseCanExecuteChanged();
+        }
+    }
+
+    public string NewCategoryName
+    {
+        get => _newCategoryName;
+        set
+        {
+            if (!Set(ref _newCategoryName, value ?? string.Empty)) return;
+            SetCategoryError(null);
+            AddCategoryCommand.RaiseCanExecuteChanged();
+        }
+    }
+
+    public string? CategoryError => _categoryError;
+    public bool HasCategoryError => _categoryError is not null;
+    private void SetCategoryError(string? err)
+    {
+        if (Set(ref _categoryError, err, nameof(CategoryError))) Raise(nameof(HasCategoryError));
+    }
 
     public bool IsEmpty => _loaded && _task is not null && Lines.Count == 0 && !HasEarlier;
     public string EmptyText => "No updates yet. Add one above.";
@@ -396,9 +479,11 @@ public sealed class TaskDetailViewModel : Observable
         _undo = null;
         _foldUndo = foldUndo;
         CloseFoldPicker();
+        IsAddingCategory = false;
         DoneForNow.Close();
         Preview.Clear();
         SetDeleted(null);
+        EndEditComment();
         Ask?.Clear();
         CommentText = _drafts.GetValueOrDefault(id, string.Empty); // _openId is this task by now
         Lines.Clear();
@@ -416,6 +501,7 @@ public sealed class TaskDetailViewModel : Observable
     private Task GoBack()
     {
         SetDeleted(null);
+        EndEditComment();
         if (_backStack.TryPop(out var previous)) return OpenInternalAsync(previous);
         Preview.Clear();
         Closed?.Invoke();
@@ -437,8 +523,10 @@ public sealed class TaskDetailViewModel : Observable
         _backStack.Clear();
         (_task, _earlier, _requester, _earlierExpanded, _loaded, _error, _note, _openId, _undo, _foldUndo) = (null, null, null, false, false, null, null, null, null, null);
         CloseFoldPicker();
+        IsAddingCategory = false;
         DoneForNow.Close();
         SetDeleted(null);
+        EndEditComment();
         Preview.Clear();
         Ask?.Clear();
         CommentText = string.Empty;
@@ -561,6 +649,9 @@ public sealed class TaskDetailViewModel : Observable
             else
             {
                 var lines = TaskTimeline.Build(task, events, _clock, _opener is not null); // can throw: before anything is set
+                // The comment being edited went (deleted elsewhere): edit mode ends with it.
+                if (_editingSeq is { } editing && !lines.Any(l => l.Seq == editing && l.CanEdit)) EndEditComment();
+                lines = lines.Select(WithEditing).ToList();
                 var earlierLines = earlier is not null
                     ? TaskTimeline.Build(earlier, earlierEvents, _clock, _opener is not null, readOnly: true)
                     : [];
@@ -677,6 +768,67 @@ public sealed class TaskDetailViewModel : Observable
         if (IsShowing(comment.TaskId)) await RefreshAsync(comment.TaskId);
     }
 
+    private void BeginEditComment(TimelineLine? line)
+    {
+        if (_acting || _task is null || line is not { CanEdit: true }) return;
+        if (!Lines.Any(l => l.Seq == line.Seq && l.CanEdit)) return;
+        _editingSeq = line.Seq;
+        EditingCommentText = line.Text;
+        RaiseEditing();
+    }
+
+    private void CancelEditComment() => EndEditComment();
+
+    /// <summary>Leaves edit mode (nothing saved) and puts the row back to display.</summary>
+    private void EndEditComment()
+    {
+        if (_editingSeq is null && _editingText.Length == 0) return;
+        _editingSeq = null;
+        EditingCommentText = string.Empty;
+        RaiseEditing();
+    }
+
+    private TimelineLine WithEditing(TimelineLine line)
+    {
+        var editing = line.CanEdit && line.Seq == _editingSeq;
+        return line.IsEditing == editing ? line : line with { IsEditing = editing };
+    }
+
+    private void RaiseEditing()
+    {
+        for (var i = 0; i < Lines.Count; i++)
+        {
+            var updated = WithEditing(Lines[i]);
+            if (!ReferenceEquals(updated, Lines[i])) Lines[i] = updated;
+        }
+        Raise(nameof(EditingCommentSeq));
+        Raise(nameof(IsEditingComment));
+        Raise(nameof(CanSaveEditComment));
+        SaveEditCommentCommand.RaiseCanExecuteChanged();
+    }
+
+    private async Task SaveEditComment()
+    {
+        if (_acting || _task is not { } task || _editingSeq is not { } seq || !CanSaveEditComment) return;
+        var text = _editingText;
+        SetError(null);
+        try
+        {
+            var saved = await GatedActAsync(s => s.EditComment(task.Id, seq, text));
+            if (IsShowing(task.Id))
+            {
+                if (!saved) SetNote(CommentGoneText); // deleted elsewhere: the refresh drops the line
+                if (_editingSeq == seq) EndEditComment();
+            }
+        }
+        catch (Exception ex)
+        {
+            UiLog.Error("task comment edit", ex);
+            if (IsShowing(task.Id)) SetError(CommentErrorText); // the edit box keeps the text
+        }
+        if (IsShowing(task.Id)) await RefreshAsync(task.Id);
+    }
+
     private void SetDeleted(TaskEvent? comment)
     {
         _deleted = comment;
@@ -717,6 +869,35 @@ public sealed class TaskDetailViewModel : Observable
             if (IsShowing(task.Id)) SetError(NowViewModel.SaveErrorText);
         }
         if (IsShowing(task.Id)) await RefreshAsync(task.Id);
+    }
+
+    private async Task AddCategoryAsync()
+    {
+        if (_acting || _task is not { } task) return;
+        var name = _newCategoryName;
+        if (string.IsNullOrWhiteSpace(name)) return;
+        SetCategoryError(null);
+        try
+        {
+            await GatedActAsync(s =>
+            {
+                var created = s.AddCategory(name);
+                s.SetCategory(task.Id, created.Id);
+                return created;
+            });
+            IsAddingCategory = false;
+            if (IsShowing(task.Id)) await RefreshAsync(task.Id);
+            if (_list is not null) await _list.RefreshAsync();
+        }
+        catch (InvalidOperationException ex)
+        {
+            if (IsShowing(task.Id)) SetCategoryError(ex.Message);
+        }
+        catch (Exception ex)
+        {
+            UiLog.Error("task detail add category", ex);
+            if (IsShowing(task.Id)) SetCategoryError(NowViewModel.SaveErrorText);
+        }
     }
 
     private Task Start()
@@ -978,7 +1159,7 @@ public sealed class TaskDetailViewModel : Observable
     private void RaiseActing()
     {
         DoneForNow.RaiseCanExecuteChanged();
-        foreach (var c in new[] { AddCommentCommand, DeleteCommentCommand, SetStatusCommand, SetCategoryCommand,
+        foreach (var c in new[] { AddCommentCommand, DeleteCommentCommand, BeginEditCommentCommand, SaveEditCommentCommand, SetStatusCommand, SetCategoryCommand, AddCategoryCommand,
                      StartCommand, DoneCommand, DismissCommand, NotForMeCommand, SnoozeCommand, OpenFoldPickerCommand,
                      FoldIntoCommand, UndoCommand, RestoreCommentCommand })
             c.RaiseCanExecuteChanged();
@@ -1029,6 +1210,7 @@ public sealed class TaskDetailViewModel : Observable
         Raise(string.Empty);
         SetStatusCommand.RaiseCanExecuteChanged();
         SetCategoryCommand.RaiseCanExecuteChanged();
+        AddCategoryCommand.RaiseCanExecuteChanged();
         AddCommentCommand.RaiseCanExecuteChanged();
         RetryCommand.RaiseCanExecuteChanged();
         StartCommand.RaiseCanExecuteChanged();

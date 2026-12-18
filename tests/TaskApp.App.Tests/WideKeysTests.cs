@@ -166,6 +166,43 @@ public class WideKeysTests
     });
 
     [SkippableFact]
+    public void A_comment_edits_inline_Esc_cancels_it_first_and_Save_rewrites_it() => Wide(async (t, _) =>
+    {
+        var id = t.Detail.TaskId!.Value;
+        var comment = t.Service.AddComment(id, "Fictional update");
+        await t.Detail.RefreshAsync();
+        await t.Settle();
+        bool EditBoxShown() => t.Shown<TextBox>().Any(b => AutomationProperties.GetAutomationId(b) == "Detail.Comment.EditBox");
+        Assert.False(EditBoxShown());
+        t.Find<TextBox>("Detail.Comment").Text = "Half a sentence";
+
+        await t.Press("Detail.Comment.Edit");
+        await t.Until(() => t.FocusedId == "Detail.Comment.EditBox");
+        Assert.Equal("Fictional update", t.Find<TextBox>("Detail.Comment.EditBox").Text);
+        Assert.Contains(t.Shown<Button>(), b => AutomationProperties.GetAutomationId(b) == "Detail.Comment.Save");
+        Assert.Contains(t.Shown<Button>(), b => AutomationProperties.GetAutomationId(b) == "Detail.Comment.Cancel");
+
+        // Esc leaves the edit before it empties the update box or leaves the task.
+        await t.Key(Key.Escape);
+        Assert.False(t.Detail.IsEditingComment);
+        Assert.False(EditBoxShown());
+        Assert.Equal("Half a sentence", t.Detail.CommentText);
+        Assert.True(t.Window.ShowsTask);
+        Assert.Equal("Fictional update", t.Service.History(id).Single(e => e.Seq == comment.Seq).Text);
+
+        await t.Press("Detail.Comment.Edit");
+        await t.Until(() => t.FocusedId == "Detail.Comment.EditBox");
+        t.Find<TextBox>("Detail.Comment.EditBox").Text = "Fictional update, edited";
+        await t.Press("Detail.Comment.Save");
+        await t.Until(() => !t.Detail.IsEditingComment && !EditBoxShown());
+
+        Assert.Equal("Fictional update, edited", t.Service.History(id).Single(e => e.Seq == comment.Seq).Text);
+        Assert.Contains(t.Detail.Lines, l => l.Seq == comment.Seq && l.Text == "Fictional update, edited");
+        await t.Until(() => t.FocusedId == "Detail.Comment");
+        Assert.Equal("Half a sentence", t.Detail.CommentText);
+    });
+
+    [SkippableFact]
     public void Going_to_the_list_keeps_a_deleted_comments_Undo_and_another_task_ends_it() => Wide(async (t, tasks) =>
     {
         t.Service.AddComment(t.Detail.TaskId!.Value, "Fictional update");
@@ -201,10 +238,10 @@ public class WideKeysTests
         await t.Detail.RefreshAsync();
         t.Find<TextBox>("Detail.Comment").Text = "Half a sentence"; // Add is on
         await t.Focus("AllTasks.Search");
-        Assert.Equal(["AllTasks.Filter", "AllTasks.CategoryFilter", "AllTasks.Row", "AllTasks.History", "Detail.Ask", "Detail.More", "Detail.Category"], Tabs(t, 7));
-        var rest = Tabs(t, 13);
-        Assert.Equal(["Detail.Start", "Detail.Done", "Detail.Comment", "Detail.Add", "Detail.DeleteComment"],
-            rest.Where(id => id is "Detail.Start" or "Detail.Done" or "Detail.Comment" or "Detail.Add" or "Detail.DeleteComment"));
+        Assert.Equal(["AllTasks.Filter", "AllTasks.CategoryFilter", "AllTasks.Row", "AllTasks.History", "Detail.Category"], Tabs(t, 5));
+        var rest = Tabs(t, 15);
+        Assert.Equal(["Detail.Start", "Detail.Done", "Detail.Dismiss", "Detail.Ask", "Detail.More", "Detail.Comment", "Detail.Add", "Detail.DeleteComment"],
+            rest.Where(id => id is "Detail.Start" or "Detail.Done" or "Detail.Dismiss" or "Detail.Ask" or "Detail.More" or "Detail.Comment" or "Detail.Add" or "Detail.DeleteComment"));
     });
 
     [SkippableFact]

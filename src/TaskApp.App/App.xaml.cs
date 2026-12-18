@@ -314,6 +314,7 @@ public partial class App : Application
         if (_sync.CanOpenMail) contactsPage.UseOrgEnricher(_sync); // a fake-mail run has no address book
         _main.SetContacts(contactsPage);
         _main.CopilotRequested += () => OpenScreen(Screen.Copilot);
+        _main.CopilotPasteRequested += OpenCopilotAndPaste;
         _main.SettingsRequested += ShowSettings;
         // The task page: from a Now menu item or an All tasks row. A change elsewhere refreshes it while it shows.
         var detail = _detailVm = new TaskDetailViewModel(core, Clock);
@@ -337,13 +338,22 @@ public partial class App : Application
         plan.DetailRequested += id => _ = _main.ShowDetail(id);
         _main.SetPlan(plan);
         _main.PlanRequested += () => OpenScreen(Screen.Plan);
+        // One push-to-talk (microphone + local Whisper) for the quick-capture box and the meeting prompt: one model
+        // download, one recognizer. The recorder's own stop goes to both; only the one recording acts on it.
+        _voice = new MeetingVoice(Dispatcher, () => { _meetingPrompt?.OnRecordingStopped(); _capture?.OnRecordingStopped(); },
+            _seams.FakeVoiceWav, _seams.FakeModel);
+        var clipboardExtractor = new ClipboardTaskExtractor(
+            () => _sync?.Session.Host?.Generator,
+            new BusyProcessGuard(),
+            getOwnerName: () => _appSettings.OwnerName,
+            getWorkContext: workMemory is null ? null : () => WorkContext.From(workMemory));
         _capture = new QuickCaptureWindow(
             new TaskCaptureSink(core, () => TaskApp.Ui.Settings.OwnerPreFilter.OptionsFor(_appSettings).OwnerNames),
             notSavedWhileHidden: () => _tray?.ShowWarning("Capture not saved — draft kept",
                 $"Open quick capture to try again. Details are in {AppLog.Path}."),
-            Clock);
+            Clock, _voice, clipboardExtractor);
 
-        StartMeetingPrompt(core, _sync, _now);
+        StartMeetingPrompt(core, _sync, _now, _voice);
         _settingsTimer.Tick += (_, _) =>
         {
             try { ApplyHandEdits(); }
@@ -562,12 +572,10 @@ public partial class App : Application
     /// settings.json, picked up by <see cref="ApplyHandEdits"/>).
     /// A meeting already asked about (Add, Nothing or ignored) isn't asked about again after a restart.
     /// </summary>
-    private void StartMeetingPrompt(CoreGateway core, AppSync sync, NowViewModel now)
+    private void StartMeetingPrompt(CoreGateway core, AppSync sync, NowViewModel now, MeetingVoice voice)
     {
-        MeetingPromptWindow? prompt = null;
-        _voice = new MeetingVoice(Dispatcher, () => prompt?.OnRecordingStopped(), _seams.FakeVoiceWav, _seams.FakeModel);
-        prompt = _meetingPrompt = new MeetingPromptWindow(
-            new MeetingPromptViewModel(new TaskCaptureSink(core), _voice, Clock));
+        var prompt = _meetingPrompt = new MeetingPromptWindow(
+            new MeetingPromptViewModel(new TaskCaptureSink(core), voice, Clock));
         var scheduler = new MeetingEndScheduler();
         var watcher = _meetingWatcher = new MeetingEndWatcher(ct => sync.EndedMeetingsAsync(scheduler.Delay + scheduler.Window, ct),
             inFocus: () => now.Focus == FocusState.Running, enabled: () => _appSettings.MeetingPrompt,
@@ -1132,6 +1140,13 @@ public partial class App : Application
     {
         if (_main is null) return;
         await _main.SwitchTo(screen);
+        _main.ShowAndActivate();
+    }
+
+    private async void OpenCopilotAndPaste()
+    {
+        if (_main is null) return;
+        await _main.OpenCopilotAndPasteAsync();
         _main.ShowAndActivate();
     }
 

@@ -658,6 +658,10 @@ public sealed class NowViewModel : Observable
     public Guid? TopId => _top?.Item.Id;
     public string Summary => _top?.Item.Summary ?? string.Empty;
 
+    /// <summary>"Outlook", "Teams", "Meeting"...: where the current task came from; empty with no task.</summary>
+    public string SourceLabel => _top is { } t ? TaskText.SourceLabel(t.Item.SourceKind) : string.Empty;
+    public bool HasSource => SourceLabel.Length > 0 && ShowChrome;
+
     /// <summary>Visual urgency of the current Now task based on due date or time elapsed since the ask.</summary>
     public TaskUrgency Urgency => _top is { } top ? TaskUrgencyClassifier.Of(top.Item, _clock) : TaskUrgency.None;
 

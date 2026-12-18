@@ -51,8 +51,8 @@ public partial class NowView : UserControl
         PreviewKeyDown += OnKey;
         DataContextChanged += (_, e) =>
         {
-            if (e.OldValue is NowViewModel old) { old.PropertyChanged -= OnVmChanged; old.CardSwapped -= OnCardSwapped; old.CopilotRequested -= OnCopilotRequested; }
-            if (e.NewValue is NowViewModel vm) { vm.PropertyChanged += OnVmChanged; vm.CardSwapped += OnCardSwapped; vm.CopilotRequested += OnCopilotRequested; }
+            if (e.OldValue is NowViewModel old) { old.PropertyChanged -= OnVmChanged; old.CardSwapped -= OnCardSwapped; old.CopilotRequested -= OnCopilotPasteRequested; }
+            if (e.NewValue is NowViewModel vm) { vm.PropertyChanged += OnVmChanged; vm.CardSwapped += OnCardSwapped; vm.CopilotRequested += OnCopilotPasteRequested; }
         };
         DataContextChanged += (_, _) => { UpdateDefault(); UpdateContextPreview(); };
         // The timer can fire a few ms before the tick count says the time is up: it then keeps running.
@@ -187,6 +187,8 @@ public partial class NowView : UserControl
     public event Action? PlanRequested;
     public event Action? WeekRequested;
     public event Action? CopilotRequested;
+    /// <summary>Now's daily Copilot banner "Paste reply": open Ask Copilot and paste from the clipboard immediately.</summary>
+    public event Action? CopilotPasteRequested;
     public event Action? SettingsRequested;
     /// <summary>"All tasks" by "Then" (or L): the full list.</summary>
     public event Action? AllTasksRequested;
@@ -455,7 +457,7 @@ public partial class NowView : UserControl
 
     private void OnAllTasksClick(object sender, RoutedEventArgs e) => AllTasksRequested?.Invoke();
 
-    private void OnCopilotRequested() => CopilotRequested?.Invoke();
+    private void OnCopilotPasteRequested() => CopilotPasteRequested?.Invoke();
 
     /// <summary>The header menu: Add a task, Today, From Copilot, This week, All tasks, Pause reading mail, Settings.</summary>
     private void OnMenuClick(object sender, RoutedEventArgs e)
@@ -552,7 +554,7 @@ public partial class NowView : UserControl
     private void OnMoreClick(object sender, RoutedEventArgs e) =>
         OpenMoreMenu((FrameworkElement)sender, fromKeyboard: Keyboard.IsKeyDown(Key.Enter) || Keyboard.IsKeyDown(Key.Space));
 
-    /// <summary>The More menu: the snooze choices, "Pick a day…", the effort, "Set status", then "Add update…" and "Draft a reply…". From the keyboard the first item
+    /// <summary>The More menu: the snooze choices, "Pick a day…", the effort, then "Add update…" and "Draft a reply…". From the keyboard the first item
     /// takes focus, so arrows, Enter and Esc work straight away.</summary>
     private void OpenMoreMenu(FrameworkElement anchor, bool fromKeyboard)
     {
@@ -581,19 +583,6 @@ public partial class NowView : UserControl
             menu.Items.Add(item);
         }
         menu.Items.Add(new Separator());
-        var statusHeading = new Separator { Tag = "Set status", Style = (Style)FindResource("Menu.Heading") };
-        AutomationProperties.SetName(statusHeading, "Set status");
-        menu.Items.Add(statusHeading);
-        foreach (var status in vm.StatusChoices())
-        {
-            // Checkable like Effort; choosing "No status" clears it.
-            var item = new MenuItem { Header = status.Label, IsCheckable = true, IsChecked = status.IsCurrent };
-            AutomationProperties.SetAutomationId(item, "MoreMenu." + status.AutomationId);
-            AutomationProperties.SetName(item, status.Label + " status");
-            item.Click += (_, _) => vm.SetStatusCommand.Execute(status);
-            menu.Items.Add(item);
-        }
-        menu.Items.Add(new Separator()); // neither of the two below is a status
         var update = new MenuItem { Header = "Add update…", Command = vm.OpenDetailCommand };
         AutomationProperties.SetAutomationId(update, "MoreMenu.AddUpdate");
         menu.Items.Add(update);

@@ -22,12 +22,7 @@ public partial class TaskDetailView : UserControl
             if (e.NewValue is TaskDetailViewModel vm) vm.PropertyChanged += OnVmChanged;
             UpdateBackButton();
         };
-        // Which status chip has keyboard focus: a refresh rebuilds the chips, and focus must come back to the same one.
-        GotKeyboardFocus += (_, e) =>
-        {
-            _chipFocus = e.NewFocus is FrameworkElement { DataContext: StatusChoice choice } ? choice.Progress : null;
-            _focused = e.NewFocus as UIElement;
-        };
+        GotKeyboardFocus += (_, e) => _focused = e.NewFocus as UIElement;
     }
 
     private UIElement? _focused;
@@ -117,15 +112,14 @@ public partial class TaskDetailView : UserControl
         });
     }
 
-    private TaskApp.Core.TaskProgress? _chipFocus;
-
     private void UpdateBackButton() =>
         BackButton.Visibility = !Side || Vm is { CanGoBack: true } ? Visibility.Visible : Visibility.Collapsed;
 
-    /// <summary>A refresh replaces the status chips (and can remove the page's task): keep keyboard focus on the page,
+    /// <summary>A refresh replaces parts of the page (and can remove the page's task): keep keyboard focus on the page,
     /// or Esc and Ctrl+Enter stop working until the next click. Only inside the active window, never stealing focus.</summary>
     private void OnVmChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
     {
+        if (e.PropertyName == nameof(TaskDetailViewModel.EditingCommentSeq) && Vm is { IsEditingComment: true }) FocusEditBox();
         if (e.PropertyName != string.Empty) return;
         UpdateBackButton();
         Dispatcher.BeginInvoke(() =>
@@ -139,26 +133,9 @@ public partial class TaskDetailView : UserControl
                 : vm.HasDeletedComment && _focused is FrameworkElement f && AutomationProperties.GetAutomationId(f) == "Detail.DeleteComment" ? RestoreButton
                 : ReferenceEquals(_focused, RestoreButton) ? CommentBox
                 : vm.HasUndo ? UndoButton
-                : _chipFocus is { } p && vm.CanSetStatus && ChipFor(p) is { } chip ? chip : CommentBox;
+                : CommentBox;
             Keyboard.Focus(target);
         }, System.Windows.Threading.DispatcherPriority.Loaded);
-    }
-
-    private Button? ChipFor(TaskApp.Core.TaskProgress progress)
-    {
-        for (var i = 0; i < StatusList.Items.Count; i++)
-            if (StatusList.Items[i] is StatusChoice c && c.Progress == progress
-                && StatusList.ItemContainerGenerator.ContainerFromIndex(i) is DependencyObject box)
-                return Find(box);
-        return null;
-
-        static Button? Find(DependencyObject at)
-        {
-            if (at is Button b) return b;
-            for (var i = 0; i < System.Windows.Media.VisualTreeHelper.GetChildrenCount(at); i++)
-                if (Find(System.Windows.Media.VisualTreeHelper.GetChild(at, i)) is { } found) return found;
-            return null;
-        }
     }
 
     private TaskDetailViewModel? Vm => DataContext as TaskDetailViewModel;
@@ -177,17 +154,30 @@ public partial class TaskDetailView : UserControl
         if (e.Key == Key.Enter && Keyboard.Modifiers == ModifierKeys.Control)
         {
             // In the Copilot proposal's box Ctrl+Enter adds that update; anywhere else it adds the page's own.
-            if (e.OriginalSource is DependencyObject source && AskProposal.IsAncestorOf(source) || ReferenceEquals(e.OriginalSource, AskProposal))
+            // In a comment's inline edit box it saves that edit.
+            if (vm.IsEditingComment && IsEditBox(e.OriginalSource))
+            {
+                vm.SaveEditCommentCommand.Execute(null);
+                Shell.DeferredFocus.InActiveWindow(this, CommentBox);
+            }
+            else if (e.OriginalSource is DependencyObject source && AskProposal.IsAncestorOf(source) || ReferenceEquals(e.OriginalSource, AskProposal))
                 vm.Ask?.AddCommand.Execute(null);
             else vm.AddCommentCommand.Execute(null);
             e.Handled = true;
         }
         else if (e.Key == Key.Escape && Keyboard.Modifiers == ModifierKeys.None)
         {
-            // The first Esc closes an open menu, the fold picker, or Done for now strip, then empties a draft, then closes Copilot, then goes back.
+            // The first Esc closes an open menu, a comment's edit box, the fold picker, or Done for now strip, then empties a
+            // draft, then closes Copilot, then goes back.
             if (_doneMenu?.IsOpen == true) _doneMenu.IsOpen = false;
             else if (_moreMenu?.IsOpen == true) _moreMenu.IsOpen = false;
             else if (_categoryMenu?.IsOpen == true) _categoryMenu.IsOpen = false;
+            else if (vm.IsEditingComment)
+            {
+                vm.CancelEditCommentCommand.Execute(null);
+                Shell.DeferredFocus.InActiveWindow(this, CommentBox);
+            }
+            else if (vm.IsAddingCategory) { vm.IsAddingCategory = false; Shell.DeferredFocus.InActiveWindow(this, CategoryButton); }
             else if (vm.FoldPickerOpen) vm.CancelFoldPickerCommand.Execute(null);
             else if (vm.DoneForNow.IsOpen) vm.DoneForNow.Close();
             else if (vm.HasComment) vm.CommentText = string.Empty;
@@ -198,6 +188,31 @@ public partial class TaskDetailView : UserControl
             e.Handled = true;
         }
     }
+
+    private static bool IsEditBox(object? source) =>
+        source is FrameworkElement f && AutomationProperties.GetAutomationId(f) == "Detail.Comment.EditBox";
+
+    /// <summary>A comment row just went into edit mode: once layout has made its row, the box takes focus, caret at the end.</summary>
+    private void FocusEditBox() => Shell.DeferredFocus.InActiveWindow(this, () =>
+    {
+        if (Vm is not { IsEditingComment: true } || FindEditBox(this) is not { } box) return;
+        box.CaretIndex = box.Text.Length;
+        Keyboard.Focus(box);
+    }, System.Windows.Threading.DispatcherPriority.Background);
+
+    private static TextBox? FindEditBox(DependencyObject root)
+    {
+        for (var i = 0; i < System.Windows.Media.VisualTreeHelper.GetChildrenCount(root); i++)
+        {
+            var child = System.Windows.Media.VisualTreeHelper.GetChild(root, i);
+            if (child is TextBox { IsVisible: true } box && IsEditBox(box)) return box;
+            if (FindEditBox(child) is { } found) return found;
+        }
+        return null;
+    }
+
+    /// <summary>Save or Cancel: the row goes back to display, so focus goes on to the update box.</summary>
+    private void OnEditDoneClick(object sender, RoutedEventArgs e) => Shell.DeferredFocus.InActiveWindow(this, CommentBox);
 
     private void OnDoneForNowVisibleChanged(object sender, DependencyPropertyChangedEventArgs e)
     {
@@ -211,9 +226,27 @@ public partial class TaskDetailView : UserControl
         else Shell.DeferredFocus.InActiveWindow(this, FoldSearchBox);
     }
 
-    /// <summary>Pressing the chip sets it; "No status" clears it (the view model decides).</summary>
-    private void OnStatusClick(object sender, RoutedEventArgs e) =>
-        Vm?.SetStatusCommand.Execute(((FrameworkElement)sender).DataContext);
+    private void OnNewCategoryVisibleChanged(object sender, DependencyPropertyChangedEventArgs e)
+    {
+        if (e.NewValue is not true) Shell.DeferredFocus.RepairIfLost(this, () => CategoryButton);
+        else Shell.DeferredFocus.InActiveWindow(this, NewCategoryBox);
+    }
+
+    private void OnNewCategoryKey(object sender, KeyEventArgs e)
+    {
+        if (Vm is not { } vm) return;
+        if (e.Key == Key.Enter && Keyboard.Modifiers == ModifierKeys.None)
+        {
+            if (vm.AddCategoryCommand.CanExecute(null)) vm.AddCategoryCommand.Execute(null);
+            e.Handled = true;
+        }
+        else if (e.Key == Key.Escape && Keyboard.Modifiers == ModifierKeys.None)
+        {
+            vm.IsAddingCategory = false;
+            Shell.DeferredFocus.InActiveWindow(this, CategoryButton);
+            e.Handled = true;
+        }
+    }
 
     private void OnDoneMoreClick(object sender, RoutedEventArgs e)
     {
@@ -297,6 +330,14 @@ public partial class TaskDetailView : UserControl
             menu.Items.Add(item);
         }
         menu.Items.Add(new Separator());
+        var addItem = new MenuItem { Header = "+ New category…" };
+        AutomationProperties.SetAutomationId(addItem, "Detail.Category.New");
+        addItem.Click += (_, _) =>
+        {
+            vm.IsAddingCategory = true;
+            Shell.DeferredFocus.InActiveWindow(this, NewCategoryBox);
+        };
+        menu.Items.Add(addItem);
         var manage = new MenuItem { Header = "Manage categories…", Command = vm.ManageCategoriesCommand };
         AutomationProperties.SetAutomationId(manage, "Detail.Category.Manage");
         menu.Items.Add(manage);

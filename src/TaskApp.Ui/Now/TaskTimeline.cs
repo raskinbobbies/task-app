@@ -26,14 +26,31 @@ public sealed record TimelineLine(
     /// <summary>Only comments on the task itself are deleted; system lines and earlier-task lines are read-only history.</summary>
     public bool CanDelete => IsComment && !ReadOnly;
 
+    /// <summary>A comment the owner wrote here (not one Task took from a sent mail).</summary>
+    public bool IsOwn { get; init; }
+
+    /// <summary>Only the owner's own comments on the task itself are edited; mail-sourced comments and system lines stay.</summary>
+    public bool CanEdit => CanDelete && IsOwn;
+
+    /// <summary>This comment's row shows the inline edit box (one row at a time, set by the detail page).</summary>
+    public bool IsEditing { get; init; }
+
+    /// <summary>The comment line in display mode (not being edited).</summary>
+    public bool IsCommentDisplay => IsComment && !IsEditing;
+
+    /// <summary>The row's Edit button: an editable comment not already in edit mode.</summary>
+    public bool ShowEdit => CanEdit && !IsEditing;
+
+    /// <summary>The edit button's name: the comment on one line.</summary>
+    public string EditName => $"Edit the comment “{OneLine()}”";
+
     /// <summary>The delete button's name: the comment on one line (a multi-line comment would read as several).</summary>
-    public string DeleteName
+    public string DeleteName => $"Delete the comment “{OneLine()}”";
+
+    private string OneLine()
     {
-        get
-        {
-            var one = Regex.Replace(Text, @"\s+", " ").Trim();
-            return $"Delete the comment “{(one.Length <= 40 ? one : one[..39].TrimEnd() + "…")}”";
-        }
+        var one = Regex.Replace(Text, @"\s+", " ").Trim();
+        return one.Length <= 40 ? one : one[..39].TrimEnd() + "…";
     }
 }
 
@@ -85,7 +102,8 @@ public static class TaskTimeline
             var commentMail = e.Cause == TaskEventCause.Mail && canOpenMail && task.SourceKind == SourceKind.Email
                 ? e.SourceId?.Split('#')[0] : null;
             return new TimelineLine(e.Seq, e.Text ?? string.Empty, TaskText.When(commentAt, clock), IsComment: true,
-                MailId: commentMail is { Length: > 0 } ? commentMail : null, ReadOnly: readOnly, IsHighlight: true);
+                MailId: commentMail is { Length: > 0 } ? commentMail : null, ReadOnly: readOnly, IsHighlight: true)
+            { IsOwn = e.Cause == TaskEventCause.Owner };
         }
 
         var text = Text(task, e, clock, wasSentBack);

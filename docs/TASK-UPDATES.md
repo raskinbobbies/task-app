@@ -42,7 +42,7 @@ CREATE INDEX ix_task_events_task ON task_events(task_id, seq);
   `asked_at`, `conversation_id` and `model_effort`. Every other field has a kind: `requester` (a reopen replaces it)
   and `notes` (`SetNotes`) included. A state's `old`/`new` is lower case: `new`, `active`, `snoozed`, `done`,
   `dropped`, `not_mine`.
-- **Comments** can be deleted (real `DELETE`), not edited. Cut to `CaptureText.NotesLength`.
+- **Comments** can be deleted (real `DELETE`). The owner's own comments (cause `owner`) can also be edited in place on the task page (`TaskService.EditComment`: same seq, time and place, an owner action); mail-sourced comments and system lines never change. Cut to `CaptureText.NotesLength`.
 - **Retention**: forever (~11k rows a year at ~30 carried tasks a day).
 - **Search**: All tasks search also matches comment text.
 - **The model never reads comments in v1** (reflect, memory, "What Task knows", extraction): they hold opinions about
@@ -144,4 +144,4 @@ Risk: a future raw `UPDATE tasks`. A test greps for `UPDATE tasks SET` outside a
 1. Should "Waiting on someone" lower a task's rank, and should a new mail in the thread clear it? **Yes to both** (the
    history records that the mail cleared it).
 2. Comments in the export? **Yes in Markdown, status only in CSV**, with an "Include updates" box on by default.
-3. Delete only, no edit? **Yes**: append-only keeps the history honest.
+3. Delete only, no edit? **Was yes** (append-only keeps the history honest); since 2026-12-18 the owner can edit their own comments inline. System lines stay append-only.

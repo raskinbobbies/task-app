@@ -210,6 +210,16 @@
         <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
         <Setter Property="MaxWidth" Value="180"/>
     </Style>
+    <!-- Quiet source pill ("Outlook", "Teams", "Meeting", "Note", "Voice", "Screen"): page fill, 1px line, never a signal colour. -->
+    <Style x:Key="Pill.Source" TargetType="Border" BasedOn="{StaticResource Pill.Badge}">
+        <Setter Property="Background" Value="{DynamicResource Brush.Bg}"/>
+        <Setter Property="BorderBrush" Value="{DynamicResource Brush.Line}"/>
+        <Style.Triggers>
+            <DataTrigger Binding="{Binding Path=(SystemParameters.HighContrast)}" Value="True">
+                <Setter Property="BorderBrush" Value="{DynamicResource Brush.Stroke}"/>
+            </DataTrigger>
+        </Style.Triggers>
+    </Style>
     <Style x:Key="Row" TargetType="Border">
         <Setter Property="BorderBrush" Value="{DynamicResource Brush.Line}"/>
         <Setter Property="BorderThickness" Value="0,1,0,0"/>

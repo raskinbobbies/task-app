@@ -1061,8 +1061,25 @@ public sealed partial class TaskService(TaskStore store, CoreOptions options, Ti
         });
     }
 
-    /// <summary>Deletes one of a task's comments for good (comments are never edited). False: no such comment.</summary>
+    /// <summary>Deletes one of a task's comments for good. False: no such comment.</summary>
     public bool DeleteComment(Guid id, long seq) => store.DeleteComment(id, seq);
+
+    /// <summary>
+    /// Rewrites one of the owner's own comments in place (same seq, time and place), cut to
+    /// <see cref="CaptureText.NotesLength"/> like <see cref="AddComment"/>, and counts as an owner action. Throws for blank
+    /// text. False: no such comment on that task, or it isn't the owner's (mail-sourced comments and system lines stay).
+    /// </summary>
+    public bool EditComment(Guid id, long seq, string text)
+    {
+        if (string.IsNullOrWhiteSpace(text)) throw new ArgumentException("A comment needs some text.", nameof(text));
+        var cut = CaptureText.Cut(text.Trim(), CaptureText.NotesLength, CaptureText.CutMarker);
+        return store.Atomic(() =>
+        {
+            if (!store.UpdateComment(id, seq, cut)) return false;
+            Act(id, t => t);
+            return true;
+        });
+    }
 
     /// <summary>Undo of <see cref="DeleteComment"/>: puts back a copy read before it, with the same text, time and place.
     /// False: it is there already. Not an owner action on the task (deleting wasn't one).</summary>

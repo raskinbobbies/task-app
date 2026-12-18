@@ -239,6 +239,105 @@ public sealed class DoneForNowViewTests
         }
     });
 
+    [Fact]
+    public void TaskDetailView_places_utility_icons_on_action_bar_and_keeps_them_visible_on_closed_tasks() => RunAsync(async () =>
+    {
+        var (core, store, clock) = MakeCore();
+        var item = SaveTask(store, "Mail-backed task");
+        var vm = new TaskDetailViewModel(core, clock);
+        vm.UseMailOpener(new StubMailOpener());
+        vm.UseCopilot(new StubCopilotHost());
+        var view = new TaskDetailView { DataContext = vm };
+        await vm.OpenAsync(item.Id);
+        Measure(view);
+
+        var actionBar = Assert.IsType<WrapPanel>(view.FindName("ActionBar"));
+        var start = FindById<Button>(view, "Detail.Start");
+        var done = FindById<Button>(view, "Detail.Done");
+        var dismiss = FindById<Button>(view, "Detail.Dismiss");
+        var openMail = FindById<Button>(view, "Detail.OpenTaskMail");
+        var openLatest = FindById<Button>(view, "Detail.OpenLatest");
+        var ask = FindById<Button>(view, "Detail.Ask");
+        var more = FindById<Button>(view, "Detail.More");
+
+        Assert.True(actionBar.IsAncestorOf(start));
+        Assert.True(actionBar.IsAncestorOf(done));
+        Assert.True(actionBar.IsAncestorOf(dismiss));
+        Assert.True(actionBar.IsAncestorOf(openMail));
+        Assert.True(actionBar.IsAncestorOf(openLatest));
+        Assert.True(actionBar.IsAncestorOf(ask));
+        Assert.True(actionBar.IsAncestorOf(more));
+
+        // Close the task: open-task decision buttons collapse, while utility icons stay visible on the action row.
+        await vm.DoneCommand.ExecuteAsync(null);
+        Measure(view);
+        Assert.Equal(Visibility.Visible, actionBar.Visibility);
+        Assert.Equal(Visibility.Collapsed, start.Visibility);
+        Assert.Equal(Visibility.Collapsed, dismiss.Visibility);
+        Assert.Equal(Visibility.Collapsed, more.Visibility);
+        Assert.Equal(Visibility.Visible, openMail.Visibility);
+        Assert.Equal(Visibility.Visible, openLatest.Visibility);
+        Assert.Equal(Visibility.Visible, ask.Visibility);
+    });
+
+    [Fact]
+    public void TaskDetailView_Category_menu_creates_new_category_inline_and_assigns_it() => RunAsync(async () =>
+    {
+        var (core, store, clock) = MakeCore();
+        var item = SaveTask(store, "Categorize me");
+        var vm = new TaskDetailViewModel(core, clock);
+        var view = new TaskDetailView { DataContext = vm };
+        await vm.OpenAsync(item.Id);
+        Measure(view);
+
+        var categoryButton = FindById<Button>(view, "Detail.Category");
+        categoryButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        var menuField = typeof(TaskDetailView).GetField("_categoryMenu", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+        var menu = Assert.IsType<ContextMenu>(menuField.GetValue(view));
+        try
+        {
+            var items = menu.Items.OfType<MenuItem>().ToList();
+            var newItem = Assert.Single(items, m => AutomationProperties.GetAutomationId(m) == "Detail.Category.New");
+            var manageItem = Assert.Single(items, m => AutomationProperties.GetAutomationId(m) == "Detail.Category.Manage");
+            Assert.True(items.IndexOf(newItem) < items.IndexOf(manageItem));
+            newItem.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        }
+        finally
+        {
+            menu.IsOpen = false;
+        }
+        Measure(view);
+
+        var strip = Assert.IsType<StackPanel>(view.FindName("NewCategoryStrip"));
+        Assert.Equal(Visibility.Visible, strip.Visibility);
+        var box = FindById<TextBox>(view, "Detail.NewCategory");
+        box.Text = "Legal";
+        var create = FindById<Button>(view, "Detail.NewCategory.Add");
+        await ((AsyncCommand)create.Command).ExecuteAsync(null);
+        Measure(view);
+
+        Assert.Equal(Visibility.Collapsed, strip.Visibility);
+        Assert.Equal("Legal", vm.CategoryLabel);
+        Assert.Equal("Legal", core.Service.ListCategories().Single().Name);
+        Assert.Equal(core.Service.ListCategories().Single().Id, core.Service.Get(item.Id)!.CategoryId);
+    });
+
+    private sealed class StubMailOpener : IMailOpener
+    {
+        public Task<MailOpenResult> OpenAsync(string entryId, CancellationToken ct = default) => Task.FromResult(MailOpenResult.Opened);
+    }
+
+    private sealed class StubCopilotHost : TaskApp.Ui.Copilot.ICopilotHost
+    {
+        public string? ReadClipboardText() => null;
+        public bool CopyToClipboard(string text) => true;
+        public bool OpenInBrowser(Uri uri) => true;
+        public IReadOnlyList<string> TenantHosts => [];
+        public void ConfirmTenantHost(string host) { }
+        public DateOnly? LastImportOn => null;
+        public void RecordImport(DateOnly day) { }
+    }
+
     private sealed class FakeSource(Visual root) : PresentationSource
     {
         public override Visual RootVisual { get => root; set { } }

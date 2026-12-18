@@ -825,6 +825,17 @@ public sealed partial class TaskStore : IDisposable
         Exec("DELETE FROM task_events WHERE seq = $seq AND task_id = $task AND kind = 'comment';",
             ("$seq", seq), ("$task", taskId.ToString())) == 1);
 
+    /// <summary>Rewrites the text of one of the owner's own comments (kind 'comment', cause 'owner'), keeping its seq, time
+    /// and place. False for blank text, no such comment, a mail-sourced comment or any other kind of line.</summary>
+    internal bool UpdateComment(Guid taskId, long seq, string text)
+    {
+        var trimmed = text?.Trim() ?? string.Empty;
+        if (trimmed.Length == 0) return false;
+        return Atomic(() =>
+            Exec("UPDATE task_events SET text = $text WHERE seq = $seq AND task_id = $task AND kind = 'comment' AND cause = 'owner';",
+                ("$text", trimmed), ("$seq", seq), ("$task", taskId.ToString())) == 1);
+    }
+
     /// <summary>Puts a deleted comment back under its own seq (AUTOINCREMENT never hands it out again), so it keeps its
     /// place in the history. False for anything but a comment, or one that is still there.</summary>
     internal bool RestoreComment(TaskEvent e) => e.Kind == TaskEventKind.Comment && Atomic(() =>

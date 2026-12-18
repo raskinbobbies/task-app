@@ -276,13 +276,119 @@ public sealed class MailPreviewSummaryTests : IDisposable
         Assert.Equal("Second summary.", vm.SummaryText);
     }
 
-    private sealed class FakeSummarizer(Func<string, string, string, CancellationToken, Task<string?>> handler) : IMailSummarizer
+    [Fact]
+    public async Task Passive_load_calls_without_cold_load_and_shows_Summarize_button_when_unloaded()
     {
-        public List<(string Subject, string Sender, string Body)> Calls { get; } = [];
-        public Task<string?> SummarizeAsync(string subject, string sender, string body, CancellationToken ct)
+        var summarizer = new FakeSummarizer((_, _, _, _, loadIfNeeded) =>
+            Task.FromResult<string?>(loadIfNeeded ? "Loaded on demand summary." : null));
+        _preview.Answers["MAIL1"] = Mail("Jordan Lee", LongBody);
+
+        using var vm = new MailPreviewViewModel("test", _h.Clock);
+        vm.UsePreview(_preview);
+        vm.UseSummarizer(summarizer);
+
+        var taskId = Guid.NewGuid();
+        vm.Load(taskId, "MAIL1", "Q3 Budget");
+        await Until(() => vm.HasPreview && summarizer.Calls.Count == 1 && !vm.IsSummarizing);
+
+        Assert.False(summarizer.Calls.Single().LoadModelIfNeeded);
+        Assert.False(vm.HasSummary);
+        Assert.False(vm.HasSummaryNote);
+        Assert.True(vm.CanSummarizeOnDemand);
+        Assert.True(vm.ShowSummarizeButton);
+        Assert.True(vm.SummarizeCommand.CanExecute(null));
+
+        // Clicking Summarize calls SummarizeAsync(..., loadModelIfNeeded: true), caches, hides button, shows summary.
+        await vm.SummarizeCommand.ExecuteAsync();
+        await Until(() => vm.HasSummary && !vm.IsSummarizing);
+
+        Assert.Equal(2, summarizer.Calls.Count);
+        Assert.True(summarizer.Calls[1].LoadModelIfNeeded);
+        Assert.Equal("Loaded on demand summary.", vm.SummaryText);
+        Assert.False(vm.ShowSummarizeButton);
+        Assert.False(vm.HasSummaryNote);
+
+        // Reloading the same mail hits the in-memory cache without another model call.
+        vm.Clear();
+        vm.Load(taskId, "MAIL1", "Q3 Budget");
+        await Until(() => vm.HasPreview && vm.HasSummary);
+        Assert.Equal("Loaded on demand summary.", vm.SummaryText);
+        Assert.Equal(2, summarizer.Calls.Count);
+        Assert.False(vm.ShowSummarizeButton);
+    }
+
+    [Fact]
+    public async Task On_demand_summarize_when_model_unavailable_shows_quiet_SummaryNote_without_crashing()
+    {
+        var summarizer = new FakeSummarizer((_, _, _, _, _) => Task.FromResult<string?>(null));
+        _preview.Answers["MAIL1"] = Mail("Jordan Lee", LongBody);
+
+        using var vm = new MailPreviewViewModel("test", _h.Clock);
+        vm.UsePreview(_preview);
+        vm.UseSummarizer(summarizer);
+
+        vm.Load(Guid.NewGuid(), "MAIL1", "Q3 Budget");
+        await Until(() => vm.HasPreview && summarizer.Calls.Count == 1 && !vm.IsSummarizing);
+
+        Assert.True(vm.ShowSummarizeButton);
+        Assert.False(vm.HasSummaryNote);
+
+        await vm.SummarizeCommand.ExecuteAsync();
+        await Until(() => summarizer.Calls.Count == 2 && !vm.IsSummarizing);
+
+        Assert.True(summarizer.Calls[1].LoadModelIfNeeded);
+        Assert.False(vm.HasSummary);
+        Assert.True(vm.HasSummaryNote);
+        Assert.Equal(MailPreviewViewModel.SummaryUnavailableNote, vm.SummaryNote);
+        Assert.True(vm.ShowSummarizeButton);
+    }
+
+    [Fact]
+    public async Task Medium_length_mail_offers_Summarize_button_while_very_short_mail_hides_it()
+    {
+        var mediumBody = new string('m', MailPreviewViewModel.MinOnDemandSummaryBodyChars + 10);
+        var shortBody = new string('s', MailPreviewViewModel.MinOnDemandSummaryBodyChars - 10);
+        var summarizer = new FakeSummarizer((_, _, _, _, _) => Task.FromResult<string?>("Medium summary."));
+        _preview.Answers["MED"] = Mail("Jordan Lee", mediumBody);
+        _preview.Answers["SHORT"] = Mail("Sam Rivers", shortBody);
+
+        using var vm = new MailPreviewViewModel("test", _h.Clock);
+        vm.UsePreview(_preview);
+        vm.UseSummarizer(summarizer);
+
+        vm.Load(Guid.NewGuid(), "SHORT", "Short");
+        await Until(() => vm.HasPreview);
+        Assert.False(vm.ShowSummarizeButton);
+        Assert.Empty(summarizer.Calls);
+
+        vm.Load(Guid.NewGuid(), "MED", "Medium");
+        await Until(() => vm.HasPreview && vm.PreviewText == mediumBody);
+        Assert.Empty(summarizer.Calls);
+        Assert.True(vm.ShowSummarizeButton);
+
+        await vm.SummarizeCommand.ExecuteAsync();
+        await Until(() => vm.HasSummary && !vm.IsSummarizing);
+        Assert.Single(summarizer.Calls);
+        Assert.True(summarizer.Calls[0].LoadModelIfNeeded);
+        Assert.Equal("Medium summary.", vm.SummaryText);
+        Assert.False(vm.ShowSummarizeButton);
+    }
+
+    private sealed class FakeSummarizer : IMailSummarizer
+    {
+        private readonly Func<string, string, string, CancellationToken, bool, Task<string?>> _handler;
+
+        public FakeSummarizer(Func<string, string, string, CancellationToken, Task<string?>> handler)
+            : this((s, f, b, ct, _) => handler(s, f, b, ct)) { }
+
+        public FakeSummarizer(Func<string, string, string, CancellationToken, bool, Task<string?>> handler) =>
+            _handler = handler;
+
+        public List<(string Subject, string Sender, string Body, bool LoadModelIfNeeded)> Calls { get; } = [];
+        public Task<string?> SummarizeAsync(string subject, string sender, string body, CancellationToken ct, bool loadModelIfNeeded = false)
         {
-            lock (Calls) Calls.Add((subject, sender, body));
-            return handler(subject, sender, body, ct);
+            lock (Calls) Calls.Add((subject, sender, body, loadModelIfNeeded));
+            return _handler(subject, sender, body, ct, loadModelIfNeeded);
         }
     }
 }

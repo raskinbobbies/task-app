@@ -32,6 +32,28 @@ public static partial class TaskText
         _ => "No status",
     };
 
+    /// <summary>Where a task came from, in the owner's words: "Outlook", "Teams", "Meeting", "Note", "Voice", "Screen", "Copilot".</summary>
+    public static string SourceLabel(SourceKind kind) => kind switch
+    {
+        SourceKind.Email or SourceKind.Sent => "Outlook",
+        SourceKind.TeamsDigest => "Teams",
+        SourceKind.Meeting => "Meeting",
+        SourceKind.ManualCapture => "Note",
+        SourceKind.Voice => "Voice",
+        SourceKind.ScreenCapture => "Screen",
+        SourceKind.Copilot => "Copilot",
+        _ => "Note",
+    };
+
+    /// <summary>Puts the source label first in a muted meta line, unless the line already starts with or names it.</summary>
+    public static string WithSource(string? sourceLabel, string meta)
+    {
+        if (string.IsNullOrEmpty(sourceLabel)) return meta;
+        if (meta.Length == 0) return sourceLabel;
+        var parts = meta.Split(" · ", StringSplitOptions.RemoveEmptyEntries);
+        return parts.Contains(sourceLabel, StringComparer.OrdinalIgnoreCase) ? meta : $"{sourceLabel} · {meta}";
+    }
+
     /// <summary>The three choices, with the task's current one ticked.</summary>
     public static IReadOnlyList<StatusChoice> StatusChoices(TaskProgress current) =>
         [.. Enum.GetValues<TaskProgress>().Select(p => new StatusChoice(p, StatusLabel(p), p == current))];

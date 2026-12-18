@@ -55,13 +55,15 @@ public class WideAllTasksTests
     }, width);
 
     [SkippableFact]
-    public void A_long_title_takes_two_lines() => Wide(async (t, _) =>
+    public void A_long_title_wraps_in_full() => Wide(async (t, _) =>
     {
         var id = t.Add("Send the finance team the revised staffing numbers for the first quarter, with the regional split they asked for").Id;
         await t.AllTasks.RefreshAsync();
         await t.Settle();
         var row = Row(t, t.AllTasks.ListRows.ToList().FindIndex(r => r.Id == id));
-        Assert.Equal(40, Descendants(row).OfType<TextBlock>().Single(b => b.Name == "Summary").ActualHeight, 2.0);
+        var summary = Descendants(row).OfType<TextBlock>().Single(b => b.Name == "Summary");
+        Assert.Equal(TextTrimming.None, summary.TextTrimming); // never cut with an ellipsis or capped at two lines
+        Assert.True(summary.ActualHeight > 40 - 2, $"the title is {summary.ActualHeight} high");
     });
 
     [SkippableFact]

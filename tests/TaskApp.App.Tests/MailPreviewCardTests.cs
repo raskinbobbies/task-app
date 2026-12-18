@@ -3,6 +3,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Threading;
 using TaskApp.Core;
+using TaskApp.Extraction;
 using TaskApp.Ui;
 using TaskApp.Ui.Now;
 
@@ -28,6 +29,12 @@ public sealed class MailPreviewCardTests
     {
         public Task<MailPreview?> GetAsync(string mailId, CancellationToken ct) =>
             Task.FromResult(answers.TryGetValue(mailId, out var p) ? p : null);
+    }
+
+    private sealed class FakeSummarizer(Func<bool, Task<string?>> handle) : IMailSummarizer
+    {
+        public Task<string?> SummarizeAsync(string subject, string sender, string body, CancellationToken ct, bool loadModelIfNeeded = false) =>
+            handle(loadModelIfNeeded);
     }
 
     private static (CoreGateway Core, TaskStore Store, TimeProvider Clock) MakeCore()
@@ -154,5 +161,48 @@ public sealed class MailPreviewCardTests
 
         vm.Clear();
         await Until(() => !vm.Preview.IsShown && card.Visibility == Visibility.Collapsed);
+    });
+
+    [Fact]
+    public void MailPreviewCard_shows_Summarize_button_when_passive_is_unloaded_and_renders_summary_or_note_on_demand() => RunAsync(async () =>
+    {
+        var (_, _, clock) = MakeCore();
+        var longBody = new string('x', MailPreviewViewModel.MinSummaryBodyChars + 20);
+        var answerOnDemand = true;
+        using var vm = new MailPreviewViewModel("test", clock);
+        vm.UsePreview(new FakePreviewer(new()
+        {
+            ["MAIL1"] = new MailPreview("Jordan Lee", Wed10am.AddHours(-1), [longBody]),
+            ["MAIL2"] = new MailPreview("Sam Rivers", Wed10am.AddHours(-1), [longBody]),
+        }));
+        vm.UseSummarizer(new FakeSummarizer(loadIfNeeded =>
+            Task.FromResult<string?>(loadIfNeeded && answerOnDemand ? "Jordan needs approval by Friday." : null)));
+
+        var card = new TaskApp.App.Now.MailPreviewCard { DataContext = vm };
+        var button = (Button)card.FindName("SummarizePreviewButton");
+        var summaryBlock = (Border)card.FindName("PreviewSummaryBlock");
+        var summaryText = (TextBlock)card.FindName("PreviewSummary");
+        var summaryNote = (TextBlock)card.FindName("PreviewSummaryNote");
+
+        vm.Load(Guid.NewGuid(), "MAIL1", "Budget");
+        await Until(() => vm.HasPreview && !vm.IsSummarizing && button.Visibility == Visibility.Visible);
+        Assert.Equal(Visibility.Collapsed, summaryBlock.Visibility);
+        Assert.Equal(Visibility.Collapsed, summaryNote.Visibility);
+
+        await vm.SummarizeCommand.ExecuteAsync();
+        await Until(() => vm.HasSummary && summaryBlock.Visibility == Visibility.Visible);
+        Assert.Equal("Jordan needs approval by Friday.", summaryText.Text);
+        Assert.Equal(Visibility.Collapsed, button.Visibility);
+        Assert.Equal(Visibility.Collapsed, summaryNote.Visibility);
+
+        answerOnDemand = false;
+        vm.Load(Guid.NewGuid(), "MAIL2", "Contract");
+        await Until(() => vm.HasPreview && !vm.IsSummarizing && button.Visibility == Visibility.Visible);
+
+        await vm.SummarizeCommand.ExecuteAsync();
+        await Until(() => vm.HasSummaryNote && summaryNote.Visibility == Visibility.Visible);
+        Assert.Equal(MailPreviewViewModel.SummaryUnavailableNote, summaryNote.Text);
+        Assert.Equal(Visibility.Collapsed, summaryBlock.Visibility);
+        Assert.Equal(Visibility.Visible, button.Visibility);
     });
 }

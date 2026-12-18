@@ -889,6 +889,41 @@ public class TaskCaptureSinkTests : IDisposable
         Assert.Equal(1, changed);
     }
 
+    [Fact]
+    public async Task OpenMorningCopilotPasteCommand_triggers_immediate_clipboard_paste_while_open_alone_does_not()
+    {
+        var host = new FakeCopilotHost
+        {
+            Clipboard = "TASK | none | Avery Quinn | teams | 2025-12-08 | Send the deck to the finance team | none\nEND TASKS 1",
+        };
+        var copilot = new TaskApp.Ui.Copilot.CopilotImportViewModel(_h.Core, host, _h.Clock);
+        var now = new NowViewModel(_h.Core, _h.Clock);
+        now.UseMorningCopilot(host, () => true, () => null, _ => { });
+
+        // Normal Ask Copilot navigation opens without reading the clipboard.
+        await copilot.OpenAsync();
+        Assert.Equal(0, host.Reads);
+        Assert.True(copilot.ShowImport);
+        Assert.False(copilot.ShowCard);
+
+        // Clicking Now's "Paste reply" raises CopilotRequested -> OpenAsync + PasteFromClipboardAsync.
+        Task? pasted = null;
+        now.CopilotRequested += () => pasted = Task.Run(async () =>
+        {
+            await copilot.OpenAsync();
+            await copilot.PasteFromClipboardAsync();
+        });
+
+        await now.OpenMorningCopilotPasteCommand.ExecuteAsync();
+        Assert.NotNull(pasted);
+        await pasted!;
+
+        Assert.Equal(1, host.Reads);
+        Assert.True(copilot.ShowCard);
+        Assert.Equal("1 of 1", copilot.ProgressText);
+        Assert.Equal("Send the deck to the finance team", copilot.Current!.Summary);
+    }
+
     public void Dispose() => _h.Dispose();
 }
 

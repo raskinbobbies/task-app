@@ -6,7 +6,9 @@ namespace TaskApp.Extraction;
 /// <summary>Produces a short 1–2 sentence local AI summary of an email preview. Returns null when unavailable, busy, or empty.</summary>
 public interface IMailSummarizer
 {
-    Task<string?> SummarizeAsync(string subject, string sender, string body, CancellationToken ct);
+    /// <param name="loadModelIfNeeded">When <c>false</c> (passive browsing), runs only when the local model is already
+    /// resident and idle; when <c>true</c> (explicit user request), allows waking/reloading an idle-unloaded model.</param>
+    Task<string?> SummarizeAsync(string subject, string sender, string body, CancellationToken ct, bool loadModelIfNeeded = false);
 }
 
 /// <summary>
@@ -155,8 +157,11 @@ public static partial class MailSummaryPrompt
 }
 
 /// <summary>
-/// Local non-blocking, resident-only email preview summarizer backed by Task's shared <see cref="ITextGenerator"/>.
-/// Returns <c>null</c> immediately when paused/on battery, busy, or unloaded (never triggers a cold load).
+/// Local non-blocking email preview summarizer backed by Task's shared <see cref="ITextGenerator"/>.
+/// Passive calls (<c>loadModelIfNeeded: false</c>) are resident-only and return <c>null</c> immediately when
+/// paused/on battery, busy, or unloaded (never triggers a cold load). Explicit on-demand calls
+/// (<c>loadModelIfNeeded: true</c>) still respect <see cref="IBusyGuard"/> and immediate lock availability,
+/// but allow waking an idle-unloaded model.
 /// </summary>
 public sealed class MailSummaryGenerator(
     Func<ITextGenerator?> getGenerator,
@@ -166,10 +171,10 @@ public sealed class MailSummaryGenerator(
     Func<WorkContext?>? getWorkContext = null)
     : IMailSummarizer
 {
-    public async Task<string?> SummarizeAsync(string subject, string sender, string body, CancellationToken ct)
+    public async Task<string?> SummarizeAsync(string subject, string sender, string body, CancellationToken ct, bool loadModelIfNeeded = false)
     {
         if (ct.IsCancellationRequested || string.IsNullOrWhiteSpace(body)) return null;
-        if (canRun is not null && !canRun()) return null;
+        if (!loadModelIfNeeded && canRun is not null && !canRun()) return null;
         if (busyGuard?.IsBusy() == true) return null;
         var generator = getGenerator();
         if (generator is null) return null;
@@ -180,13 +185,13 @@ public sealed class MailSummaryGenerator(
             GenerationResult? output;
             if (generator is ITryTextGenerator tryGenerator)
             {
-                var result = await tryGenerator.TryGenerateAsync(request, requireResident: true, ct).ConfigureAwait(false);
+                var result = await tryGenerator.TryGenerateAsync(request, requireResident: !loadModelIfNeeded, ct).ConfigureAwait(false);
                 if (result.Status != TryGenerateStatus.Ok || result.Result is null) return null;
                 output = result.Result;
             }
             else
             {
-                if (generator is IResidentModel { IsResident: false }) return null;
+                if (!loadModelIfNeeded && generator is IResidentModel { IsResident: false }) return null;
                 output = await generator.GenerateAsync(request, ct).ConfigureAwait(false);
             }
             return MailSummaryPrompt.Sanitize(output.Text);

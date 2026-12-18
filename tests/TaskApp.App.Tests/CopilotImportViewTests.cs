@@ -1,3 +1,4 @@
+using System.Reflection;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
@@ -9,6 +10,9 @@ using TaskApp.Core;
 using TaskApp.Ui;
 using TaskApp.Ui.Copilot;
 using TaskApp.Ui.Now;
+using TaskApp.Ui.Rituals;
+using TaskApp.Ui.Sync;
+using TaskApp.Ui.Week;
 
 namespace TaskApp.App.Tests;
 
@@ -22,7 +26,9 @@ public class CopilotImportViewTests
 
     private sealed class StubHost : ICopilotHost
     {
-        public string? ReadClipboardText() => null;
+        public string? Clipboard { get; set; }
+        public int Reads { get; private set; }
+        public string? ReadClipboardText() { Reads++; return Clipboard; }
         public bool CopyToClipboard(string text) => true;
         public bool OpenInBrowser(Uri uri) => true;
         public IReadOnlyList<string> TenantHosts => [];
@@ -31,7 +37,7 @@ public class CopilotImportViewTests
         public void RecordImport(DateOnly day) => LastImportOn = day;
     }
 
-    private static (CoreGateway Gateway, IDisposable Cleanup) CreateGateway(TimeProvider clock)
+    private static (CoreGateway Gateway, TaskStore Store) CreateGateway(TimeProvider clock)
     {
         var store = TaskStore.InMemory();
         var service = new TaskService(store, new CoreOptions(), clock);
@@ -210,6 +216,142 @@ public class CopilotImportViewTests
         Assert.NotNull(card);
         return 0;
     });
+
+    [Fact]
+    public void Done_button_exists_and_D_key_completes_card_while_ignoring_repeat() => RunAsync(async () =>
+    {
+        var clock = new FixedClock(new DateTimeOffset(2026, 12, 16, 9, 0, 0, TimeSpan.Zero));
+        var (gateway, store) = CreateGateway(clock);
+        using var _ = store;
+        var host = new StubHost
+        {
+            Clipboard =
+                "TASK | none | Avery Quinn | teams | 2026-12-15 | Send the deck to the finance team | none\n" +
+                "TASK | none | Robin Hale | meeting | 2026-12-15 | Book the budget review room | none\n" +
+                "END TASKS 2",
+        };
+        var vm = new CopilotImportViewModel(gateway, host, clock);
+        await vm.OpenAsync();
+        await vm.PasteFromClipboardAsync();
+
+        var view = new CopilotView { DataContext = vm };
+        view.Measure(new Size(600, 600));
+        view.Arrange(new Rect(0, 0, 600, 600));
+        view.UpdateLayout();
+        await view.Dispatcher.InvokeAsync(() => { }, DispatcherPriority.Loaded);
+
+        var ghostStyle = (Style)Application.Current.FindResource("Button.Ghost");
+        var done = All<Button>(view).Single(b => AutomationProperties.GetAutomationId(b) == "Copilot.Done");
+        Assert.Same(ghostStyle, done.Style);
+        Assert.Equal("Done", done.Content);
+        Assert.Equal("Already done (D)", done.ToolTip);
+        Assert.Equal("Already done", AutomationProperties.GetName(done));
+
+        var firstSummary = vm.Current!.Summary;
+
+        async Task PressD(bool repeat)
+        {
+            var args = new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(view) ?? new StubSource(), 0, Key.D)
+            {
+                RoutedEvent = UIElement.PreviewKeyDownEvent,
+            };
+            if (repeat)
+                typeof(KeyEventArgs).GetMethod("SetRepeat", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(args, [true]);
+            Assert.Equal(repeat, args.IsRepeat);
+            view.RaiseEvent(args);
+            var deadline = Environment.TickCount64 + 3000;
+            while (!vm.DoneCommand.CanExecute(null) && vm.HasCurrent && Environment.TickCount64 < deadline)
+                await Task.Delay(10);
+            await view.Dispatcher.InvokeAsync(() => { }, DispatcherPriority.Background);
+        }
+
+        // Held/repeat D key is ignored and leaves the first card untouched.
+        await PressD(repeat: true);
+        Assert.Equal(firstSummary, vm.Current!.Summary);
+        Assert.DoesNotContain(store.All(null), t => t.State == TaskState.Done);
+
+        // Fresh D key completes the current card as Done and advances to the next one.
+        await PressD(repeat: false);
+        var completed = Assert.Single(store.All(null), t => t.State == TaskState.Done);
+        Assert.Equal(firstSummary, completed.Summary);
+        Assert.NotEqual(firstSummary, vm.Current!.Summary);
+        Assert.Equal("2 of 2", vm.ProgressText);
+    });
+
+    [Fact]
+    public void Now_morning_copilot_paste_triggers_immediate_triage_while_nav_copilot_does_not() => RunAsync(async () =>
+    {
+        var clock = new FixedClock(new DateTimeOffset(2026, 12, 16, 9, 0, 0, TimeSpan.Zero));
+        var (gateway, store) = CreateGateway(clock);
+        using var _ = store;
+        var host = new StubHost
+        {
+            Clipboard =
+                "TASK | none | Avery Quinn | teams | 2026-12-15 | Send the deck to the finance team | none\n" +
+                "TASK | none | Robin Hale | meeting | 2026-12-15 | Book the budget review room | none\n" +
+                "END TASKS 2",
+        };
+        var now = new NowViewModel(gateway, clock);
+        now.UseMorningCopilot(host, () => true, () => null, _ => { });
+        var triage = new TriageViewModel(gateway, clock);
+        var eod = new EndOfDayViewModel(gateway, clock);
+        var all = new AllTasksViewModel(gateway, () => false, clock);
+        var week = new WeekViewModel(gateway, clock);
+        var copilot = new CopilotImportViewModel(gateway, host, clock);
+        var window = new MainWindow(now, triage, eod, all, week, "", ViewLoadTests.Status())
+        {
+            AllowClose = true,
+            ShowInTaskbar = false,
+        };
+        window.SetCopilot(copilot);
+
+        // 1. Clicking Ask Copilot in the sidebar opens the screen WITHOUT reading the clipboard.
+        var navCopilot = (Button)window.FindName("NavCopilot");
+        navCopilot.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+        await WaitForAsync(() => window.Screen == Screen.Copilot && copilot.ShowImport);
+        Assert.Equal(0, host.Reads);
+        Assert.False(copilot.ShowCard);
+
+        // 2. Returning to Now and clicking "Paste reply →" jumps straight into Copilot triage.
+        await window.SwitchTo(Screen.Now);
+        await now.OpenMorningCopilotPasteCommand.ExecuteAsync();
+        await WaitForAsync(() => window.Screen == Screen.Copilot && copilot.ShowCard);
+        Assert.Equal(1, host.Reads);
+        Assert.Equal("1 of 2", copilot.ProgressText);
+        Assert.NotNull(copilot.Current);
+
+        // 3. With an empty clipboard, "Paste reply →" stays cleanly on Copilot with the helpful error.
+        host.Clipboard = "";
+        await window.SwitchTo(Screen.Now);
+        await now.OpenMorningCopilotPasteCommand.ExecuteAsync();
+        await WaitForAsync(() => window.Screen == Screen.Copilot && copilot.Status == CopilotImportViewModel.NoTextText);
+        Assert.Equal(2, host.Reads);
+    });
+
+    private static void RunAsync(Func<Task> test) => WpfHost.Run(() =>
+    {
+        WpfHost.AppResources();
+        var frame = new DispatcherFrame();
+        Exception? failed = null;
+        Dispatcher.CurrentDispatcher.BeginInvoke(async () =>
+        {
+            try { await test(); }
+            catch (Exception ex) { failed = ex; }
+            finally { frame.Continue = false; }
+        });
+        Dispatcher.PushFrame(frame);
+        if (failed is not null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(failed);
+        return 0;
+    });
+
+    private static async Task WaitForAsync(Func<bool> ready)
+    {
+        var deadline = Environment.TickCount64 + 3000;
+        while (!ready() && Environment.TickCount64 < deadline)
+            await Task.Delay(15);
+        await Dispatcher.CurrentDispatcher.InvokeAsync(() => { }, DispatcherPriority.Background);
+        Assert.True(ready(), "Timed out waiting for UI state.");
+    }
 
     private sealed class StubSource : PresentationSource
     {

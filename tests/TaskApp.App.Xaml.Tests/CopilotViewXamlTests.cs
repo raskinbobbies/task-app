@@ -102,6 +102,12 @@ public class CopilotViewXamlTests
         Assert.Equal("Not for me", (string?)dismiss.Attribute("Content"));
         Assert.Equal("Not for me", (string?)dismiss.Attribute("ToolTip"));
 
+        var done = buttons.Single(b => (string?)b.Attribute("AutomationProperties.AutomationId") == "Copilot.Done");
+        Assert.Equal("{StaticResource Button.Ghost}", (string?)done.Attribute("Style"));
+        Assert.Equal("Done", (string?)done.Attribute("Content"));
+        Assert.Equal("Already done (D)", (string?)done.Attribute("ToolTip"));
+        Assert.Equal("Already done", (string?)done.Attribute("AutomationProperties.Name"));
+
         var skip = buttons.Single(b => (string?)b.Attribute("AutomationProperties.AutomationId") == "Copilot.Card.Skip");
         Assert.Equal("Skip", (string?)skip.Attribute("Content"));
         Assert.Equal("Already handled — skip and don't show again", (string?)skip.Attribute("ToolTip"));

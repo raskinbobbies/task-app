@@ -173,6 +173,28 @@ public sealed partial class TaskService
         return task;
     });
 
+    /// <summary>
+    /// Done: completes a Copilot proposal directly from triage. If it matches an already-closed task, dismisses the
+    /// proposal without creating a duplicate; if it matches an open task, merges and marks it Done; otherwise keeps it
+    /// as a new task and immediately marks it Done so it logs under Done today and This week.
+    /// </summary>
+    public TaskItem DoneProposal(string key) => store.Atomic(() =>
+    {
+        var p = Pending(key);
+        if (p.MatchTaskId is { } matchId && Get(matchId) is { } existing)
+        {
+            if (!existing.IsOpen)
+            {
+                DismissProposal(key);
+                return existing;
+            }
+            MergeProposal(key, matchId);
+            return Done(matchId);
+        }
+        var task = KeepProposal(key);
+        return Done(task.Id);
+    });
+
     /// <summary>"Copilot also said: …; …" for the lines that joined a card, or null.</summary>
     private static string? AlsoSaid(CopilotProposal p) =>
         p.AlsoSaid.Count == 0 ? null : "Copilot also said: " + string.Join("; ", p.AlsoSaid);

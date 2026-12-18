@@ -8,6 +8,12 @@ namespace TaskApp.Ui.Now;
 /// <summary>One row of the full list.</summary>
 public sealed record TaskRow(Guid Id, string Summary, string Explanation)
 {
+    /// <summary>"Outlook", "Teams", "Meeting"...: where the task came from; null when unknown.</summary>
+    public string? SourceLabel { get; init; }
+
+    /// <summary>The muted line under the title: the source first, then the explanation.</summary>
+    public string Meta => TaskText.WithSource(SourceLabel, Explanation);
+
     /// <summary>The mail an open row's button shows in Outlook; null (no button) for captures, Teams, history and when
     /// Outlook can't be asked.</summary>
     public string? MailId { get; init; }
@@ -666,6 +672,7 @@ public sealed partial class AllTasksViewModel : Observable
                     AskedAgainSpoken = chased ? TaskText.AskedAgainSpoken(h.Item, TaskText.RequesterOf(h.Item, contactsById), _clock) : null,
                     Urgency = TaskUrgencyClassifier.Of(h.Item, _clock),
                     CategoryName = CatOf(h.Item),
+                    SourceLabel = TaskText.SourceLabel(h.Item.SourceKind),
                 };
             }
             // "Asked again": open tasks asked again since the owner's last action, newest first.
@@ -684,9 +691,9 @@ public sealed partial class AllTasksViewModel : Observable
             Fill(OwnWaitingRows, ranked.Where(h => h.Item.Progress == TaskProgress.Waiting).Select(OwedRow).ToList());
             Fill(WaitingRows, waiting.Select(w =>
                 Waiting.Row(w.Item, w.Explanation ?? OpenState(w.Item), offers.GetValueOrDefault(w.Item.Id),
-                    TaskUrgencyClassifier.Of(w.Item, _clock)) with { CategoryName = CatOf(w.Item) }).ToList());
+                    TaskUrgencyClassifier.Of(w.Item, _clock)) with { CategoryName = CatOf(w.Item), SourceLabel = TaskText.SourceLabel(w.Item.SourceKind) }).ToList());
             Waiting.Prune();
-            Fill(HistoryRows, closed?.Items.Select(t => (new TaskRow(t.Id, t.Summary, ClosedState(t)) with { CategoryName = CatOf(t) }).Closed(t)).ToList() ?? []);
+            Fill(HistoryRows, closed?.Items.Select(t => (new TaskRow(t.Id, t.Summary, ClosedState(t)) with { CategoryName = CatOf(t), SourceLabel = TaskText.SourceLabel(t.SourceKind) }).Closed(t)).ToList() ?? []);
             _historyMore = closed?.HasMore ?? false;
             FillListRows((contactId, activeCat, text, _askedAgainOnly));
         }

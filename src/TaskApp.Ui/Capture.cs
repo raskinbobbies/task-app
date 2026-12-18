@@ -11,14 +11,32 @@ public enum CaptureOrigin
     Other,
 }
 
+/// <summary>Optional metadata distilled from a clipboard capture (requester, due date, full pasted text as note, origin kind).</summary>
+public sealed record CaptureMetadata(
+    string? Requester = null,
+    DateTimeOffset? DueAt = null,
+    string? AttachedNotes = null,
+    SourceKind? SourceKind = null);
+
 /// <summary>Receives saved quick captures (<see cref="TaskCaptureSink"/> in the app).</summary>
 public interface ICaptureSink
 {
     Task SaveAsync(SourceMessage message, CaptureOrigin origin, CancellationToken cancellationToken);
+
+    Task SaveAsync(SourceMessage message, CaptureOrigin origin, CaptureMetadata? metadata, CancellationToken cancellationToken) =>
+        SaveAsync(message, origin, cancellationToken);
 }
 
 public static class CaptureMessageFactory
 {
+    /// <summary>Maps the quick-capture origin chip to a task <see cref="SourceKind"/>.</summary>
+    public static SourceKind SourceKindFor(CaptureOrigin origin) => origin switch
+    {
+        CaptureOrigin.Teams => SourceKind.TeamsDigest,
+        CaptureOrigin.Email => SourceKind.Email,
+        _ => SourceKind.ManualCapture,
+    };
+
     /// <summary>Builds the <see cref="SourceMessage"/> for a capture. Returns null for blank text.</summary>
     public static SourceMessage? Create(string text, CaptureOrigin origin, DateTimeOffset now)
     {

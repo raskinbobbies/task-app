@@ -49,6 +49,11 @@ public partial class MainWindow : Window
         NowView.AllTasksRequested += () => _ = SwitchTo(Screen.AllTasks);
         NowView.AddTaskRequested += () => AddTaskRequested?.Invoke();
         NowView.CopilotRequested += () => CopilotRequested?.Invoke();
+        NowView.CopilotPasteRequested += () =>
+        {
+            if (CopilotPasteRequested is { } requested) requested();
+            else _ = OpenCopilotAndPasteAsync();
+        };
         NowView.SettingsRequested += () => SettingsRequested?.Invoke();
         triage.PropertyChanged += (_, e) =>
         {
@@ -473,6 +478,7 @@ public partial class MainWindow : Window
     public event Action? PlanRequested { add => NowView.PlanRequested += value; remove => NowView.PlanRequested -= value; }
     public event Action? WeekRequested { add => NowView.WeekRequested += value; remove => NowView.WeekRequested -= value; }
     public event Action? CopilotRequested;
+    public event Action? CopilotPasteRequested;
     public event Action? SettingsRequested;
 
     public Screen Screen { get; private set; }
@@ -568,6 +574,17 @@ public partial class MainWindow : Window
         if (_side && _allTasks.SelectedId != _detail?.OpenId) _ = ShowBeside(_allTasks.SelectedId); // set up before it showed
         if (focusWrapUp && Screen == Screen.Now) NowView.FocusWrapUp();
         else FocusMainAction();
+    }
+
+    /// <summary>Opens Ask Copilot and immediately pastes from the clipboard (used by Now's "Paste reply" banner).</summary>
+    public async Task OpenCopilotAndPasteAsync()
+    {
+        await SwitchTo(Screen.Copilot);
+        if (_copilot is { } copilot && Screen == Screen.Copilot)
+        {
+            await copilot.PasteFromClipboardAsync();
+            FocusMainAction();
+        }
     }
 
     /// <summary>Wide Now shows Today's plan and Done today beside the card: made when Now comes up (the first time, after one

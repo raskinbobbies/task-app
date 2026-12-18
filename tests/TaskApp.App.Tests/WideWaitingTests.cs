@@ -29,7 +29,7 @@ public class WideWaitingTests
         Assert.Equal("Done waiting on Confirm the catering numbers", AutomationProperties.GetName(t.Find<Button>("Detail.Done")));
         Assert.All(OnAsk, id => Assert.Contains("Confirm the catering numbers", AutomationProperties.GetName(t.Find<Button>(id))));
         Keyboard.Focus(Row(t, 0)); // the Waiting on tab has no "Include done and dropped" to stand on
-        Assert.Equal(["Detail.Waiting.OpenLatest", "Detail.Ask", "Detail.Category", "Detail.Chase", "Detail.StillWaiting", "Detail.Done", "Detail.Drop", "Detail.Comment"], Tabs(t, 8));
+        Assert.Equal(["Detail.Category", "Detail.Chase", "Detail.StillWaiting", "Detail.Done", "Detail.Drop", "Detail.Waiting.OpenLatest", "Detail.Ask", "Detail.Comment"], Tabs(t, 8));
 
         await Select(t, t.AllTasks.Rows[0].Id);
         Assert.DoesNotContain(Ids(t), id => id is "Detail.Chase" or "Detail.StillWaiting" or "Detail.Drop");
@@ -61,7 +61,7 @@ public class WideWaitingTests
         await Select(t, owed);
         Assert.StartsWith("You replied", t.Find<TextBlock>("Detail.ReplyLine").Text);
         await t.Focus("AllTasks.History");
-        Assert.Equal(["Detail.Ask", "Detail.More", "Detail.Category", "Detail.ShowReply", "Detail.NotYet", "Detail.Start", "Detail.Done"], Tabs(t, 7));
+        Assert.Equal(["Detail.Category", "Detail.ShowReply", "Detail.NotYet", "Detail.Start", "Detail.Done", "Detail.Dismiss", "Detail.Ask", "Detail.More"], Tabs(t, 8));
         await t.Press("Detail.ShowReply");
         Assert.Equal(("reply-1", owed, "Detail.Comment"), (opener.Asked[^1], t.Detail.TaskId, t.FocusedId));
         await t.Press("Detail.NotYet");

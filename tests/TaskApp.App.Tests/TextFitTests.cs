@@ -100,7 +100,7 @@ public class TextFitTests
         t.AssertFits();
         var done = t.Shown<TextBlock>().Where(x => x.Text.StartsWith("Sent the fictional")).ToList();
         Assert.NotEmpty(done);
-        Assert.All(done, x => Assert.Equal(x.Text, x.ToolTip));
+        Assert.All(done, x => Assert.Equal(TextTrimming.None, x.TextTrimming)); // the whole title wraps, so it needs no tooltip
     });
 
     [Theory]
