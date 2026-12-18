@@ -211,6 +211,13 @@ public class AskedAgainTests
         Assert.Equal("Earlier: done 3 Dec", toggle.Content);
         Assert.DoesNotContain("Detail.Earlier.Body", Ids(t));
 
+        // Current timeline appears above the folded earlier task block (newest first).
+        var timeline = t.Find<ItemsControl>("Detail.Timeline");
+        var earlierPanel = t.Find<StackPanel>("Detail.Earlier");
+        var timelineParent = Assert.IsType<StackPanel>(VisualTreeHelper.GetParent(timeline));
+        Assert.Same(timelineParent, VisualTreeHelper.GetParent(earlierPanel));
+        Assert.True(timelineParent.Children.IndexOf(timeline) < timelineParent.Children.IndexOf(earlierPanel));
+
         // Expand: reveals "Open earlier task" and the old task's read-only events (no visible Delete button on its comment).
         toggle.IsChecked = true;
         await t.Settle();

@@ -14,8 +14,8 @@ public sealed class ContactStore(TaskStore store)
     private const string OrgColumns = "department, job_title, company, manager_address, org_checked_at";
 
     /// <summary>
-    /// Adds a contact with no keys. Throws if the id exists; <see cref="InvalidOperationException"/> if it would be a
-    /// second owner.
+    /// Adds a contact with no keys, with its memo and cached org details (so an undo puts a contact back whole).
+    /// Throws if the id exists; <see cref="InvalidOperationException"/> if it would be a second owner.
     /// </summary>
     public void Add(Contact contact)
     {
@@ -24,8 +24,10 @@ public sealed class ContactStore(TaskStore store)
         {
             CheckOwner(contact);
             return store.Exec(
-                $"INSERT INTO contacts ({Columns}) VALUES ($id, $name, $owner, $shared, $weight, $confirmed, $created, $updated);",
-                [.. Values(contact), ("$created", TaskStore.Write(contact.CreatedAt))]);
+                $"INSERT INTO contacts ({Columns}, {OrgColumns}, memo) VALUES ($id, $name, $owner, $shared, $weight, " +
+                "$confirmed, $created, $updated, $department, $title, $company, $manager, $at, $memo);",
+                [.. Values(contact), ("$created", TaskStore.Write(contact.CreatedAt)), .. OrgValues(contact),
+                    ("$memo", (object?)CleanMemo(contact.Memo) ?? DBNull.Value)]);
         });
     }
 
@@ -60,11 +62,17 @@ public sealed class ContactStore(TaskStore store)
     /// </summary>
     public bool SetOrgInfo(Guid contactId, string? department, string? jobTitle, string? company, string? managerAddress,
         DateTimeOffset checkedAt) =>
+        SetOrg(contactId, OrgValues(department, jobTitle, company, managerAddress, checkedAt));
+
+    /// <summary>Copies <paramref name="from"/>'s org columns (a null check time: never looked up) onto the contact.
+    /// False if it is gone.</summary>
+    internal bool CopyOrg(Guid contactId, Contact from) => SetOrg(contactId, OrgValues(from));
+
+    private bool SetOrg(Guid contactId, (string Name, object Value)[] values) =>
         store.Atomic(() => store.Exec(
             "UPDATE contacts SET department = $department, job_title = $title, company = $company, " +
             "manager_address = $manager, org_checked_at = $at WHERE id = $id;",
-            ("$id", contactId.ToString()), ("$department", Optional(department)), ("$title", Optional(jobTitle)),
-            ("$company", Optional(company)), ("$manager", Optional(managerAddress)), ("$at", TaskStore.Write(checkedAt))) > 0);
+            [("$id", contactId.ToString()), .. values]) > 0);
 
     public const int MaxMemoLength = 240;
 
@@ -113,17 +121,18 @@ public sealed class ContactStore(TaskStore store)
     }
 
     /// <summary>
-    /// Per contact, the name of the category most of its open tasks carry (ties: first by name). A contact with no
-    /// categorised open task is absent.
+    /// Per contact, the name of the category most of its active tasks carry (ties: first by name), counted over the same
+    /// tasks as <see cref="TaskService.ActiveTasksByContact"/> so a topic group and its counts agree. A contact with no
+    /// categorised active task is absent.
     /// </summary>
     public IReadOnlyDictionary<Guid, string> PrimaryCategories() => Read(
         """
         SELECT t.contact_id, c.name FROM tasks t JOIN task_categories c ON c.id = t.category_id
-        WHERE t.contact_id IS NOT NULL AND t.not_mine = 0 AND t.state IN ($new, $active, $snoozed)
+        WHERE t.contact_id IS NOT NULL AND t.state = $active
         GROUP BY t.contact_id, c.id ORDER BY COUNT(*) DESC, c.name COLLATE NOCASE;
         """,
         r => (Id: Guid.Parse(r.GetString(0)), Name: r.GetString(1)),
-        ("$new", (int)TaskState.New), ("$active", (int)TaskState.Active), ("$snoozed", (int)TaskState.Snoozed))
+        ("$active", (int)TaskState.Active))
         .DistinctBy(x => x.Id).ToDictionary(x => x.Id, x => x.Name);
 
     public Contact? Get(Guid id) => Query("WHERE id = $id", ("$id", id.ToString())).SingleOrDefault();
@@ -172,6 +181,13 @@ public sealed class ContactStore(TaskStore store)
         ContactKeys.Normalize(kind, value) is { } norm && store.Atomic(() => store.Exec(
             "DELETE FROM contact_keys WHERE contact_id = $id AND kind = $kind AND norm = $norm;",
             ("$id", contactId.ToString()), ("$kind", Text(kind)), ("$norm", norm)) > 0);
+
+    /// <summary>Every contact's keys in one read, in <see cref="Keys"/>'s order; a contact with none is absent.</summary>
+    public IReadOnlyDictionary<Guid, IReadOnlyList<ContactKey>> AllKeys() => Read(
+        "SELECT contact_id, kind, value, origin, added_at FROM contact_keys ORDER BY contact_id, kind, added_at, norm;",
+        r => new ContactKey(Guid.Parse(r.GetString(0)), Enum.Parse<ContactKeyKind>(r.GetString(1), ignoreCase: true),
+            r.GetString(2), Enum.Parse<ContactKeyOrigin>(r.GetString(3), ignoreCase: true), TaskStore.ReadTime(r, 4)!.Value))
+        .GroupBy(k => k.ContactId).ToDictionary(g => g.Key, g => (IReadOnlyList<ContactKey>)g.ToList());
 
     public IReadOnlyList<ContactKey> Keys(Guid contactId) => Read(
         "SELECT kind, value, origin, added_at FROM contact_keys WHERE contact_id = $id ORDER BY kind, added_at, norm;",
@@ -248,6 +264,19 @@ public sealed class ContactStore(TaskStore store)
         ("$weight", (object?)c.Weight ?? DBNull.Value),
         ("$confirmed", c.Confirmed ? 1 : 0),
         ("$updated", TaskStore.Write(c.UpdatedAt)),
+    ];
+
+    private static (string Name, object Value)[] OrgValues(Contact c) =>
+        OrgValues(c.Department, c.JobTitle, c.Company, c.ManagerAddress, c.OrgCheckedAt);
+
+    private static (string Name, object Value)[] OrgValues(string? department, string? jobTitle, string? company,
+        string? managerAddress, DateTimeOffset? checkedAt) =>
+    [
+        ("$department", Optional(department)),
+        ("$title", Optional(jobTitle)),
+        ("$company", Optional(company)),
+        ("$manager", Optional(managerAddress)),
+        ("$at", checkedAt is { } at ? (object)TaskStore.Write(at) : DBNull.Value),
     ];
 
     private static object Optional(string? value) =>

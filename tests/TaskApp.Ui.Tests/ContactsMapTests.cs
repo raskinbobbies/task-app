@@ -95,7 +95,7 @@ public class ContactsMapTests : IDisposable
     }
 
     [Fact]
-    public async Task Teams_and_members_sort_by_activity_descending_with_Other_last()
+    public async Task Teams_and_members_sort_by_activity_descending_with_Other_last_under_Most_tasks()
     {
         var alpha = Add("AlphaOne", "Alpha");
         var zetaLow = Add("ZetaLow", "Zeta", weight: 1.0);
@@ -111,6 +111,7 @@ public class ContactsMapTests : IDisposable
         for (var i = 0; i < 6; i++) AddTask(other);
 
         var vm = await OpenMap();
+        vm.SortMode = ContactSortMode.MostTasks;
         var groups = vm.Map.Nodes.Where(n => n.Kind == MapNodeKind.Group).ToList();
         Assert.Equal(["Zeta", "Alpha", "Other"], groups.Select(g => g.Title));
 
@@ -395,7 +396,7 @@ public class ContactsMapTests : IDisposable
         var longNode = Node(vm, "Alexandria Montgomery-Smythe");
         var ghostNode = vm.Map.Nodes.Single(n => n.IsGhost);
 
-        Assert.Equal(shortNode.Height + 18, longNode.Height);
+        Assert.Equal(shortNode.Height + 21, longNode.Height);
         Assert.True(ghostNode.Height > 96);
         AssertNoOverlapAndInBounds(vm.Map);
     }
@@ -417,6 +418,46 @@ public class ContactsMapTests : IDisposable
         var acme = map.Nodes.Single(n => n.Kind == MapNodeKind.Group && n.Title == "Acme");
         Assert.Equal(["Chan-Ho Lee"], acme.Children.Select(n => n.Title));
         Assert.True(acme.Children[0].HasActiveTasks);
+    }
+
+    [Fact]
+    public async Task Map_sections_and_members_follow_the_sort_mode()
+    {
+        Add("Ana", "Finance", weight: 3.0);
+        var ben = Add("Ben", "Finance");
+        var cy = Add("Cy", "Legal");
+        var dee = Add("Dee", "Ops", weight: 2.0);
+        AddTask(ben);
+        AddTask(cy);
+        AddTask(cy, waiting: true);
+        AddTask(cy);
+        AddTask(dee);
+
+        var vm = await OpenMap();
+        string[] Sections() => [.. vm.Map.Sections.Select(s => s.Title)];
+        string[] Finance() => [.. vm.Map.Nodes.Single(n => n.Kind == MapNodeKind.Group && n.Title == "Finance").Children.Select(n => n.Title)];
+
+        Assert.Equal(ContactSortMode.Priority, vm.SortMode);
+        Assert.Equal(["Finance", "Ops", "Legal"], Sections());
+        Assert.Equal(["Ana", "Ben"], Finance());
+
+        vm.SortMode = ContactSortMode.MostTasks;
+        Assert.Equal(["Legal", "Finance", "Ops"], Sections()); // Finance and Ops tie on tasks; Finance has the top weight
+        Assert.Equal(["Ben", "Ana"], Finance());
+
+        vm.SortMode = ContactSortMode.Name;
+        Assert.Equal(["Finance", "Legal", "Ops"], Sections());
+        Assert.Equal(["Ana", "Ben"], Finance());
+        AssertNoOverlapAndInBounds(vm.Map);
+    }
+
+    [Fact]
+    public void Person_cards_leave_room_for_two_line_names_titles_and_memos()
+    {
+        var plain = ContactsMapLayout.PersonHeight("Sam Rivers", null, null);
+        var wrapped = ContactsMapLayout.PersonHeight("Alexandra Montgomery-Smith", "Senior Director of Finance Operations", "Prefers short updates before the Monday review");
+        Assert.True(plain >= 62);
+        Assert.Equal(plain + 21 + 2 * 18 + 10 + 2 * 18, wrapped);
     }
 
     private static List<MapNode> CollectSubtree(MapNode root)

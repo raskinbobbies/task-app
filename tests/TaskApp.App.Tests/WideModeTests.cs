@@ -30,7 +30,7 @@ public class WideModeTests
     });
 
     [Fact]
-    public void Past_the_breakpoint_From_Copilot_starts_8_percent_down_and_Now_moves_Quick_wins_to_the_top_bar() => Run(async stage =>
+    public void Past_the_breakpoint_From_Copilot_is_centered_and_Now_moves_Quick_wins_to_the_top_bar() => Run(async stage =>
     {
         stage.Window.Height = 900; // room to spare under the card
         await stage.Resize(899);
@@ -40,9 +40,13 @@ public class WideModeTests
 
         await stage.Window.SwitchTo(Screen.Copilot);
         await stage.Resize(900);
-        var eight = Math.Round(stage.Window.ActualHeight * 0.08);
+        // Copilot's content is a centered card (MaxWidth 560) in the wide workspace, not pinned 8 percent down.
         var copilot = (FrameworkElement)stage.Window.FindName("CopilotView");
-        Assert.InRange(stage.Origin(copilot).Y - stage.Origin(stage.Column).Y, eight - 1, eight + 1);
+        var card = (FrameworkElement)copilot.FindName("ContentGrid");
+        var middle = card.TranslatePoint(new Point(card.ActualWidth / 2, card.ActualHeight / 2), copilot);
+        Assert.True(card.ActualWidth <= 560.5, "Copilot content keeps its 560 px column");
+        Assert.Equal(copilot.ActualWidth / 2, middle.X, 1.0);
+        Assert.Equal(copilot.ActualHeight / 2, middle.Y, 1.0);
 
         await stage.Window.SwitchTo(Screen.Now);
         await stage.Resize(899);

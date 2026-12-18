@@ -313,8 +313,9 @@ public partial class App : Application
         _main.AddTaskRequested += ShowQuickCapture;
         _main.WeekRequested += () => OpenScreen(Screen.Week);
         _main.SetCopilot(copilot);
-        var contactsPage = _contactsPage = new ContactsPageViewModel(core);
+        var contactsPage = _contactsPage = new ContactsPageViewModel(core, Clock, ContactsPageViewModel.DefaultSearchDebounce);
         if (_sync.CanOpenMail) contactsPage.UseOrgEnricher(_sync); // a fake-mail run has no address book
+        contactsPage.ManageRequested += () => ShowContacts();
         _main.SetContacts(contactsPage);
         _main.CopilotRequested += () => OpenScreen(Screen.Copilot);
         _main.CopilotPasteRequested += OpenCopilotAndPaste;
@@ -1238,6 +1239,7 @@ public partial class App : Application
 
     private void ShowClipboardCapture()
     {
+        var origin = ForegroundWindow.DetectOrigin(); // before Task takes focus
         string text;
         try
         {
@@ -1248,7 +1250,7 @@ public partial class App : Application
             // Another app is holding the clipboard open; open the box empty instead.
             text = string.Empty;
         }
-        _capture?.ShowForClipboard(text);
+        _capture?.ShowForClipboard(text, origin);
     }
 
     private ContactsWindow? _contacts;
@@ -1619,6 +1621,7 @@ public partial class App : Application
             _now?.Preview.Dispose();
             _triage?.Dispose();
             _detailVm?.Preview.Dispose();
+            _contactsPage?.Dispose();
             var syncStopped = true;
             try
             {

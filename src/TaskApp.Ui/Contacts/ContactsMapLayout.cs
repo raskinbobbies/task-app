@@ -35,6 +35,7 @@ public sealed class MapNode : Observable
     public string TrackAutomationId => $"Contacts.Map.Track.{Key}";
     public string TrackName => $"Track {Title}";
     public bool IsSelected { get => _selected; internal set => Set(ref _selected, value); }
+    internal void NotifyPriorityChanged() => Raise(nameof(Priority));
 }
 
 /// <summary>A connector between two cards, as path mini-language (a cubic Bezier).</summary>
@@ -66,20 +67,24 @@ public static class ContactsMapLayout
 
     /// <param name="rows">The people to draw, in display order.</param>
     /// <param name="trackedAddresses">Every saved contact's addresses, filtered out or not: these never become ghosts.</param>
-    public static ContactsMap Build(IReadOnlyList<ContactPageRow> rows, ContactGroupMode mode, IReadOnlySet<string> trackedAddresses)
+    /// <param name="sort">Orders sections and the people inside each, as the list's Sort menu does.</param>
+    public static ContactsMap Build(
+        IReadOnlyList<ContactPageRow> rows, ContactGroupMode mode, IReadOnlySet<string> trackedAddresses,
+        ContactSortMode sort = ContactSortMode.MostTasks)
     {
         if (rows.Count == 0) return ContactsMap.Empty;
         var team = mode != ContactGroupMode.Topic;
         var effectiveMode = team ? ContactGroupMode.TeamOrOrg : ContactGroupMode.Topic;
         var fallback = team ? "Other" : "Uncategorized";
 
-        var groups = rows.GroupBy(r => ContactsPageViewModel.GroupKey(r, rows, effectiveMode), StringComparer.CurrentCultureIgnoreCase)
-            .Select(g => (Name: g.Key, Members: SortMembers(g)))
-            .OrderBy(g => string.Equals(g.Name, fallback, StringComparison.CurrentCultureIgnoreCase))
-            .ThenByDescending(g => g.Members.Sum(r => r.ActiveCount + r.WaitingCount))
-            .ThenByDescending(g => g.Members.Max(r => r.PriorityWeight))
-            .ThenByDescending(g => g.Members.Count)
-            .ThenBy(g => g.Name, StringComparer.CurrentCultureIgnoreCase);
+        var reportOrgByManager = team
+            ? ContactsPageViewModel.BuildReportOrgByManager(rows)
+            : (IReadOnlyDictionary<string, (int Index, string OrgKey)>)new Dictionary<string, (int Index, string OrgKey)>(StringComparer.OrdinalIgnoreCase);
+
+        var groups = ContactsPageViewModel.OrderGroups(
+            rows.GroupBy(r => ContactsPageViewModel.GroupKey(r, reportOrgByManager, effectiveMode), StringComparer.CurrentCultureIgnoreCase)
+                .Select(g => (Name: g.Key, Members: SortMembers(g, sort))),
+            g => g.Name, g => g.Members, fallback, sort);
 
         var nodes = new List<MapNode>();
         var sections = new List<MapSection>();
@@ -131,15 +136,22 @@ public static class ContactsMapLayout
         return new ContactsMap(nodes, edges, sections, totalWidth, sections.Max(s => s.Y + s.Height));
     }
 
-    private static List<ContactPageRow> SortMembers(IEnumerable<ContactPageRow> members) =>
-        members
-            .OrderByDescending(r => r.ActiveCount + r.WaitingCount)
-            .ThenByDescending(r => r.PriorityWeight)
-            .ToList();
+    private static List<ContactPageRow> SortMembers(IEnumerable<ContactPageRow> members, ContactSortMode sort) =>
+        (sort switch
+        {
+            ContactSortMode.Priority => members
+                .OrderByDescending(r => r.PriorityWeight)
+                .ThenByDescending(r => r.ActiveCount + r.WaitingCount),
+            ContactSortMode.MostTasks => members
+                .OrderByDescending(r => r.ActiveCount + r.WaitingCount)
+                .ThenByDescending(r => r.PriorityWeight),
+            _ => members.OrderBy(r => 0),
+        }).ThenBy(r => r.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
 
     private static List<MapNode> Reporting(List<ContactPageRow> members, IReadOnlySet<string> tracked)
     {
         var nodes = members.ToDictionary(r => r, Person);
+        var byAddress = ContactsPageViewModel.BuildAddressIndex(members);
         var parents = new Dictionary<MapNode, MapNode>();
         var ghosts = new Dictionary<string, MapNode>(StringComparer.OrdinalIgnoreCase);
         var top = new List<MapNode>();
@@ -148,7 +160,7 @@ public static class ContactsMapLayout
             var node = nodes[row];
             var address = row.Org?.ManagerAddress;
             MapNode? parent = null;
-            if (address is not null && members.FirstOrDefault(m => m != row && m.Addresses.Contains(address)) is { } manager)
+            if (address is not null && byAddress.TryGetValue(address, out var manager) && manager != row)
                 parent = nodes[manager];
             else if (address is not null && address.Contains('@') && !tracked.Contains(address))
             {
@@ -178,8 +190,22 @@ public static class ContactsMapLayout
     {
         Kind = MapNodeKind.Person, Row = row, Title = row.Name, Subtitle = row.Org?.JobTitle ?? string.Empty,
         Detail = row.TaskCountText, Memo = row.Memo, Width = PersonWidth,
-        Height = 62 + (row.Name.Length > 20 ? 18 : 0) + (string.IsNullOrEmpty(row.Org?.JobTitle) ? 0 : 18) + (row.HasMemo ? 28 : 0),
+        Height = PersonHeight(row.Name, row.Org?.JobTitle, row.HasMemo ? row.Memo : null),
     };
+
+    // Card text wraps to at most two lines each (the view caps them with TextLines.Max="2" and an ellipsis). Line
+    // heights carry headroom for Segoe UI at 125-150% scaling, where rounding makes each line a pixel or two taller.
+    private const double CardChrome = 26, TitleLine = 21, CaptionLine = 18, MemoChrome = 10;
+
+    internal static double PersonHeight(string name, string? jobTitle, string? memo) =>
+        CardChrome
+        + TitleLine * Lines(name, 20)
+        + CaptionLine * Lines(jobTitle, 28)
+        + CaptionLine // the task count line
+        + (string.IsNullOrEmpty(memo) ? 0 : MemoChrome + CaptionLine * Lines(memo, 26));
+
+    private static int Lines(string? text, int charsPerLine) =>
+        string.IsNullOrEmpty(text) ? 0 : text.Length > charsPerLine ? 2 : 1;
 
     /// <summary>"dana.lee2@example.test" reads as "Dana Lee".</summary>
     public static string NameFromAddress(string address)

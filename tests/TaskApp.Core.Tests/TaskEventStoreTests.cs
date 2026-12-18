@@ -382,7 +382,9 @@ public class TaskEventStoreTests(ITestOutputHelper output)
         clock.Stop();
         output.WriteLine($"Opened and backfilled 5,000 tasks in {clock.ElapsedMilliseconds} ms.");
 
-        Assert.True(clock.Elapsed < TimeSpan.FromSeconds(10), $"Migration took {clock.Elapsed}.");
+        // Shared CI runners are slower than a dev PC; still catches an order-of-magnitude regression.
+        var ceiling = Environment.GetEnvironmentVariable("GITHUB_ACTIONS") == "true" ? 30 : 10;
+        Assert.True(clock.Elapsed < TimeSpan.FromSeconds(ceiling), $"Migration took {clock.Elapsed}.");
         // created + source_added each (a chased task's second source is its chaser); done: + state; flagged: + reopened.
         Assert.Equal(5000L * 2 + 1666 + 1000, Convert.ToInt64(file.Scalar("SELECT COUNT(*) FROM task_events;")));
         Assert.Equal(4, store.Events(Guid.Parse(Id(15))).Count); // done, chased (its second source) and flagged

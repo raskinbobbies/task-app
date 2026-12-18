@@ -28,10 +28,11 @@ public class WideNowTests
         Assert.True(t.Window.Layout.IsWide);
         var sheet = (Border)t.Window.FindName("Sheet");
         Assert.Equal(Visibility.Visible, sheet.Visibility);
-        Assert.Equal(1440 - WideLayout.Sidebar, sheet.ActualWidth, 1);
+        // GitHub Actions' 1024px virtual display clamps the 1440px window width, so compare against ActualWidth.
+        Assert.Equal(t.Window.ActualWidth - WideLayout.Sidebar, sheet.ActualWidth, 1);
 
         var column = t.Find<FrameworkElement>(null, "ContentColumn");
-        Assert.Equal(WideLayout.NowCanvas, column.ActualWidth, 0.5);
+        Assert.Equal(Math.Min(WideLayout.NowCanvas, sheet.ActualWidth), column.ActualWidth, 0.5);
 
         // Clean top bar: no redundant "Now" heading; quiet Triage button in header before Refresh and Menu when triage is empty.
         Assert.Null(t.Window.NowView.FindName("NowHeading"));

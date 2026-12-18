@@ -7,22 +7,42 @@ namespace TaskApp.Outlook.Com;
 /// Department, job title, company and manager of an address, from the running Outlook's address book on the
 /// connection's STA thread. Read-only; the reads and their guard rules are <see cref="ContactOrgReader"/>'s.
 /// </summary>
-public sealed class OutlookContactEnricher(OutlookConnection outlook) : IContactOrgEnricher
+public sealed class OutlookContactEnricher : IContactOrgEnricher
 {
+    private readonly Func<Func<dynamic, (ContactOrgRead, ContactOrgInfo?)>, CancellationToken, Task<(ContactOrgRead, ContactOrgInfo?)>> _run;
+    private readonly GuardGate _guard;
+
+    public OutlookContactEnricher(OutlookConnection outlook)
+        : this((work, ct) => outlook.InvokeAsync(work, ct, TimeSpan.FromSeconds(15)), outlook.Guard)
+    {
+    }
+
+    internal OutlookContactEnricher(
+        Func<Func<dynamic, (ContactOrgRead, ContactOrgInfo?)>, CancellationToken, Task<(ContactOrgRead, ContactOrgInfo?)>> run, GuardGate guard)
+        => (_run, _guard) = (run, guard);
+
     /// <exception cref="OutlookUnavailableException">Outlook can't be read now, or its guard doesn't allow the lookup.</exception>
-    public Task<ContactOrgInfo?> LookupAsync(string email, CancellationToken ct) =>
-        outlook.InvokeAsync<ContactOrgInfo?>(app => Lookup((object)app, email), ct, TimeSpan.FromSeconds(15));
+    /// <exception cref="ContactOrgLookupFailedException">Only this address couldn't be read now.</exception>
+    public async Task<ContactOrgInfo?> LookupAsync(string email, CancellationToken ct)
+    {
+        var (read, info) = await _run(app => Lookup((object)app, email), ct).ConfigureAwait(false);
+        // Thrown here, not on the STA thread: the connection turns whatever its work throws into OutlookUnavailableException.
+        return read == ContactOrgRead.Transient
+            ? throw new ContactOrgLookupFailedException("The address book couldn't answer for this address right now.")
+            : info;
+    }
 
     /// <summary>STA thread only.</summary>
-    private ContactOrgInfo? Lookup(object app, string email)
+    private (ContactOrgRead, ContactOrgInfo?) Lookup(object app, string email)
     {
         object? ns = null;
         try
         {
             ns = ((dynamic)app).GetNamespace("MAPI");
-            return ContactOrgReader.TryRead(ns!, email, outlook.Guard, Com.Release, Com.IsFatal, out var info)
-                ? info
-                : throw new OutlookUnavailableException(outlook.Guard.Status, "Outlook doesn't allow address book reads right now.");
+            var read = ContactOrgReader.TryRead(ns!, email, _guard, Com.Release, Com.IsFatal, out var info);
+            if (read == ContactOrgRead.Blocked)
+                throw new OutlookUnavailableException(_guard.Status, "Outlook doesn't allow address book reads right now.");
+            return (read, info);
         }
         finally { Com.Release(ns); }
     }

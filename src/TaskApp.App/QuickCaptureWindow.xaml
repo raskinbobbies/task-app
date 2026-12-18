@@ -31,13 +31,13 @@
     <Border Style="{StaticResource Popup.Shadow}"/>
     <Border Style="{StaticResource Popup.Surface}">
         <StackPanel>
-            <TextBlock x:Name="Heading" AutomationProperties.AutomationId="QuickCapture.Heading" Text="What needs doing?" Style="{StaticResource Text.Subtitle}"/>
-            <StackPanel x:Name="OriginPanel" Orientation="Horizontal" Margin="0,8,0,0" Visibility="Collapsed">
-                <TextBlock Text="From" Style="{StaticResource Text.Label}" VerticalAlignment="Center" Margin="0,0,8,0"/>
-                <RadioButton x:Name="TeamsOrigin" Content="Teams" GroupName="Origin" IsChecked="True" Margin="0,0,6,0"/>
-                <RadioButton x:Name="EmailOrigin" Content="Email" GroupName="Origin" Margin="0,0,6,0"/>
-                <RadioButton x:Name="OtherOrigin" Content="Other" GroupName="Origin"/>
-            </StackPanel>
+            <DockPanel LastChildFill="True">
+                <Button x:Name="OriginButton" DockPanel.Dock="Right" Style="{StaticResource Button.Ghost.Small}" Content="Teams ▾"
+                        Visibility="Collapsed" VerticalAlignment="Center" Click="OnOriginClick"
+                        ToolTip="Detected source — click to change" AutomationProperties.Name="Source"
+                        AutomationProperties.AutomationId="QuickCapture.Origin"/>
+                <TextBlock x:Name="Heading" AutomationProperties.AutomationId="QuickCapture.Heading" Text="What needs doing?" Style="{StaticResource Text.Subtitle}" VerticalAlignment="Center"/>
+            </DockPanel>
             <!-- The box itself is the input: no inner border, the caret and text sit on the card. -->
             <Grid Margin="0,12,0,12">
                 <Grid.ColumnDefinitions>
@@ -47,7 +47,7 @@
                 <TextBox x:Name="CaptureText" Style="{StaticResource TextBox.Capture}" MinHeight="80" MaxHeight="260"
                          Text="{Binding Text, UpdateSourceTrigger=PropertyChanged}" LostKeyboardFocus="OnTalkFocusLost"
                          AutomationProperties.Name="Capture text"
-                         AutomationProperties.AutomationId="QuickCapture.Text" ui:Placeholder.Text="Type the task…"/>
+                         AutomationProperties.AutomationId="QuickCapture.Text" ui:Placeholder.Text="{Binding PlaceholderText}"/>
                 <Button x:Name="MicButton" AutomationProperties.AutomationId="QuickCapture.Mic" Grid.Column="1" Style="{StaticResource MicButton}" VerticalAlignment="Top"
                         Margin="8,0,0,0" ui:ButtonIcon.Data="{StaticResource Icon.Mic}" ui:ButtonIcon.Size="16"
                         ToolTip="{Binding MicHint}"
@@ -67,7 +67,7 @@
             </WrapPanel>
             <!-- Voice: hint, download progress, and a mic or download error with Try again (as in the meeting prompt).
                  LiveRegionChanged is raised from code on state changes only, not on every download percent. -->
-            <StackPanel Margin="0,-6,0,10" Visibility="{Binding ShowMic, Converter={StaticResource Show}}">
+            <StackPanel Margin="0,-6,0,10" Visibility="{Binding ShowMicStatus, Converter={StaticResource Show}}">
                 <TextBlock x:Name="MicHintText" AutomationProperties.AutomationId="QuickCapture.MicHint" Text="{Binding MicHint}"
                            Style="{StaticResource Text.Hint}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
                 <Grid Margin="0,6,0,0" Visibility="{Binding IsDownloading, Converter={StaticResource Show}}">
@@ -99,6 +99,7 @@
                 <Button x:Name="AddButton" Style="{StaticResource Button.Primary}" Content="Add task" Click="OnAddClick" IsEnabled="False"
                         AutomationProperties.AutomationId="QuickCapture.Add"/>
                 <Button Style="{StaticResource Button.Ghost}" Content="Discard" Margin="6,0,0,0" Click="OnDiscardClick" AutomationProperties.AutomationId="QuickCapture.Discard"
+                        Visibility="{Binding HasDraft, Converter={StaticResource Show}}"
                         ToolTip="Clear the box and close it"/>
                 <Border x:Name="HintsHost" DockPanel.Dock="Right" VerticalAlignment="Center"/>
             </DockPanel>

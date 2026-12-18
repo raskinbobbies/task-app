@@ -21,6 +21,12 @@ public sealed class OutlookMailOpener : IMailOpener
     /// <summary>A click must not leave the owner waiting: Outlook busy or on a dialog gives up after this.</summary>
     public static readonly TimeSpan DefaultTimeout = TimeSpan.FromSeconds(10);
 
+    /// <summary>
+    /// How long "open latest" may search the thread (conversation, then Inbox subfolders and Sent Items) before it gives
+    /// up and opens the task's own mail, so a slow folder walk never uses up the whole open timeout.
+    /// </summary>
+    public static readonly TimeSpan DefaultLatestSearchBudget = TimeSpan.FromSeconds(3);
+
     private const int AsfwAny = -1;
     private const int OlFolderDeletedItems = 3;
     private const int OlFolderSentMail = 5;
@@ -65,6 +71,9 @@ public sealed class OutlookMailOpener : IMailOpener
         _log = log ?? (_ => { });
         _zone = zone ?? TimeZoneInfo.Local;
     }
+
+    /// <summary>For tests: the search budget of <see cref="OpenLatestInThreadAsync"/> (see <see cref="DefaultLatestSearchBudget"/>).</summary>
+    internal TimeSpan LatestSearchBudget { get; init; } = DefaultLatestSearchBudget;
 
     public Task<MailOpenResult> OpenAsync(string entryId, CancellationToken cancellationToken) =>
         RunOpenAsync(entryId, (app, ct) => Display(app, entryId, ct), "outlook open", cancellationToken);
@@ -209,7 +218,23 @@ public sealed class OutlookMailOpener : IMailOpener
             if (item is null) return MailOpenResult.NotFound;
 
             var target = item;
-            var latest = FindLatestEntryId(ns!, item, cancellationToken);
+            LatestMatch latest;
+            using (var searchCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken))
+            {
+                searchCts.CancelAfter(LatestSearchBudget);
+                try
+                {
+                    latest = FindLatestEntryId(ns!, item, searchCts.Token);
+                    // The last COM call may have outlasted the budget and returned empty without a checkpoint.
+                    if (!cancellationToken.IsCancellationRequested) searchCts.Token.ThrowIfCancellationRequested();
+                }
+                // Only the search ran out: open the task's own mail. The open's own timeout or cancel goes on to the caller.
+                catch (OperationCanceledException) when (searchCts.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
+                {
+                    Log("outlook open latest: search over budget fallback=True");
+                    return ShowItem(item, cancellationToken);
+                }
+            }
             var fellBack = false;
             if (!string.IsNullOrEmpty(latest.EntryId) && !string.Equals(latest.EntryId, entryId, StringComparison.OrdinalIgnoreCase))
             {
@@ -352,12 +377,14 @@ public sealed class OutlookMailOpener : IMailOpener
             if (inbox is not null)
             {
                 Add(ReadFolder(inbox, filter, fromSent: false, cancellationToken));
+                cancellationToken.ThrowIfCancellationRequested();
                 ThreadSelection.Walk(inbox, ListSubfolders, folder => Add(ReadFolder(folder, filter, fromSent: false, cancellationToken)),
                     Com.Release, ThreadSelection.MaxSubfolderDepth, ThreadSelection.MaxSubfolders, cancellationToken);
             }
         }
         finally { Com.Release(inbox); }
 
+        cancellationToken.ThrowIfCancellationRequested();
         object? sent = null;
         try
         {

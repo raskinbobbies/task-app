@@ -139,6 +139,66 @@ public class ContactEditorTests : IDisposable
     }
 
     [Fact]
+    public void Merge_keeps_both_memos_and_takes_org_details_the_kept_one_lacks_and_undo_restores_both_rows()
+    {
+        var a = C(Mail("Sam Lee", "sam.lee@contoso.example"));
+        var b = C(Mail("Sam Lee", "sam@fabrikam.example"));
+        _contacts.SetMemo(a, "Prefers calls");
+        _contacts.SetMemo(b, "Owes budget reply");
+        _contacts.SetOrgInfo(b, "Finance", "Analyst", "Fabrikam", "jo@fabrikam.example", Fx.Wed10am);
+        var before = Snapshot();
+
+        var undo = _edit.Merge(a, b);
+        var kept = _contacts.Get(a)!;
+        Assert.Equal(("Prefers calls / Owes budget reply", "Finance", "Analyst", "Fabrikam", "jo@fabrikam.example", (DateTimeOffset?)Fx.Wed10am),
+            (kept.Memo, kept.Department, kept.JobTitle, kept.Company, kept.ManagerAddress, kept.OrgCheckedAt));
+
+        Assert.True(_edit.Undo(undo));
+        Assert.Equal(before, Snapshot()); // the folded row comes back with its memo and org, the kept one without them
+    }
+
+    [Fact]
+    public void Merge_keeps_the_kept_org_and_one_memo_and_undo_keeps_a_memo_changed_since()
+    {
+        var a = C(Mail("Sam Lee", "sam.lee@contoso.example"));
+        var b = C(Mail("Sam Lee", "sam@fabrikam.example"));
+        _contacts.SetOrgInfo(a, "Legal", null, null, null, Fx.Wed10am);
+        _contacts.SetOrgInfo(b, "Finance", null, null, null, Fx.Wed10am);
+        _contacts.SetMemo(b, "Owes budget reply");
+
+        var undo = _edit.Merge(a, b);
+        Assert.Equal(("Owes budget reply", "Legal"), (_contacts.Get(a)!.Memo, _contacts.Get(a)!.Department));
+
+        _contacts.SetMemo(a, "Owner's new note");
+        Assert.True(_edit.Undo(undo));
+        Assert.Equal("Owner's new note", _contacts.Get(a)!.Memo);
+        Assert.Equal(("Owes budget reply", "Finance"), (_contacts.Get(b)!.Memo, _contacts.Get(b)!.Department));
+    }
+
+    [Fact]
+    public void Bulk_keys_match_each_contacts_keys_and_topics_count_the_same_tasks_as_the_counts()
+    {
+        var a = C(Mail("Sam Lee", "sam.lee@contoso.example"));
+        _edit.AddKey(a, ContactKeyKind.Alias, "Sammy");
+        C(Mail("Jo Park", "jo@contoso.example"));
+        var all = _contacts.AllKeys();
+        foreach (var c in _contacts.All())
+            Assert.Equal(_contacts.Keys(c.Id), all.GetValueOrDefault(c.Id) ?? []);
+        Assert.Equal(_contacts.All().Select(c => _contacts.Keys(c.Id)),
+            _svc.ContactsWithKeys().Select(c => c.Keys));
+
+        // Two new (triage) tasks in Hiring, one active in Travel: the topic follows the active one the counts show.
+        var hiring = _store.AddCategory("Hiring").Id;
+        var travel = _store.AddCategory("Travel").Id;
+        var tasks = _store.All(TaskDirection.Owed).Where(t => t.ContactId == a).ToList();
+        _store.Save(tasks[0] with { State = TaskState.Active, CategoryId = travel });
+        foreach (var i in new[] { 1, 2 })
+            _store.Save(tasks[0] with { Id = Guid.NewGuid(), State = TaskState.New, CategoryId = hiring, SourceIds = [$"new-{i}"] });
+        Assert.Equal(1, _svc.ActiveTasksByContact().Single(c => c.Contact.Id == a).Active);
+        Assert.Equal("Travel", _svc.PrimaryCategoriesByContact()[a]);
+    }
+
+    [Fact]
     public void Undo_leaves_tasks_that_arrived_after_the_merge_on_the_kept_contact()
     {
         var a = C(Mail("Sam Lee", "sam.lee@contoso.example"));

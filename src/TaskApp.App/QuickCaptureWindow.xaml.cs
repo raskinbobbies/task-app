@@ -1,6 +1,9 @@
 using System.ComponentModel;
 using System.Runtime.InteropServices;
 using System.Windows;
+using System.Windows.Automation;
+using System.Windows.Controls;
+using TaskApp.Core;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Threading;
@@ -29,7 +32,9 @@ public partial class QuickCaptureWindow : Window
     private readonly QuickCaptureViewModel _vm;
     private bool _saving;
     private bool _clipboardMode;
+    private CaptureOrigin _origin = CaptureOrigin.Teams;
     private bool _spaceTalk;
+    private ContextMenu? _originMenu;
 
     private readonly DispatcherTimer _notActivatedTimer = new() { Interval = TimeSpan.FromSeconds(5) };
     private readonly DispatcherTimer _elapsed = new() { Interval = TimeSpan.FromSeconds(1) };
@@ -56,7 +61,7 @@ public partial class QuickCaptureWindow : Window
         _vm.PropertyChanged += OnVmChanged;
         ScreenCapture.ScreenCaptureStyles.Apply(this);
         HintsHost.Child = ScreenCapture.ScreenCaptureStyles.Hints(
-            ("Enter", "add"), ("Shift+Enter", "new line"), ("Esc", "hide"));
+            ("Enter", "add"), ("Esc", "hide"));
         _notActivatedTimer.Tick += OnNotActivatedTimeout;
         Activated += (_, _) => _notActivatedTimer.Stop();
         // A clipboard draft cleared by hand is over: what is typed next is a typed note, not "from Teams".
@@ -103,6 +108,7 @@ public partial class QuickCaptureWindow : Window
     private void OnIsVisibleChanged(object sender, DependencyPropertyChangedEventArgs e)
     {
         if (IsVisible) return;
+        if (_originMenu is not null) _originMenu.IsOpen = false;
         CancelTalking();
         _vm.CancelDistillation();
     }
@@ -177,15 +183,17 @@ public partial class QuickCaptureWindow : Window
         ShowAndFocus();
     }
 
-    /// <summary>Shows the box pre-filled with clipboard text and the From choice (Teams by default).</summary>
-    public void ShowForClipboard(string clipboardText)
+    /// <summary>Shows the box pre-filled with clipboard text and the source pill set to <paramref name="detected"/> (the
+    /// app that was in front when the hotkey was pressed; Teams when the caller has no guess). A draft already open keeps
+    /// its source.</summary>
+    public void ShowForClipboard(string clipboardText, CaptureOrigin detected = CaptureOrigin.Teams)
     {
         // Keeps any unsaved draft (the clipboard text goes after it), and never adds the same text twice.
         var text = CaptureDraft.WithClipboard(CaptureText.Text, clipboardText);
         if (text != CaptureText.Text) _vm.SetClipboardText(text);
-        if (!_clipboardMode) TeamsOrigin.IsChecked = true;
+        if (!_clipboardMode) SetOrigin(detected);
         _clipboardMode = true;
-        OriginPanel.Visibility = Visibility.Visible;
+        OriginButton.Visibility = Visibility.Visible;
         Heading.Text = "Capture from clipboard";
         ShowAndFocus();
         if (ClipboardTaskExtractor.ShouldDistill(text))
@@ -253,11 +261,28 @@ public partial class QuickCaptureWindow : Window
         if (!IsActive && !_saving && IsVisible) Hide();
     }
 
-    private CaptureOrigin SelectedOrigin =>
-        !_clipboardMode ? CaptureOrigin.Typed
-        : EmailOrigin.IsChecked == true ? CaptureOrigin.Email
-        : OtherOrigin.IsChecked == true ? CaptureOrigin.Other
-        : CaptureOrigin.Teams;
+    public CaptureOrigin SelectedOrigin => _clipboardMode ? _origin : CaptureOrigin.Typed;
+
+    public void SetOrigin(CaptureOrigin origin)
+    {
+        _origin = origin is CaptureOrigin.Email or CaptureOrigin.Other ? origin : CaptureOrigin.Teams;
+        OriginButton.Content = $"{_origin} ▾";
+        AutomationProperties.SetName(OriginButton, $"Source: {_origin}");
+        AutomationProperties.SetHelpText(OriginButton, $"Source: {_origin}");
+    }
+
+    /// <summary>The pill opens a small menu, so a wrong guess is one click and no extra row in the box.</summary>
+    private void OnOriginClick(object sender, RoutedEventArgs e)
+    {
+        var menu = _originMenu = new ContextMenu { PlacementTarget = OriginButton, Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom };
+        foreach (var origin in new[] { CaptureOrigin.Teams, CaptureOrigin.Email, CaptureOrigin.Other })
+        {
+            var item = new MenuItem { Header = origin.ToString(), IsCheckable = true, IsChecked = origin == _origin };
+            item.Click += (_, _) => { SetOrigin(origin); CaptureText.Focus(); };
+            menu.Items.Add(item);
+        }
+        menu.IsOpen = true;
+    }
 
     private async void OnPreviewKeyDown(object sender, KeyEventArgs e)
     {
@@ -282,8 +307,8 @@ public partial class QuickCaptureWindow : Window
         }
 
         if (e.Key != Key.Enter || Keyboard.Modifiers.HasFlag(ModifierKeys.Shift)) return;
-        // Enter on a focused button presses that button (Discard must not save). Only real buttons: with a From
-        // chip focused (a RadioButton, after clicking "Email") Enter still saves.
+        // Enter on a focused button presses that button (Discard must not save). Picking from the Origin menu
+        // returns focus to CaptureText so Enter still saves straight away.
         if (Keyboard.FocusedElement is System.Windows.Controls.Button) return;
         e.Handled = true;
         await SaveAsync();
@@ -368,7 +393,7 @@ public partial class QuickCaptureWindow : Window
         _vm.ResetClipboardDistillation();
         CaptureText.Clear();
         _clipboardMode = false;
-        OriginPanel.Visibility = Visibility.Collapsed;
+        OriginButton.Visibility = Visibility.Collapsed;
         Heading.Text = "What needs doing?";
     }
 

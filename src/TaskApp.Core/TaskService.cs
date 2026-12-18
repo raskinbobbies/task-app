@@ -709,10 +709,11 @@ public sealed partial class TaskService(TaskStore store, CoreOptions options, Ti
         var byContact = store.ListByState(direction: null, TaskState.Active)
             .Where(t => t.ContactId is not null)
             .ToLookup(t => t.ContactId!.Value);
+        var keys = _contactStore.AllKeys();
         return _contactStore.All()
             .Where(c => byContact.Contains(c.Id))
             .Select(c => new ContactActiveTasks(c, byContact[c.Id].Count(t => t.Direction == TaskDirection.Owed),
-                _contactStore.Keys(c.Id).FirstOrDefault(k => k.Kind == ContactKeyKind.Address)?.Value,
+                keys.GetValueOrDefault(c.Id)?.FirstOrDefault(k => k.Kind == ContactKeyKind.Address)?.Value,
                 byContact[c.Id].Count(t => t.Direction == TaskDirection.Waiting),
                 byContact[c.Id].Count(t => t.Direction == TaskDirection.Owed && t.Progress == TaskProgress.Waiting)))
             .OrderByDescending(c => c.Active)
@@ -722,7 +723,11 @@ public sealed partial class TaskService(TaskStore store, CoreOptions options, Ti
 
     /// <summary>Every contact, with its keys, in no particular order.</summary>
     public IReadOnlyList<ContactWithKeys> ContactsWithKeys() => store.Atomic(() =>
-        (IReadOnlyList<ContactWithKeys>)_contactStore.All().Select(c => new ContactWithKeys(c, _contactStore.Keys(c.Id))).ToList());
+    {
+        var keys = _contactStore.AllKeys();
+        return (IReadOnlyList<ContactWithKeys>)_contactStore.All()
+            .Select(c => new ContactWithKeys(c, keys.GetValueOrDefault(c.Id) ?? [])).ToList();
+    });
 
     /// <summary>Each contact's most frequent category on its open tasks, where it has one.</summary>
     public IReadOnlyDictionary<Guid, string> PrimaryCategoriesByContact() => _contactStore.PrimaryCategories();
@@ -730,6 +735,14 @@ public sealed partial class TaskService(TaskStore store, CoreOptions options, Ti
     /// <summary>Caches what an address book lookup found for a contact (null: nothing), stamped now. False if it is gone.</summary>
     public bool SetContactOrgInfo(Guid contactId, ContactOrgInfo? info) => _contactStore.SetOrgInfo(
         contactId, info?.Department, info?.JobTitle, info?.Company, info?.ManagerAddress, clock.GetUtcNow());
+
+    /// <summary>
+    /// Caches what an address book lookup for <paramref name="address"/> found, stamped now, only while the contact
+    /// still holds that address (a split or edit since the lookup began must not get another person's details).
+    /// </summary>
+    public bool SetContactOrgInfo(Guid contactId, string address, ContactOrgInfo? info) => store.Atomic(() =>
+        _contactStore.FindByKey(ContactKeyKind.Address, address).Any(c => c.Id == contactId)
+        && SetContactOrgInfo(contactId, info));
 
     /// <summary>Sets or clears the owner's short personal memo on a contact. False if it is gone.</summary>
     public bool SetContactMemo(Guid contactId, string? memo) => _contactStore.SetMemo(contactId, memo);

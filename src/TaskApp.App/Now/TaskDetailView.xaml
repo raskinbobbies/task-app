@@ -647,11 +647,14 @@
                         </StackPanel>
                     </StackPanel>
 
-                    <!-- The timeline: optional folded earlier task, then comments in body text and system lines smaller. -->
+                    <!-- The timeline: comments in body text and system lines smaller, then optional folded earlier task below. -->
                     <TextBlock Style="{StaticResource Text.Section}" Text="Timeline" Margin="2,24,0,4" AutomationProperties.HeadingLevel="Level2"/>
                     <TextBlock Style="{StaticResource Text.Muted}" Text="{Binding EmptyText}" Margin="2,4,0,0" AutomationProperties.LiveSetting="Polite"
                                AutomationProperties.AutomationId="Detail.Empty" Visibility="{Binding IsEmpty, Converter={StaticResource Show}}"/>
-                    <StackPanel Margin="0,2,0,4" Visibility="{Binding HasEarlier, Converter={StaticResource Show}}"
+                    <ItemsControl ItemsSource="{Binding Lines}" ItemTemplate="{StaticResource TimelineLineTemplate}" Focusable="False"
+                                  Grid.IsSharedSizeScope="True"
+                                  AutomationProperties.Name="Timeline, newest first" AutomationProperties.AutomationId="Detail.Timeline"/>
+                    <StackPanel Margin="0,10,0,4" Visibility="{Binding HasEarlier, Converter={StaticResource Show}}"
                                 AutomationProperties.AutomationId="Detail.Earlier">
                         <ToggleButton x:Name="EarlierToggle" HorizontalAlignment="Left" Margin="-8,0,0,0"
                                       Content="{Binding EarlierTitle}" IsChecked="{Binding EarlierExpanded, Mode=TwoWay}"
@@ -681,9 +684,6 @@
                             </StackPanel>
                         </Border>
                     </StackPanel>
-                    <ItemsControl ItemsSource="{Binding Lines}" ItemTemplate="{StaticResource TimelineLineTemplate}" Focusable="False"
-                                  Grid.IsSharedSizeScope="True"
-                                  AutomationProperties.Name="Timeline, newest first" AutomationProperties.AutomationId="Detail.Timeline"/>
                 </StackPanel>
             </StackPanel>
         </ScrollViewer>

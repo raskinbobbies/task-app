@@ -109,7 +109,8 @@ public sealed class ContactEditor(TaskStore store, TimeProvider clock, Action<st
 
     /// <summary>
     /// Folds <paramref name="fold"/> into <paramref name="keep"/>: its tasks, keys and "not the same" pairs move to
-    /// <paramref name="keep"/>, which takes its weight if it has none and becomes confirmed; then it is deleted. A name
+    /// <paramref name="keep"/>, which takes its weight and org details if it has none, adds its memo, and becomes
+    /// confirmed; then it is deleted. A name
     /// both hold stays once. The display name is <paramref name="displayName"/>, else the kept one's (unless that is
     /// only an address). A "not the same" pair of the two is dropped: the merge is the owner's later word. Refused:
     /// the owner as <paramref name="fold"/> (it comes back from settings); the owner as <paramref name="keep"/> unless
@@ -155,8 +156,17 @@ public sealed class ContactEditor(TaskStore store, TimeProvider clock, Action<st
         var merged = kept with
         {
             DisplayName = name, Weight = kept.Weight ?? folded.Weight, Confirmed = true, UpdatedAt = UtcNow,
+            Memo = MergedMemo(kept.Memo, folded.Memo),
         };
+        if (!HasOrg(kept) && HasOrg(folded))
+            merged = merged with
+            {
+                Department = folded.Department, JobTitle = folded.JobTitle, Company = folded.Company,
+                ManagerAddress = folded.ManagerAddress, OrgCheckedAt = folded.OrgCheckedAt,
+            };
         _contacts.Update(merged);
+        if (merged.Memo != kept.Memo) _contacts.SetMemo(keep, merged.Memo);
+        if (!SameOrg(merged, kept)) _contacts.CopyOrg(keep, merged);
         var memory = _memory.MoveContact(fold, keep); // before the delete, which cascades to its notes
         _contacts.Delete(fold);
         log?.Invoke($"contacts merged: {tasks.Count} tasks, {moved.Count} keys moved");
@@ -220,8 +230,24 @@ public sealed class ContactEditor(TaskStore store, TimeProvider clock, Action<st
             Confirmed = untouched ? was.Confirmed : current.Confirmed,
             UpdatedAt = untouched ? was.UpdatedAt : UtcNow,
         });
+        // The memo and org details the merge brought over go back, unless the owner or a lookup changed them since.
+        if (current.Memo == set.Memo && set.Memo != was.Memo) _contacts.SetMemo(undo.KeptId, was.Memo);
+        if (SameOrg(current, set) && !SameOrg(set, was)) _contacts.CopyOrg(undo.KeptId, was);
         return true;
     });
+
+    /// <summary>The kept memo, else the folded one; both (distinct) joined by " / " within the memo cap.</summary>
+    private static string? MergedMemo(string? kept, string? folded) =>
+        string.IsNullOrWhiteSpace(folded) || string.Equals(kept?.Trim(), folded.Trim(), StringComparison.CurrentCultureIgnoreCase)
+            ? kept
+            : ContactStore.CleanMemo(string.IsNullOrWhiteSpace(kept) ? folded : $"{kept.Trim()} / {folded.Trim()}");
+
+    private static bool HasOrg(Contact c) =>
+        c.Department is not null || c.JobTitle is not null || c.Company is not null || c.ManagerAddress is not null;
+
+    private static bool SameOrg(Contact a, Contact b) =>
+        (a.Department, a.JobTitle, a.Company, a.ManagerAddress, a.OrgCheckedAt)
+        == (b.Department, b.JobTitle, b.Company, b.ManagerAddress, b.OrgCheckedAt);
 
     /// <summary>
     /// Moves <paramref name="keys"/> (held by the contact) to a new confirmed contact and returns its id. Each task of

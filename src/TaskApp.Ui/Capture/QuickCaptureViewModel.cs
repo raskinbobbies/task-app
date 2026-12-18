@@ -48,7 +48,7 @@ public sealed class QuickCaptureViewModel(
         set
         {
             if (!Set(ref _text, value ?? "")) return;
-            Raise(nameof(CanAdd));
+            Raise(nameof(CanAdd)); Raise(nameof(HasDraft));
             if (!_settingTextProgrammatically && _distillCts is not null)
             {
                 _userEditedDuringDistill = true;
@@ -75,7 +75,7 @@ public sealed class QuickCaptureViewModel(
         private set
         {
             if (!Set(ref _attachedNotes, value)) return;
-            Raise(nameof(HasAttachedNotes));
+            Raise(nameof(HasAttachedNotes)); Raise(nameof(HasDraft));
             Raise(nameof(DistillHint));
             Raise(nameof(ShowDistillBar));
         }
@@ -111,6 +111,7 @@ public sealed class QuickCaptureViewModel(
             if (!Set(ref _mic, value)) return;
             Raise(nameof(MicHint)); Raise(nameof(CanAdd)); Raise(nameof(IsDownloading)); Raise(nameof(IsRecording));
             Raise(nameof(CanUseMic)); Raise(nameof(ShowMic)); Raise(nameof(IsVoiceBusy));
+            Raise(nameof(ShowMicStatus)); Raise(nameof(PlaceholderText));
         }
     }
 
@@ -143,11 +144,21 @@ public sealed class QuickCaptureViewModel(
     public bool CanAdd => !_saving && Text.Trim().Length > 0 && !IsVoiceBusy;
 
     /// <summary>A mic or download error, shown in the error style.</summary>
-    public string? Error { get => _error; private set { if (Set(ref _error, value)) Raise(nameof(HasError)); } }
+    public string? Error { get => _error; private set { if (Set(ref _error, value)) { Raise(nameof(HasError)); Raise(nameof(ShowMicStatus)); } } }
     public bool HasError => !string.IsNullOrEmpty(Error);
 
     /// <summary>The error is a failed download: show Try again.</summary>
     public bool CanRetryDownload { get => _canRetry; private set => Set(ref _canRetry, value); }
+
+    /// <summary>The voice row under the box: only while voice is doing something or has failed.</summary>
+    public bool ShowMicStatus => Mic is MicState.Recording or MicState.Transcribing or MicState.Downloading || HasError;
+
+    /// <summary>Discard is offered only when there is a draft (typed text or attached pasted notes).</summary>
+    public bool HasDraft => !string.IsNullOrEmpty(Text) || HasAttachedNotes;
+
+    public string PlaceholderText => Mic is MicState.Ready or MicState.Recording or MicState.Transcribing
+        ? "Type a task, or hold Space to talk…"
+        : "Type a task…";
 
     public string MicHint => Mic switch
     {

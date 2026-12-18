@@ -33,7 +33,10 @@ public class ContactsPageTests
 
         Assert.Equal(Screen.Contacts, t.Window.Screen);
         Assert.Equal(Visibility.Visible, t.Window.ContactsView.Visibility);
-        Assert.Null(((ScrollViewer)t.Window.ContactsView.FindName("ListScroll")).FocusVisualStyle);
+        var rowList = Assert.IsType<ItemsControl>(t.Window.ContactsView.FindName("RowList"));
+        Assert.True(VirtualizingPanel.GetIsVirtualizing(rowList));
+        Assert.Single(Descendants(rowList).OfType<VirtualizingStackPanel>());
+        Assert.Null(Descendants(rowList).OfType<ScrollViewer>().Single(s => s.Name == "ListScroll").FocusVisualStyle);
 
         // Legacy 1.5 weight selects High cleanly.
         var samHigh = t.Find<RadioButton>($"Contacts.Priority.{sam.Id:N}.High");
@@ -151,7 +154,7 @@ public class ContactsPageTests
         t.Invoke("Contacts.View.Map");
         await t.Settle();
         Assert.Equal(double.PositiveInfinity, column.MaxWidth);
-        Assert.Equal(Visibility.Collapsed, ((ScrollViewer)t.Window.ContactsView.FindName("ListScroll")).Visibility);
+        Assert.Equal(Visibility.Collapsed, ((UIElement)t.Window.ContactsView.FindName("ListHost")).Visibility);
         var personBtn = t.Find<Button>($"Contacts.Map.Person.{sam.Id:N}");
         var groupBtn = t.Find<Button>("Contacts.Map.Group.Finance");
         Assert.True(personBtn.IsVisible);
@@ -180,7 +183,7 @@ public class ContactsPageTests
         await t.Settle();
         Assert.Equal(WideLayout.TaskPage, column.MaxWidth);
         Assert.False(inspector.IsVisible);
-        Assert.Equal(Visibility.Visible, ((ScrollViewer)t.Window.ContactsView.FindName("ListScroll")).Visibility);
+        Assert.Equal(Visibility.Visible, ((UIElement)t.Window.ContactsView.FindName("ListHost")).Visibility);
     });
 
     [Fact]
@@ -275,12 +278,38 @@ public class ContactsPageTests
         Assert.Equal(1.5, ContactsView.StepZoom(1.5, 1));
         Assert.Equal(0.4, ContactsView.StepZoom(0.4, -1));
 
-        Assert.Equal(0.5, ContactsView.FitScale(contentWidth: 2000, viewportWidth: 1000), precision: 3);
-        Assert.Equal(1.0, ContactsView.FitScale(contentWidth: 600, viewportWidth: 1000), precision: 3);
-        Assert.Equal(0.4, ContactsView.FitScale(contentWidth: 4000, viewportWidth: 1000), precision: 3);
-        Assert.Equal(1.0, ContactsView.FitScale(contentWidth: 0, viewportWidth: 1000));
-        Assert.Equal(1.0, ContactsView.FitScale(contentWidth: 1000, viewportWidth: 0));
+        Assert.Equal(0.5, ContactsView.FitScale(2000, 400, viewportWidth: 1000, viewportHeight: 800), precision: 3);
+        Assert.Equal(0.5, ContactsView.FitScale(600, 1600, viewportWidth: 1000, viewportHeight: 800), precision: 3); // height limits
+        Assert.Equal(1.5, ContactsView.FitScale(300, 200, viewportWidth: 1000, viewportHeight: 800), precision: 3);
+        Assert.Equal(0.4, ContactsView.FitScale(4000, 400, viewportWidth: 1000, viewportHeight: 800), precision: 3);
+        Assert.Equal(0.66, ContactsView.FitScale(1500, 100, viewportWidth: 1000, viewportHeight: 800), precision: 3); // never rounds up past fit
+        Assert.Equal(1.0, ContactsView.FitScale(0, 400, viewportWidth: 1000, viewportHeight: 800));
+        Assert.Equal(1.0, ContactsView.FitScale(1000, 400, viewportWidth: 0, viewportHeight: 800));
+
+        Assert.Equal((130, 70), ContactsView.AnchoredOffset(100, 50, new Vector(30, 20), scrollableWidth: 400, scrollableHeight: 300));
+        Assert.Equal((0, 300), ContactsView.AnchoredOffset(10, 290, new Vector(-40, 40), scrollableWidth: 400, scrollableHeight: 300));
     }
+
+    [Fact]
+    public void ContactsView_Manage_shows_only_when_wired_and_opens_the_manager() => Run(async t =>
+    {
+        t.AddContact("Sam Rivers", "sam@example.test", weight: 2.0);
+        t.Nav("Nav.Contacts").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await t.Settle();
+
+        var manage = t.Find<Button>("Contacts.Manage");
+        Assert.Equal(Visibility.Collapsed, manage.Visibility);
+        Assert.Equal("Merge duplicates, edit emails, or delete contacts", manage.ToolTip);
+
+        var vm = (ContactsPageViewModel)t.Window.ContactsView.DataContext;
+        var opened = 0;
+        vm.ManageRequested += () => opened++;
+        await t.Settle();
+        Assert.Equal(Visibility.Visible, manage.Visibility);
+        t.Invoke("Contacts.Manage");
+        await t.Settle();
+        Assert.Equal(1, opened);
+    });
 
     private sealed class Stage : IDisposable
     {

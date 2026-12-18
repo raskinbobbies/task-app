@@ -39,10 +39,14 @@ public class QuickCaptureVoiceWindowTests
         Assert.Equal(1, Grid.GetColumn(mic));
         Assert.Equal((Visibility.Visible, true), (mic.Visibility, mic.IsEnabled));
         Assert.Equal("Hold to talk", AutomationProperties.GetName(mic));
-        var hint = Assert.IsType<TextBlock>(Find(window, "QuickCapture.MicHint"));
-        Assert.Equal("Hold Space or mic to talk", hint.Text);
+        Assert.Equal("Hold Space or mic to talk", ((TaskApp.Ui.Capture.QuickCaptureViewModel)window.DataContext).MicHint);
+        var status = Assert.IsType<StackPanel>(LogicalTreeHelper.GetParent(Find(window, "QuickCapture.MicHint")));
+        Assert.Equal(Visibility.Collapsed, status.Visibility); // idle: no permanent hint row
+        var discard = Assert.IsType<Button>(Find(window, "QuickCapture.Discard"));
+        Assert.Equal(Visibility.Collapsed, discard.Visibility); // empty box: nothing to discard
 
         window.CaptureText.Text = "Book the room";
+        Assert.Equal(Visibility.Visible, discard.Visibility);
         window.Voice.PressMicAsync().GetAwaiter().GetResult();
         Assert.Equal("Recording. Let go to stop", AutomationProperties.GetName(mic));
         Assert.False(window.AddButton.IsEnabled); // no save mid-recording
@@ -86,4 +90,41 @@ public class QuickCaptureVoiceWindowTests
         }
         return null;
     }
+
+    private sealed class Sink : ICaptureSink
+    {
+        public CaptureOrigin? Saved;
+        public Task SaveAsync(SourceMessage message, CaptureOrigin origin, CancellationToken cancellationToken)
+        {
+            Saved = origin;
+            return Task.CompletedTask;
+        }
+    }
+
+    [Fact]
+    public void The_source_pill_shows_the_detected_origin_only_for_clipboard_captures() => WpfHost.Run(() =>
+    {
+        WpfHost.AppResources();
+        var window = new QuickCaptureWindow(new Sink(), () => { });
+        var pill = Assert.IsType<Button>(Find(window, "QuickCapture.Origin"));
+        Assert.Equal(Visibility.Collapsed, pill.Visibility); // normal Ctrl+Alt+Space mode
+        Assert.Equal(CaptureOrigin.Typed, window.SelectedOrigin);
+        window.ShowForClipboard("Please send the budget", CaptureOrigin.Email);
+        Assert.Equal((Visibility.Visible, "Email ▾", CaptureOrigin.Email), (pill.Visibility, (string)pill.Content, window.SelectedOrigin));
+        window.SetOrigin(CaptureOrigin.Other); // what a menu pick does
+        Assert.Equal(("Other ▾", CaptureOrigin.Other), ((string)pill.Content, window.SelectedOrigin));
+        window.Close();
+        return 0;
+    });
+
+    [Fact]
+    public void The_source_pill_defaults_to_teams_without_a_guess() => WpfHost.Run(() =>
+    {
+        WpfHost.AppResources();
+        var window = new QuickCaptureWindow(new Sink(), () => { });
+        window.ShowForClipboard("Call Sam back");
+        Assert.Equal(CaptureOrigin.Teams, window.SelectedOrigin);
+        window.Close();
+        return 0;
+    });
 }

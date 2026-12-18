@@ -107,6 +107,11 @@
                         Margin="8,0,0,0" VerticalAlignment="Center" Command="{Binding ToggleAddCommand}"
                         ui:ButtonIcon.Data="{StaticResource Icon.Plus}"
                         AutomationProperties.AutomationId="ContactsPage.Add" AutomationProperties.Name="Add contact"/>
+                <Button x:Name="ManageButton" DockPanel.Dock="Right" Style="{StaticResource Button.Ghost}" Content="Manage&#x2026;"
+                        Margin="8,0,0,0" VerticalAlignment="Center" Command="{Binding ManageCommand}"
+                        Visibility="{Binding CanManage, Converter={StaticResource Show}}"
+                        ToolTip="Merge duplicates, edit emails, or delete contacts"
+                        AutomationProperties.AutomationId="Contacts.Manage" AutomationProperties.Name="Manage contacts"/>
                 <Grid>
                     <TextBox x:Name="SearchBox" Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}" MaxLength="100"
                              Padding="10,8,40,8" ToolTip="Search contacts by name, email, or memo (Ctrl+F)"
@@ -274,6 +279,9 @@
                 </StackPanel>
             </Border>
             <Grid>
+                <TextBlock Style="{StaticResource Text.Muted}" Text="Loading contacts&#x2026;" TextWrapping="Wrap" Margin="2,4,0,0"
+                           VerticalAlignment="Top" IsHitTestVisible="False"
+                           Visibility="{Binding IsLoading, Converter={StaticResource Show}}"/>
                 <TextBlock Style="{StaticResource Text.Muted}" Text="{Binding EmptyText}" TextWrapping="Wrap" Margin="2,4,0,0" Visibility="{Binding IsEmpty, Converter={StaticResource Show}}"/>
                 <ScrollViewer x:Name="MapScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto" Focusable="False"
                               Background="Transparent" AutomationProperties.Name="Contacts map"
@@ -380,19 +388,10 @@
                                             <TextBlock Text="{Binding Title, Mode=OneWay}" FontWeight="SemiBold" TextWrapping="Wrap"
                                                        TextTrimming="CharacterEllipsis" ui:TextLines.Max="2" ui:TextLines.ToolTipIfTrimmed="True"
                                                        Foreground="{DynamicResource Brush.Ink}"/>
-                                            <TextBlock Text="{Binding Subtitle, Mode=OneWay}" TextTrimming="CharacterEllipsis"
+                                            <TextBlock Text="{Binding Subtitle, Mode=OneWay}" TextTrimming="CharacterEllipsis" TextWrapping="Wrap"
+                                                       ui:TextLines.Max="2" ui:TextLines.ToolTipIfTrimmed="True"
                                                        FontSize="{DynamicResource Font.Caption}" Foreground="{DynamicResource Brush.Muted}"
-                                                       Visibility="{Binding HasSubtitle, Converter={StaticResource Show}}">
-                                                <TextBlock.Style>
-                                                    <Style TargetType="TextBlock">
-                                                        <Style.Triggers>
-                                                            <DataTrigger Binding="{Binding IsGhost, Mode=OneWay}" Value="True">
-                                                                <Setter Property="TextWrapping" Value="Wrap"/>
-                                                            </DataTrigger>
-                                                        </Style.Triggers>
-                                                    </Style>
-                                                </TextBlock.Style>
-                                            </TextBlock>
+                                                       Visibility="{Binding HasSubtitle, Converter={StaticResource Show}}"/>
                                             <TextBlock Text="{Binding Detail, Mode=OneWay}" TextTrimming="CharacterEllipsis"
                                                        FontSize="{DynamicResource Font.Caption}"
                                                        Visibility="{Binding HasDetail, Converter={StaticResource Show}}">
@@ -410,7 +409,8 @@
                                             </TextBlock>
                                             <Border Background="{DynamicResource Brush.NudgeSoft}" CornerRadius="6" Padding="6,2" Margin="0,4,0,0"
                                                     HorizontalAlignment="Left" Visibility="{Binding HasMemo, Converter={StaticResource Show}}">
-                                                <TextBlock Text="{Binding Memo, Mode=OneWay}" TextTrimming="CharacterEllipsis"
+                                                <TextBlock Text="{Binding Memo, Mode=OneWay}" TextTrimming="CharacterEllipsis" TextWrapping="Wrap"
+                                                           ui:TextLines.Max="2" ui:TextLines.ToolTipIfTrimmed="True"
                                                            FontSize="{DynamicResource Font.Caption}" Foreground="{DynamicResource Brush.Nudge}"/>
                                             </Border>
                                         </StackPanel>
@@ -457,23 +457,41 @@
                                 AutomationProperties.AutomationId="Contacts.Map.ZoomIn" AutomationProperties.Name="Zoom in"/>
                         <Border Width="1" Margin="3,4" Background="{DynamicResource Brush.Line}"/>
                         <Button x:Name="ZoomFitButton" Style="{StaticResource MapZoomButton}" Content="Fit"
-                                Click="OnZoomFitClick" ToolTip="Fit map to window width"
-                                AutomationProperties.AutomationId="Contacts.Map.ZoomFit" AutomationProperties.Name="Fit map to width"/>
+                                Click="OnZoomFitClick" ToolTip="Fit the whole map in the window"
+                                AutomationProperties.AutomationId="Contacts.Map.ZoomFit" AutomationProperties.Name="Fit map to window"/>
                     </StackPanel>
                 </Border>
             </Grid>
         </DockPanel>
 
-        <ScrollViewer x:Name="ListScroll" Visibility="{Binding IsList, Converter={StaticResource Show}}" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
-                      Focusable="False" FocusVisualStyle="{x:Null}" KeyboardNavigation.TabIndex="1"
-                      AutomationProperties.Name="Contacts">
-            <StackPanel>
-                <TextBlock Style="{StaticResource Text.Muted}" Text="{Binding EmptyText}" TextWrapping="Wrap" Margin="2,4,0,0"
-                           AutomationProperties.LiveSetting="Polite" AutomationProperties.AutomationId="Contacts.Empty"
-                           Visibility="{Binding IsEmpty, Converter={StaticResource Show}}"/>
-                <ItemsControl x:Name="RowList" ItemsSource="{Binding Rows}" Focusable="False"
-                              AutomationProperties.AutomationId="Contacts.List" AutomationProperties.Name="Contacts">
-                    <ItemsControl.ItemTemplate>
+        <Grid x:Name="ListHost" Visibility="{Binding IsList, Converter={StaticResource Show}}" KeyboardNavigation.TabIndex="1">
+            <ItemsControl x:Name="RowList" ItemsSource="{Binding Rows}" Focusable="False"
+                          VirtualizingPanel.IsVirtualizing="True"
+                          VirtualizingPanel.VirtualizationMode="Recycling"
+                          VirtualizingPanel.ScrollUnit="Pixel"
+                          ScrollViewer.CanContentScroll="True"
+                          ScrollViewer.VerticalScrollBarVisibility="Auto"
+                          ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                          AutomationProperties.AutomationId="Contacts.List" AutomationProperties.Name="Contacts">
+                <ItemsControl.Template>
+                    <ControlTemplate TargetType="ItemsControl">
+                        <ScrollViewer x:Name="ListScroll"
+                                      Focusable="False"
+                                      FocusVisualStyle="{x:Null}"
+                                      CanContentScroll="{TemplateBinding ScrollViewer.CanContentScroll}"
+                                      VerticalScrollBarVisibility="{TemplateBinding ScrollViewer.VerticalScrollBarVisibility}"
+                                      HorizontalScrollBarVisibility="{TemplateBinding ScrollViewer.HorizontalScrollBarVisibility}"
+                                      AutomationProperties.Name="Contacts">
+                            <ItemsPresenter/>
+                        </ScrollViewer>
+                    </ControlTemplate>
+                </ItemsControl.Template>
+                <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate>
+                        <VirtualizingStackPanel/>
+                    </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
                         <DataTemplate DataType="{x:Type vm:ContactPageRow}">
                             <StackPanel>
                             <Border BorderBrush="{DynamicResource Brush.Line}" BorderThickness="0,0,0,1"
@@ -588,8 +606,15 @@
                             </StackPanel>
                         </DataTemplate>
                     </ItemsControl.ItemTemplate>
-                </ItemsControl>
-            </StackPanel>
-        </ScrollViewer>
+            </ItemsControl>
+            <TextBlock Style="{StaticResource Text.Muted}" Text="Loading contacts&#x2026;" TextWrapping="Wrap" Margin="2,4,0,0"
+                       VerticalAlignment="Top" IsHitTestVisible="False"
+                       AutomationProperties.LiveSetting="Polite" AutomationProperties.AutomationId="Contacts.Loading"
+                       Visibility="{Binding IsLoading, Converter={StaticResource Show}}"/>
+            <TextBlock Style="{StaticResource Text.Muted}" Text="{Binding EmptyText}" TextWrapping="Wrap" Margin="2,4,0,0"
+                       VerticalAlignment="Top" IsHitTestVisible="False"
+                       AutomationProperties.LiveSetting="Polite" AutomationProperties.AutomationId="Contacts.Empty"
+                       Visibility="{Binding IsEmpty, Converter={StaticResource Show}}"/>
+        </Grid>
     </DockPanel>
 </UserControl>

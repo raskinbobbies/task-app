@@ -145,7 +145,7 @@ public partial class ContactsView : UserControl
         if (Keyboard.Modifiers.HasFlag(ModifierKeys.Control))
         {
             if (e.Delta != 0)
-                SetZoom(StepZoom(_zoom, e.Delta > 0 ? 1 : -1));
+                SetZoom(StepZoom(_zoom, e.Delta > 0 ? 1 : -1), e.GetPosition(MapScroll));
             e.Handled = true;
             return;
         }
@@ -154,28 +154,50 @@ public partial class ContactsView : UserControl
         e.Handled = true;
     }
 
-    private void OnZoomOutClick(object sender, RoutedEventArgs e) => SetZoom(StepZoom(_zoom, -1));
+    private void OnZoomOutClick(object sender, RoutedEventArgs e) => SetZoom(StepZoom(_zoom, -1), ViewportCenter());
 
-    private void OnZoomResetClick(object sender, RoutedEventArgs e) => SetZoom(1.0);
+    private void OnZoomResetClick(object sender, RoutedEventArgs e) => SetZoom(1.0, ViewportCenter());
 
-    private void OnZoomInClick(object sender, RoutedEventArgs e) => SetZoom(StepZoom(_zoom, 1));
+    private void OnZoomInClick(object sender, RoutedEventArgs e) => SetZoom(StepZoom(_zoom, 1), ViewportCenter());
 
     private void OnZoomFitClick(object sender, RoutedEventArgs e)
     {
-        var mapWidth = (Vm?.Map.Width ?? 0) + 16;
-        var viewport = MapScroll.ViewportWidth > 0 ? MapScroll.ViewportWidth : MapScroll.ActualWidth;
-        SetZoom(FitScale(mapWidth, viewport));
+        const double margins = 16; // MapCanvasHost's Margin, both sides
+        var map = Vm?.Map ?? ContactsMap.Empty;
+        var viewportW = MapScroll.ViewportWidth > 0 ? MapScroll.ViewportWidth : MapScroll.ActualWidth;
+        var viewportH = MapScroll.ViewportHeight > 0 ? MapScroll.ViewportHeight : MapScroll.ActualHeight;
+        SetZoom(FitScale(map.Width + margins, map.Height + margins, viewportW, viewportH));
+        MapScroll.ScrollToHorizontalOffset(0);
+        MapScroll.ScrollToVerticalOffset(0);
     }
 
-    private void SetZoom(double zoom)
+    private Point ViewportCenter() =>
+        new((MapScroll.ViewportWidth > 0 ? MapScroll.ViewportWidth : MapScroll.ActualWidth) / 2,
+            (MapScroll.ViewportHeight > 0 ? MapScroll.ViewportHeight : MapScroll.ActualHeight) / 2);
+
+    /// <summary>Zooms; with <paramref name="anchor"/> (a point in MapScroll), the map point under it stays put.</summary>
+    private void SetZoom(double zoom, Point? anchor = null)
     {
+        Point? mapPoint = anchor is { } a && MapCanvasHost.IsVisible ? MapScroll.TranslatePoint(a, MapCanvasHost) : null;
         _zoom = ClampZoom(zoom);
         MapScale.ScaleX = _zoom;
         MapScale.ScaleY = _zoom;
         ZoomResetButton.Content = $"{Math.Round(_zoom * 100):0}%";
         ZoomOutButton.IsEnabled = _zoom > MinZoom + 0.001;
         ZoomInButton.IsEnabled = _zoom < MaxZoom - 0.001;
+        if (anchor is not { } at || mapPoint is not { } p) return;
+        MapScroll.UpdateLayout(); // the new extent, so the offsets below aren't clamped to the old one
+        var now = MapCanvasHost.TranslatePoint(p, MapScroll);
+        var (h, v) = AnchoredOffset(MapScroll.HorizontalOffset, MapScroll.VerticalOffset, now - at,
+            MapScroll.ScrollableWidth, MapScroll.ScrollableHeight);
+        MapScroll.ScrollToHorizontalOffset(h);
+        MapScroll.ScrollToVerticalOffset(v);
     }
+
+    /// <summary>Scrolls by how far the anchored map point drifted from under the anchor, within the scrollable range.</summary>
+    internal static (double Horizontal, double Vertical) AnchoredOffset(
+        double offsetH, double offsetV, Vector drift, double scrollableWidth, double scrollableHeight) =>
+        (ClampOffset(offsetH + drift.X, scrollableWidth), ClampOffset(offsetV + drift.Y, scrollableHeight));
 
     private void EndPan()
     {
@@ -216,8 +238,11 @@ public partial class ContactsView : UserControl
     internal static double StepZoom(double current, int steps) =>
         ClampZoom(current + steps * ZoomStep);
 
-    internal static double FitScale(double contentWidth, double viewportWidth) =>
-        contentWidth <= 0 || viewportWidth <= 0 ? 1.0 : Math.Clamp(viewportWidth / contentWidth, MinZoom, 1.0);
+    /// <summary>The zoom that shows the whole map (both width and height), within the zoom bounds.</summary>
+    internal static double FitScale(double contentWidth, double contentHeight, double viewportWidth, double viewportHeight) =>
+        contentWidth <= 0 || contentHeight <= 0 || viewportWidth <= 0 || viewportHeight <= 0
+            ? 1.0
+            : Math.Clamp(Math.Floor(Math.Min(viewportWidth / contentWidth, viewportHeight / contentHeight) * 100) / 100, MinZoom, MaxZoom);
 
     private void OpenMenu<T>(Button target, ICommand command, T current, string idPrefix, params (T Mode, string Label)[] options)
         where T : struct, Enum
@@ -264,7 +289,7 @@ public partial class ContactsView : UserControl
         if (sender is not TextBox tb || !tb.IsVisible) return;
         Shell.DeferredFocus.InActiveWindow(this, () =>
         {
-            if (!tb.IsVisible) return;
+            if (!tb.IsVisible || tb.DataContext is not ContactPageRow row || Vm?.ConsumePendingMemoFocus(row.Id) != true) return;
             Keyboard.Focus(tb);
             tb.CaretIndex = tb.Text.Length;
         }, DispatcherPriority.Loaded);

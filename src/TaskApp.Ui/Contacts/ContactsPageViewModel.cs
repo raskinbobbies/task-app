@@ -173,6 +173,13 @@ public sealed class ContactPageRow : Observable
     public string MemoCancelAutomationId => $"Contacts.MemoCancel.{Id:N}";
     public string MemoSpokenName => HasMemo ? $"Edit memo for {Name}: {Memo}" : $"Add memo for {Name}";
 
+    internal void RestoreMemoDraft(string draft)
+    {
+        _draftMemo = draft;
+        _isEditingMemo = true;
+        RaiseMemoState();
+    }
+
     internal void BeginEditMemo()
     {
         _draftMemo = _memo;
@@ -231,12 +238,14 @@ public sealed class ContactPageRow : Observable
         var mapped = ContactsPageViewModel.MapWeightToTier(weight);
         _priorityWeight = mapped;
         foreach (var chip in Priorities) chip.IsSelected = chip.Weight == mapped;
+        Raise(nameof(PriorityWeight));
+        Raise(nameof(IsHighPriority));
     }
 }
 
 /// <summary>The Contacts sidebar page: searchable list of saved contacts, plain-English priority (Low / Normal / High / Top),
 /// and a link to jump to All tasks filtered to that person.</summary>
-public sealed class ContactsPageViewModel : Observable
+public sealed class ContactsPageViewModel : Observable, IDisposable
 {
     public static IReadOnlyList<PriorityTier> PriorityTiers { get; } =
     [
@@ -258,7 +267,15 @@ public sealed class ContactsPageViewModel : Observable
         _ => 3.0,
     };
 
+    /// <summary>Default typing pause before rebuilding the list or map.</summary>
+    public static readonly TimeSpan DefaultSearchDebounce = TimeSpan.FromMilliseconds(150);
+
+    private static readonly IReadOnlyDictionary<string, (int Index, string OrgKey)> EmptyReportOrgByManager =
+        new Dictionary<string, (int Index, string OrgKey)>(StringComparer.OrdinalIgnoreCase);
+
     private readonly CoreGateway _core;
+    private readonly TimeProvider _clock;
+    private readonly TimeSpan _searchDebounce;
     private readonly List<ContactPageRow> _all = [];
     private string _search = string.Empty;
     private ContactSortMode _sortMode = ContactSortMode.Priority;
@@ -269,6 +286,13 @@ public sealed class ContactsPageViewModel : Observable
     private MapNode? _selected;
     private string _inspectorMemo = string.Empty;
     private IContactOrgEnricher? _enricher;
+    private CancellationTokenSource? _orgLookupCts;
+    // Bumped by every open and leave, so an open overtaken during its refresh starts no address book pass.
+    private int _openGen;
+    // Addresses whose lookup failed: not asked again until restart, so they can't use up each open's few lookups.
+    private readonly HashSet<string> _orgLookupFailedThisSession = new(StringComparer.OrdinalIgnoreCase);
+    private Guid? _pendingFocusMemoContactId;
+    private CancellationTokenSource? _searchDebounceCts;
     private bool _loaded;
     private int _refresh;
     private string? _loadError;
@@ -280,12 +304,15 @@ public sealed class ContactsPageViewModel : Observable
     private PriorityTier _newPriority = DefaultPriority;
     private string? _addError;
 
-    public ContactsPageViewModel(CoreGateway core)
+    public ContactsPageViewModel(CoreGateway core, TimeProvider? clock = null, TimeSpan? searchDebounce = null)
     {
         _core = core;
+        _clock = clock ?? TimeProvider.System;
+        _searchDebounce = searchDebounce ?? TimeSpan.Zero;
         NewPriorities = [.. PriorityTiers.Select(t => new NewContactPriorityChip(t, t == _newPriority))];
         ClearSearchCommand = new AsyncCommand(() => { SearchText = string.Empty; return Task.CompletedTask; }, () => HasSearch);
         CloseCommand = new AsyncCommand(() => { Closed?.Invoke(); return Task.CompletedTask; });
+        ManageCommand = new AsyncCommand(() => { _manageRequested?.Invoke(); return Task.CompletedTask; }, () => CanManage);
         SetPriorityCommand = new AsyncCommand(p => SetPriorityAsync(p as ContactPriorityChip));
         ViewTasksCommand = new AsyncCommand(p =>
         {
@@ -357,6 +384,18 @@ public sealed class ContactsPageViewModel : Observable
     public event Action? Closed;
     public event Action<ContactChoice>? ContactTasksRequested;
 
+    private Action? _manageRequested;
+
+    /// <summary>Opens the contacts manager (merge duplicates, edit emails, delete). Manage shows only while it's wired.</summary>
+    public event Action? ManageRequested
+    {
+        add { _manageRequested += value; Raise(nameof(CanManage)); ManageCommand.RaiseCanExecuteChanged(); }
+        remove { _manageRequested -= value; Raise(nameof(CanManage)); ManageCommand.RaiseCanExecuteChanged(); }
+    }
+
+    public bool CanManage => _manageRequested is not null;
+    public AsyncCommand ManageCommand { get; }
+
     public ObservableCollection<ContactPageRow> Rows { get; } = [];
     public IReadOnlyList<NewContactPriorityChip> NewPriorities { get; }
     public AsyncCommand ClearSearchCommand { get; }
@@ -382,11 +421,30 @@ public sealed class ContactsPageViewModel : Observable
     /// <summary>At most this many address book lookups per page open.</summary>
     public const int OrgLookupsPerOpen = 5;
 
+    /// <summary>Cached org details older than this are looked up again (re-orgs, new managers).</summary>
+    public static readonly TimeSpan OrgLookupTtl = TimeSpan.FromDays(30);
+
     /// <summary>The background address book pass started by the last <see cref="OpenAsync"/>.</summary>
     public Task OrgLookups { get; private set; } = Task.CompletedTask;
 
+    /// <summary>The pending debounced search task, when search debouncing is enabled.</summary>
+    internal Task PendingSearch { get; private set; } = Task.CompletedTask;
+
     /// <summary>Wires the address book. Without one, grouping uses only what is already cached.</summary>
     public void UseOrgEnricher(IContactOrgEnricher enricher) => _enricher = enricher;
+
+    /// <summary>The page is left: any address book pass or debounced search still running stops.</summary>
+    public void Leave()
+    {
+        _openGen++;
+        _pendingFocusMemoContactId = null;
+        // Not disposed: a pass still unwinding reads its token, and a plain source holds nothing to free.
+        _orgLookupCts?.Cancel();
+        _orgLookupCts = null;
+        CancelPendingSearch();
+    }
+
+    public void Dispose() => Leave();
 
     public ContactViewMode ViewMode
     {
@@ -488,11 +546,42 @@ public sealed class ContactsPageViewModel : Observable
             Raise(nameof(SearchText));
             Raise(nameof(HasSearch));
             ClearSearchCommand.RaiseCanExecuteChanged();
-            ApplyFilter();
+            if (_searchDebounce <= TimeSpan.Zero || !HasSearch)
+            {
+                CancelPendingSearch();
+                ApplyFilter();
+            }
+            else
+            {
+                CancelPendingSearch();
+                var cts = _searchDebounceCts = new CancellationTokenSource();
+                PendingSearch = DebounceSearchAsync(cts.Token);
+            }
         }
     }
 
+    private void CancelPendingSearch()
+    {
+        _searchDebounceCts?.Cancel();
+        _searchDebounceCts = null;
+    }
+
+    private async Task DebounceSearchAsync(CancellationToken ct)
+    {
+        try
+        {
+            await Task.Delay(_searchDebounce, _clock, ct);
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
+        if (ct.IsCancellationRequested) return;
+        ApplyFilter();
+    }
+
     public bool HasSearch => _search.Trim().Length > 0;
+    public bool IsLoading => !_loaded && !HasStatus;
     public bool IsEmpty => _loaded && Rows.Count == 0;
     public string EmptyText => HasSearch
         ? $"No contacts match \u201c{_search.Trim()}\u201d."
@@ -538,26 +627,42 @@ public sealed class ContactsPageViewModel : Observable
     public async Task OpenAsync()
     {
         _saveError = _notice = null;
-        _search = string.Empty;
-        _filterMode = ContactFilterMode.All;
-        Select(null);
         ResetAddForm(open: false);
         ClearSearchCommand.RaiseCanExecuteChanged();
         Raise(string.Empty);
+        // A new open replaces the pass of the last one, which stops at its next step.
+        Leave();
+        var gen = _openGen;
         await RefreshAsync();
+        if (gen != _openGen) return;
         // Not awaited: the page is usable at once, and Outlook may take seconds per address.
-        if (OrgLookups.IsCompleted && _enricher is { } enricher) OrgLookups = LookUpOrgsAsync(enricher);
+        if (_enricher is { } enricher)
+        {
+            var cts = _orgLookupCts = new CancellationTokenSource();
+            OrgLookups = LookUpOrgsAsync(enricher, cts.Token);
+        }
     }
 
-    private async Task LookUpOrgsAsync(IContactOrgEnricher enricher)
+    private async Task LookUpOrgsAsync(IContactOrgEnricher enricher, CancellationToken ct)
     {
-        foreach (var row in _all.Where(r => r.NeedsOrgLookup).Take(OrgLookupsPerOpen).ToList())
+        foreach (var row in _all.Where(r => r.NeedsOrgLookup && !_orgLookupFailedThisSession.Contains(r.Email)).Take(OrgLookupsPerOpen).ToList())
         {
             ContactOrgInfo? info;
             try
             {
-                info = await enricher.LookupAsync(row.Email, CancellationToken.None);
-                await _core.RunAsync(s => s.SetContactOrgInfo(row.Id, info));
+                ct.ThrowIfCancellationRequested();
+                info = await enricher.LookupAsync(row.Email, ct);
+                ct.ThrowIfCancellationRequested();
+                // Only while the contact still holds the address: a split or edit meanwhile must not get these details.
+                if (!await _core.RunAsync(s => s.SetContactOrgInfo(row.Id, row.Email, info))) continue;
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested) { return; }
+            catch (ContactOrgLookupFailedException ex)
+            {
+                // Only this address: nothing is stamped, so the next start tries it again; the rest still run.
+                _orgLookupFailedThisSession.Add(row.Email);
+                UiLog.Error("contact org lookup", new InvalidOperationException(ex.GetType().Name));
+                continue;
             }
             catch (Exception ex)
             {
@@ -565,9 +670,11 @@ public sealed class ContactsPageViewModel : Observable
                 UiLog.Error("contact org lookup", new InvalidOperationException(ex.GetType().Name));
                 return;
             }
+            if (ct.IsCancellationRequested) return;
             // In place: a full refresh would replace the rows under the owner's focus.
             _all.FirstOrDefault(r => r.Id == row.Id)?.SetOrg(info, needsLookup: false);
-            if (EffectiveGroupMode == ContactGroupMode.TeamOrOrg) ApplyFilter();
+            // Not under a memo being typed: the row would jump, or the draft go.
+            if (EffectiveGroupMode == ContactGroupMode.TeamOrOrg && !IsEditingAnyMemo) ApplyFilter();
         }
     }
 
@@ -576,14 +683,19 @@ public sealed class ContactsPageViewModel : Observable
         var seq = ++_refresh;
         try
         {
-            var (everyone, counts, tracking, topics) = await _core.RunAsync(s =>
-                (s.ContactsWithKeys(), s.ActiveTasksByContact(), s.Options.TrackWaiting, s.PrimaryCategoriesByContact()));
+            // One snapshot: contacts, counts and topics from the same moment, so a group and its counts agree.
+            var (everyone, counts, tracking, topics, now) = await _core.RunAsync(s => s.Atomic(() =>
+                (s.ContactsWithKeys(), s.ActiveTasksByContact(), s.Options.TrackWaiting, s.PrimaryCategoriesByContact(),
+                    s.Clock.GetUtcNow())));
             if (seq != _refresh) return;
             _loadError = null;
             _loaded = true;
             var names = ContactNames.For(everyone);
             var countsById = counts.ToDictionary(c => c.Contact.Id);
 
+            var activeDrafts = _all
+                .Where(r => r.IsEditingMemo)
+                .ToDictionary(r => r.Id, r => r.DraftMemo);
             _trackedAddresses = everyone.SelectMany(c => c.Keys).Where(k => k.Kind == ContactKeyKind.Address)
                 .Select(k => k.Value).ToHashSet(StringComparer.OrdinalIgnoreCase);
             _all.Clear();
@@ -607,7 +719,10 @@ public sealed class ContactsPageViewModel : Observable
                     };
                     var k = c.Contact;
                     row.SetOrg(new ContactOrgInfo(k.Department, k.JobTitle, k.Company, k.ManagerAddress),
-                        needsLookup: k.OrgCheckedAt is null && !k.Shared && email.Length > 0);
+                        needsLookup: (k.OrgCheckedAt is not { } checkedAt || now - checkedAt >= OrgLookupTtl)
+                            && !k.Shared && email.Length > 0);
+                    if (activeDrafts.TryGetValue(row.Id, out var draft))
+                        row.RestoreMemoDraft(draft);
                     return row;
                 });
             _all.AddRange(rows);
@@ -625,6 +740,7 @@ public sealed class ContactsPageViewModel : Observable
 
     private void ApplyFilter()
     {
+        CancelPendingSearch();
         var query = _search.Trim();
         IEnumerable<ContactPageRow> seq = _all;
         seq = _filterMode switch
@@ -648,23 +764,51 @@ public sealed class ContactsPageViewModel : Observable
                 .ThenBy(r => r.Name, StringComparer.CurrentCultureIgnoreCase),
         }).ToList();
 
-        SyncRows(Grouped(ordered));
-        Map = IsMap ? ContactsMapLayout.Build(ordered, EffectiveGroupMode, _trackedAddresses) : ContactsMap.Empty;
+        SyncRows(IsList ? Grouped(ordered) : ordered);
+        Map = IsMap ? ContactsMapLayout.Build(ordered, EffectiveGroupMode, _trackedAddresses, _sortMode) : ContactsMap.Empty;
         var key = _selected?.Key;
         if (IsMap || key is not null) Select(key is null ? null : Map.Nodes.FirstOrDefault(n => n.IsSelectable && n.Key == key));
         Raise(nameof(Map));
+        Raise(nameof(IsLoading));
         Raise(nameof(IsEmpty));
         Raise(nameof(EmptyText));
     }
 
+    internal static Dictionary<string, (int Index, string OrgKey)> BuildReportOrgByManager(IReadOnlyList<ContactPageRow> rows)
+    {
+        var map = new Dictionary<string, (int Index, string OrgKey)>(StringComparer.OrdinalIgnoreCase);
+        for (var i = 0; i < rows.Count; i++)
+        {
+            var row = rows[i];
+            if (row.Org?.ManagerAddress is not { } managerAddress || map.ContainsKey(managerAddress)) continue;
+            var orgKey = ExplicitOrgKey(row) ?? DomainCompanyKey(row);
+            if (orgKey is not null) map[managerAddress] = (i, orgKey);
+        }
+        return map;
+    }
+
+    internal static Dictionary<string, ContactPageRow> BuildAddressIndex(IReadOnlyList<ContactPageRow> rows)
+    {
+        var byAddress = new Dictionary<string, ContactPageRow>(StringComparer.OrdinalIgnoreCase);
+        foreach (var row in rows)
+        {
+            foreach (var address in row.Addresses)
+                byAddress.TryAdd(address, row);
+        }
+        return byAddress;
+    }
+
     /// <summary>Shared group key for both the Contacts list and map: org/domain first, then context/topic for generic handles, then "Other".</summary>
-    internal static string GroupKey(ContactPageRow row, IReadOnlyList<ContactPageRow> rows, ContactGroupMode mode)
+    internal static string GroupKey(
+        ContactPageRow row,
+        IReadOnlyDictionary<string, (int Index, string OrgKey)> reportOrgByManager,
+        ContactGroupMode mode)
     {
         if (mode == ContactGroupMode.Topic)
             return NonEmpty(row.Topic) ?? "Uncategorized";
 
         return ExplicitOrgKey(row)
-            ?? ManagerReportOrgKey(row, rows)
+            ?? ManagerReportOrgKey(row, reportOrgByManager)
             ?? DomainCompanyKey(row)
             ?? NonEmpty(row.Topic)
             ?? "Other";
@@ -678,14 +822,46 @@ public sealed class ContactsPageViewModel : Observable
         ?? ContactDomainCompany.FromAddresses(row.Addresses.OrderBy(a => a, StringComparer.OrdinalIgnoreCase));
 
     // A manager with no org details yet (say, just tracked from a ghost node) joins their first report's team.
-    private static string? ManagerReportOrgKey(ContactPageRow row, IReadOnlyList<ContactPageRow> rows) =>
-        rows.Where(o => o.Org?.ManagerAddress is { } a && row.Addresses.Contains(a))
-            .Select(o => ExplicitOrgKey(o) ?? DomainCompanyKey(o))
-            .FirstOrDefault(k => k is not null);
+    private static string? ManagerReportOrgKey(
+        ContactPageRow row,
+        IReadOnlyDictionary<string, (int Index, string OrgKey)> reportOrgByManager)
+    {
+        var bestIndex = int.MaxValue;
+        string? bestKey = null;
+        foreach (var address in row.Addresses)
+        {
+            if (reportOrgByManager.TryGetValue(address, out var hit) && hit.Index < bestIndex)
+                (bestIndex, bestKey) = hit;
+        }
+        return bestKey;
+    }
 
     private static string? NonEmpty(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 
-    /// <summary>Arranges filtered, sorted rows into groups (A to Z, the catch-all last) and marks each group's first row.</summary>
+    /// <summary>
+    /// Orders groups by the sort mode (Priority: top weight, then tasks; Most tasks: tasks, then top weight; Name: A to Z),
+    /// ties broken A to Z, with the catch-all group always last.
+    /// </summary>
+    internal static IEnumerable<T> OrderGroups<T>(
+        IEnumerable<T> groups, Func<T, string> name, Func<T, IEnumerable<ContactPageRow>> members, string fallback, ContactSortMode sort)
+    {
+        var withStats = groups.Select(g =>
+        {
+            var rows = members(g).ToList();
+            return (Group: g, Name: name(g), Tasks: rows.Sum(r => r.ActiveCount + r.WaitingCount),
+                Weight: rows.Count == 0 ? 0 : rows.Max(r => r.PriorityWeight));
+        });
+        var lastFallback = withStats.OrderBy(g => string.Equals(g.Name, fallback, StringComparison.CurrentCultureIgnoreCase));
+        var ordered = sort switch
+        {
+            ContactSortMode.Priority => lastFallback.ThenByDescending(g => g.Weight).ThenByDescending(g => g.Tasks),
+            ContactSortMode.MostTasks => lastFallback.ThenByDescending(g => g.Tasks).ThenByDescending(g => g.Weight),
+            _ => lastFallback,
+        };
+        return ordered.ThenBy(g => g.Name, StringComparer.CurrentCultureIgnoreCase).Select(g => g.Group);
+    }
+
+    /// <summary>Arranges filtered, sorted rows into groups (ordered by the sort mode, the catch-all last) and marks each group's first row.</summary>
     private List<ContactPageRow> Grouped(List<ContactPageRow> sorted)
     {
         if (_groupMode == ContactGroupMode.None)
@@ -695,10 +871,10 @@ public sealed class ContactsPageViewModel : Observable
         }
         var team = _groupMode == ContactGroupMode.TeamOrOrg;
         var fallback = team ? "Other" : "Uncategorized";
-        var groups = sorted
-            .GroupBy(r => GroupKey(r, sorted, _groupMode), StringComparer.CurrentCultureIgnoreCase)
-            .OrderBy(g => string.Equals(g.Key, fallback, StringComparison.CurrentCultureIgnoreCase))
-            .ThenBy(g => g.Key, StringComparer.CurrentCultureIgnoreCase);
+        var reportOrgByManager = team ? BuildReportOrgByManager(sorted) : EmptyReportOrgByManager;
+        var groups = OrderGroups(
+            sorted.GroupBy(r => GroupKey(r, reportOrgByManager, _groupMode), StringComparer.CurrentCultureIgnoreCase),
+            g => g.Key, g => g, fallback, _sortMode);
         var result = new List<ContactPageRow>(sorted.Count);
         foreach (var group in groups)
         {
@@ -719,9 +895,11 @@ public sealed class ContactsPageViewModel : Observable
     /// <summary>Each person after their manager, one level deeper, when the manager is in the same group.</summary>
     private static List<(ContactPageRow Row, int Depth)> ReportsUnderManagers(List<ContactPageRow> members)
     {
-        ContactPageRow? ManagerOf(ContactPageRow row) => row.Org?.ManagerAddress is { } address
-            ? members.FirstOrDefault(m => m != row && m.Addresses.Contains(address))
-            : null;
+        var byAddress = BuildAddressIndex(members);
+        ContactPageRow? ManagerOf(ContactPageRow row) =>
+            row.Org?.ManagerAddress is { } address && byAddress.TryGetValue(address, out var manager) && manager != row
+                ? manager
+                : null;
         var reports = members.ToLookup(ManagerOf);
         var seen = new HashSet<ContactPageRow>();
         var result = new List<(ContactPageRow, int)>();
@@ -767,7 +945,8 @@ public sealed class ContactsPageViewModel : Observable
                 return;
             }
             chip.Owner.SelectWeight(chip.Weight);
-            ApplyFilter();
+            if (_selected is { } node && ReferenceEquals(node.Row, chip.Owner))
+                node.NotifyPriorityChanged();
         }
         catch (Exception ex)
         {
@@ -788,7 +967,19 @@ public sealed class ContactsPageViewModel : Observable
         {
             if (!ReferenceEquals(other, row) && other.IsEditingMemo) other.CancelEditMemo();
         }
+        _pendingFocusMemoContactId = row.Id;
         row.BeginEditMemo();
+    }
+
+    /// <summary>
+    /// True once after the owner asked to edit this contact's memo. A row scrolled back in, or rebuilt by a refresh with
+    /// its draft, must not take the focus or move the caret.
+    /// </summary>
+    public bool ConsumePendingMemoFocus(Guid contactId)
+    {
+        if (_pendingFocusMemoContactId != contactId) return false;
+        _pendingFocusMemoContactId = null;
+        return true;
     }
 
     private async Task SaveMemoAsync(ContactPageRow? row)

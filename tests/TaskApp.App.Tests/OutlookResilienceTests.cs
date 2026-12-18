@@ -1,5 +1,6 @@
 using TaskApp.Core;
 using TaskApp.Outlook.Com;
+using TaskApp.Outlook.Mapping;
 using static TaskApp.App.Tests.OpenLatestInThreadTests;
 
 namespace TaskApp.App.Tests;
@@ -69,6 +70,78 @@ public class OutlookOpenerQueueTests
 
         Assert.Equal(MailOpenResult.Opened, await opener.OpenAsync("AAA1", CancellationToken.None));
         Assert.True(item.Displayed);
+    }
+
+    /// <summary>A one-mail thread: Outlook's conversation knows nothing, so the Inbox is searched by conversation id.</summary>
+    private static (FakeItem Item, FakeApp App) SlowFallbackThread(Action onInboxRead)
+    {
+        var item = new FakeItem("AAA1", () => null) { ConversationID = "conv-1" };
+        var rows = new FakeTable([new FakeRow(new() { ["EntryID"] = "AAA1", ["MessageClass"] = "IPM.Note" })]);
+        var inbox = new FakeFolder("inbox", "store-1", _ => { onInboxRead(); return rows; });
+        var app = new FakeApp(new FakeNamespace(new() { ["AAA1"] = item }, folders: new() { [6] = inbox }));
+        return (item, app);
+    }
+
+    [Fact]
+    public async Task Open_latest_opens_the_tasks_own_mail_when_the_thread_search_runs_over_its_budget()
+    {
+        var (item, app) = SlowFallbackThread(() => Thread.Sleep(300));
+        var log = new List<string>();
+        var opener = new OutlookMailOpener((work, ct, _, _) => Task.FromResult(work(app, ct)), () => { }, log: log.Add)
+        {
+            LatestSearchBudget = TimeSpan.FromMilliseconds(50),
+        };
+
+        Assert.Equal(MailOpenResult.Opened, await opener.OpenLatestInThreadAsync("AAA1", CancellationToken.None));
+        Assert.True(item.Displayed);
+        Assert.Contains(log, l => l.Contains("search over budget"));
+    }
+
+    [Fact]
+    public async Task Open_latest_falls_back_when_the_last_search_step_overruns_without_a_checkpoint()
+    {
+        var item = new FakeItem("AAA1", () => null) { ConversationID = "conv-1" };
+        var sent = new FakeFolder("sent", "store-1", _ => { Thread.Sleep(300); return new FakeTable([]); });
+        var app = new FakeApp(new FakeNamespace(new() { ["AAA1"] = item }, folders: new() { [5] = sent }));
+        var log = new List<string>();
+        var opener = new OutlookMailOpener((work, ct, _, _) => Task.FromResult(work(app, ct)), () => { }, log: log.Add)
+        {
+            LatestSearchBudget = TimeSpan.FromMilliseconds(50),
+        };
+
+        Assert.Equal(MailOpenResult.Opened, await opener.OpenLatestInThreadAsync("AAA1", CancellationToken.None));
+        Assert.True(item.Displayed);
+        Assert.Contains(log, l => l.Contains("search over budget"));
+    }
+
+    [Fact]
+    public async Task An_address_the_book_cannot_answer_fails_alone_not_as_Outlook_unavailable()
+    {
+        var gate = new GuardGate();
+        gate.RecordFirst(GuardOutcome.Allowed);
+        var app = new FakeApp(new FakeNamespace(new())); // no CreateRecipient: a passing error for this address
+        // Like the connection: whatever the work throws reaches the caller as OutlookUnavailableException.
+        var enricher = new OutlookContactEnricher((work, _) =>
+        {
+            try { return Task.FromResult(work(app)); }
+            catch (Exception e) { throw new InvalidOperationException("wrapped by the connection", e); }
+        }, gate);
+
+        await Assert.ThrowsAsync<ContactOrgLookupFailedException>(() => enricher.LookupAsync("sam@example.test", CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task Open_latest_shows_no_window_when_the_open_itself_times_out_during_the_search()
+    {
+        using var openTimeout = new CancellationTokenSource();
+        var (item, app) = SlowFallbackThread(openTimeout.Cancel); // the connection's work token fires mid-search
+        var opener = new OutlookMailOpener((work, _, _, _) => Task.FromResult(work(app, openTimeout.Token)), () => { })
+        {
+            LatestSearchBudget = TimeSpan.FromMinutes(1),
+        };
+
+        Assert.Equal(MailOpenResult.Unavailable, await opener.OpenLatestInThreadAsync("AAA1", CancellationToken.None));
+        Assert.False(item.Displayed);
     }
 }
 
