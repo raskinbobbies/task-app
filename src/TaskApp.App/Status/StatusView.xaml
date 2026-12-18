@@ -31,29 +31,32 @@
                             <ui:Icon x:Name="Glyph" Data="{StaticResource Icon.Info}" Size="16" Margin="0,1,8,0" VerticalAlignment="Top"
                                      Foreground="{DynamicResource Brush.Muted}"/>
                             <StackPanel Grid.Column="1">
-                                <TextBlock Style="{StaticResource Text.Muted}" FontSize="{DynamicResource Font.Small}"
-                                           LineHeight="{DynamicResource Line.Small}" Text="{Binding Text}"
-                                           AutomationProperties.HelpText="{Binding Detail}"/>
+                                <DockPanel LastChildFill="True">
+                                    <WrapPanel DockPanel.Dock="Right" VerticalAlignment="Center" Margin="12,0,0,0"
+                                               Visibility="{Binding HasButtons, Converter={x:Static local:StatusView.TrueVisible}}">
+                                        <Button Style="{StaticResource Button.Small}" Content="{Binding ActionText}" Command="{Binding Action}"
+                                                AutomationProperties.HelpText="{Binding Detail}"
+                                                AutomationProperties.AutomationId="{Binding ActionAutomationId}"
+                                                Visibility="{Binding ActionText, Converter={x:Static local:StatusView.NotNullVisible}}"/>
+                                        <!-- Pause: opens a menu of 1 hour / Until tomorrow / Until I resume (OnChoices). -->
+                                        <Button Style="{StaticResource Button.Ghost.Small}" Content="{Binding ChoicesText}"
+                                                Click="OnChoices" AutomationProperties.Name="Pause reading mail"
+                                                AutomationProperties.AutomationId="Status.PauseReading"
+                                                Visibility="{Binding Choices, Converter={x:Static local:StatusView.NotNullVisible}}"/>
+                                        <!-- Show them / Hide: IsExpanded gives Narrator "collapsed" / "expanded". -->
+                                        <ui:ExpandButton Style="{StaticResource Button.Ghost.Small}" Margin="4,0,0,0" Content="{Binding SecondText}"
+                                                Command="{Binding Second}" IsExpanded="{Binding SecondExpanded}"
+                                                Visibility="{Binding SecondText, Converter={x:Static local:StatusView.NotNullVisible}}"/>
+                                    </WrapPanel>
+                                    <TextBlock Style="{StaticResource Text.Muted}" FontSize="{DynamicResource Font.Small}"
+                                               LineHeight="{DynamicResource Line.Small}" VerticalAlignment="Center" TextWrapping="Wrap"
+                                               Text="{Binding Text}" AutomationProperties.HelpText="{Binding Detail}"/>
+                                </DockPanel>
                                 <TextBlock Style="{StaticResource Text.Hint}" TextWrapping="Wrap" Margin="0,2,0,0" Text="{Binding Hint}"
                                            Visibility="{Binding Hint, Converter={x:Static local:StatusView.NotNullVisible}}"/>
                                 <ProgressBar Margin="0,6,0,0" Value="{Binding Progress, Mode=OneWay}"
                                              Visibility="{Binding Progress, Converter={x:Static local:StatusView.NotNullVisible}}"
                                              AutomationProperties.Name="{Binding ProgressLabel}"/>
-                                <WrapPanel Margin="0,2,0,0" Visibility="{Binding HasButtons, Converter={x:Static local:StatusView.TrueVisible}}">
-                                    <Button Style="{StaticResource Button.Small}" Margin="0,4,4,0" Content="{Binding ActionText}" Command="{Binding Action}"
-                                            AutomationProperties.HelpText="{Binding Detail}"
-                                            AutomationProperties.AutomationId="{Binding ActionAutomationId}"
-                                            Visibility="{Binding ActionText, Converter={x:Static local:StatusView.NotNullVisible}}"/>
-                                    <!-- Pause: opens a menu of 1 hour / Until tomorrow / Until I resume (OnChoices). -->
-                                    <Button Style="{StaticResource Button.Ghost.Small}" Margin="0,4,0,0" Content="{Binding ChoicesText}"
-                                            Click="OnChoices" AutomationProperties.Name="Pause reading mail"
-                                            AutomationProperties.AutomationId="Status.PauseReading"
-                                            Visibility="{Binding Choices, Converter={x:Static local:StatusView.NotNullVisible}}"/>
-                                    <!-- Show them / Hide: IsExpanded gives Narrator "collapsed" / "expanded". -->
-                                    <ui:ExpandButton Style="{StaticResource Button.Ghost.Small}" Margin="0,4,0,0" Content="{Binding SecondText}"
-                                            Command="{Binding Second}" IsExpanded="{Binding SecondExpanded}"
-                                            Visibility="{Binding SecondText, Converter={x:Static local:StatusView.NotNullVisible}}"/>
-                                </WrapPanel>
                                 <!-- The skipped messages (sender, then subject), while "Show them" is open. After the
                                      buttons, so Tab goes from Hide into the list. A ListBox so Narrator names it and
                                      reads each row; no ScrollViewer of its own (the lines' one scrolls). -->
@@ -102,6 +105,9 @@
                             </StackPanel>
                         </Grid>
                         <DataTemplate.Triggers>
+                            <DataTrigger Binding="{Binding HasButtons}" Value="True">
+                                <Setter TargetName="Glyph" Property="Margin" Value="0,4,8,0"/>
+                            </DataTrigger>
                             <DataTrigger Binding="{Binding IsPaused}" Value="True">
                                 <Setter TargetName="Glyph" Property="Data" Value="{StaticResource Icon.Pause}"/>
                             </DataTrigger>

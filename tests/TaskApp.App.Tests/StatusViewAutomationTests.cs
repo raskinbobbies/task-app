@@ -1,9 +1,12 @@
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Automation.Peers;
 using System.Windows.Controls;
+using System.Windows.Media;
 using System.Windows.Threading;
 using TaskApp.App.Status;
 using TaskApp.Extraction;
+using TaskApp.Pipeline;
 using TaskApp.Ui.Sync;
 
 namespace TaskApp.App.Tests;
@@ -96,6 +99,65 @@ public class StatusViewAutomationTests
         Assert.Equal("Model ready.|Model ready.", held);
         Assert.Equal(System.Windows.Automation.AutomationLiveSetting.Polite, live);
         Assert.DoesNotContain("Model ready.", names);
+    }
+
+    [Fact]
+    public void Pause_button_sits_inline_to_the_right_of_reading_text_and_above_progress_bar()
+    {
+        var (textRect, pauseRect, progressRect) = WpfHost.Run(() =>
+        {
+            WpfHost.AppResources();
+            var vm = new StatusViewModel(new NoActions(), new NoModel { Installed = "model.gguf" });
+            var reading = new ReadingViewModel(TimeProvider.System, _ => { }, _ => { }, (_, _) => new NoHandle());
+            vm.UseReading(reading);
+            var view = new StatusView { DataContext = vm };
+            var window = new Window
+            {
+                Content = view, Width = 600, Height = 400, Left = -32000, Top = -32000,
+                ShowActivated = false, ShowInTaskbar = false, WindowStyle = WindowStyle.None,
+            };
+            window.Show();
+            try
+            {
+                vm.CheckModelAsync().GetAwaiter().GetResult();
+                reading.Update(new PipelineStatus([], QueueDepth: 5, LastRunAt: null, FailedCount: 0, Running: true, PausedReason: null, DueCount: 5), 1);
+                reading.Update(new PipelineStatus([], QueueDepth: 3, LastRunAt: null, FailedCount: 0, Running: true, PausedReason: null, DueCount: 3), 2);
+                RunQueued();
+                view.UpdateLayout();
+
+                var text = FindVisual<TextBlock>(view, t => t.IsVisible && t.Text.StartsWith("Reading mail", StringComparison.Ordinal));
+                var pause = FindVisual<Button>(view, b => b.IsVisible && AutomationProperties.GetAutomationId(b) == "Status.PauseReading");
+                var progress = FindVisual<ProgressBar>(view, p => p.IsVisible);
+
+                Assert.NotNull(text);
+                Assert.NotNull(pause);
+                Assert.NotNull(progress);
+
+                return (BoundsOf(text!, view), BoundsOf(pause!, view), BoundsOf(progress!, view));
+            }
+            finally { window.Close(); }
+        });
+
+        Assert.True(pauseRect.Left >= textRect.Right, $"Expected Pause button ({pauseRect}) to the right of reading text ({textRect}).");
+        Assert.True(pauseRect.Bottom <= progressRect.Top, $"Expected Pause button ({pauseRect}) above ProgressBar ({progressRect}).");
+        Assert.True(pauseRect.Top < textRect.Bottom && textRect.Top < pauseRect.Bottom,
+            $"Expected Pause button ({pauseRect}) on the same row as reading text ({textRect}).");
+    }
+
+    private sealed class NoHandle : IDisposable { public void Dispose() { } }
+
+    private static Rect BoundsOf(FrameworkElement element, UIElement relativeTo) =>
+        new(element.TranslatePoint(new Point(0, 0), relativeTo), new Size(element.ActualWidth, element.ActualHeight));
+
+    private static T? FindVisual<T>(DependencyObject root, Func<T, bool> match) where T : DependencyObject
+    {
+        for (var i = 0; i < VisualTreeHelper.GetChildrenCount(root); i++)
+        {
+            var child = VisualTreeHelper.GetChild(root, i);
+            if (child is T t && match(t)) return t;
+            if (FindVisual(child, match) is { } found) return found;
+        }
+        return null;
     }
 
     /// <summary>The name of everything a UI Automation client walking the tree would find with a size. The announcer is
