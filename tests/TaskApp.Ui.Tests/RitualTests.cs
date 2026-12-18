@@ -235,8 +235,72 @@ public class TriageViewModelTests : IDisposable
         await vm.StartAsync();
         Assert.True(vm.IsEmpty);
         Assert.False(vm.IsFinished);
+        Assert.True(vm.ShowEmptyState);
+        Assert.True(vm.ShowCenteredEmpty);
+        Assert.False(vm.ShowCenteredPaused);
+        Assert.True(vm.IsCenteredState);
+        Assert.False(vm.ShowPair);
+        Assert.Equal("All caught up", vm.EmptyStateTitle);
         Assert.False(vm.ShowsStopHint);
         Assert.False(vm.KeepCommand.CanExecute(null));
+    }
+
+    [Fact]
+    public async Task Finishing_last_item_shows_centered_empty_state_with_refreshed_counts_and_undo()
+    {
+        _h.Add("First", TaskState.New, daysAgo: 2);
+        _h.Add("Second", TaskState.New, daysAgo: 1);
+        var vm = Vm();
+        await vm.StartAsync();
+        Assert.Equal(0, vm.OpenTaskCount);
+        Assert.False(vm.IsCenteredState);
+        Assert.True(vm.ShowPair);
+
+        await vm.KeepCommand.ExecuteAsync();
+        await vm.KeepCommand.ExecuteAsync();
+
+        Assert.True(vm.IsFinished);
+        Assert.False(vm.ShowEmptyState);
+        Assert.True(vm.ShowCenteredEmpty);
+        Assert.False(vm.ShowCenteredPaused);
+        Assert.True(vm.IsCenteredState);
+        Assert.False(vm.ShowPair);
+        Assert.Equal("All sorted", vm.EmptyStateTitle);
+        Assert.Equal(2, vm.OpenTaskCount);
+        Assert.Equal("2 open tasks ready in Now", vm.EmptyStatusText);
+        Assert.True(vm.CanUndo);
+
+        await vm.UndoCommand.ExecuteAsync();
+        Assert.False(vm.IsFinished);
+        Assert.False(vm.ShowCenteredEmpty);
+        Assert.False(vm.IsCenteredState);
+        Assert.True(vm.ShowPair);
+        Assert.True(vm.HasCurrent);
+        Assert.Equal("Second", vm.Summary);
+    }
+
+    [Fact]
+    public async Task Sitting_cap_shows_centered_paused_state_until_keep_going()
+    {
+        for (var i = 0; i < 6; i++) _h.Add($"Item {i}", TaskState.New, daysAgo: 10 - i);
+        var vm = Vm();
+        await vm.StartAsync();
+
+        for (var i = 0; i < 5; i++) await vm.KeepCommand.ExecuteAsync();
+
+        Assert.True(vm.IsPaused);
+        Assert.True(vm.ShowCenteredPaused);
+        Assert.False(vm.ShowCenteredEmpty);
+        Assert.True(vm.IsCenteredState);
+        Assert.False(vm.ShowPair);
+
+        await vm.KeepGoingCommand.ExecuteAsync();
+
+        Assert.False(vm.IsPaused);
+        Assert.False(vm.ShowCenteredPaused);
+        Assert.False(vm.IsCenteredState);
+        Assert.True(vm.ShowPair);
+        Assert.True(vm.HasCurrent);
     }
 
     public void Dispose() => _h.Dispose();

@@ -31,9 +31,17 @@
         <Border Style="{StaticResource Popup.Surface}">
             <StackPanel>
                 <!-- Two lines, then trimmed (Subtitle is 17/24), so the subject's end and the "?" usually show. -->
-                <TextBlock Text="{Binding Heading}" Style="{StaticResource Text.Subtitle}" TextWrapping="Wrap" AutomationProperties.AutomationId="MeetingPrompt.Heading"
-                           TextTrimming="CharacterEllipsis" ui:TextLines.Max="2" LineStackingStrategy="BlockLineHeight"
-                           ToolTip="{Binding Heading}"/>
+                <DockPanel LastChildFill="True">
+                    <Button DockPanel.Dock="Right" Style="{StaticResource Button.Icon}"
+                            ui:ButtonIcon.Data="{StaticResource Icon.Close}"
+                            VerticalAlignment="Top" Margin="8,-2,-4,0"
+                            Click="OnNothing" ToolTip="Dismiss (Esc)"
+                            AutomationProperties.Name="Dismiss"
+                            AutomationProperties.AutomationId="MeetingPrompt.Close"/>
+                    <TextBlock Text="{Binding Heading}" Style="{StaticResource Text.Subtitle}" TextWrapping="Wrap" AutomationProperties.AutomationId="MeetingPrompt.Heading"
+                               TextTrimming="CharacterEllipsis" ui:TextLines.Max="2" LineStackingStrategy="BlockLineHeight"
+                               ToolTip="{Binding Heading}"/>
+                </DockPanel>
                 <Grid Margin="0,12,0,8">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*"/>

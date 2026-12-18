@@ -28,17 +28,18 @@
         <!-- Status lines (sync, manual Refresh feedback): above the card or empty state, sharing Now's StatusViewModel. -->
         <status:StatusView x:Name="StatusLines" DockPanel.Dock="Top"/>
         <Grid>
-        <!-- Centered empty state when triage has 0 items and no error. -->
+        <!-- Centered empty/finished state when triage has 0 items left and no error. -->
         <StackPanel x:Name="EmptyState" MaxWidth="460" HorizontalAlignment="Center" VerticalAlignment="Center"
-                    Visibility="{Binding ShowEmptyState, Converter={StaticResource Show}}"
+                    Visibility="{Binding ShowCenteredEmpty, Converter={StaticResource Show}}"
                     AutomationProperties.AutomationId="Triage.Empty">
             <Border Width="52" Height="52" CornerRadius="26" HorizontalAlignment="Center" Margin="0,0,0,18"
                     Background="{DynamicResource Brush.AccentSoft}" BorderBrush="{DynamicResource Brush.AccentBorder}" BorderThickness="1">
                 <ui:Icon Data="{StaticResource Icon.Check}" Size="22" Foreground="{DynamicResource Brush.Accent}"
                          HorizontalAlignment="Center" VerticalAlignment="Center"/>
             </Border>
-            <TextBlock Style="{StaticResource Text.Title}" Text="All caught up" TextAlignment="Center" HorizontalAlignment="Center"
-                       AutomationProperties.HeadingLevel="Level1" AutomationProperties.AutomationId="Triage.Empty.Title"/>
+            <TextBlock Style="{StaticResource Text.Title}" Text="{Binding EmptyStateTitle}" TextAlignment="Center" HorizontalAlignment="Center"
+                       AutomationProperties.HeadingLevel="Level1" AutomationProperties.AutomationId="Triage.Empty.Title"
+                       AutomationProperties.LiveSetting="Polite" ui:LiveRegion.Said="{Binding EmptyStateTitle}" ui:LiveRegion.When="{Binding IsFinished}"/>
             <TextBlock Style="{StaticResource Text.Muted}"
                        Text="No new email asks waiting for triage. Task checks Outlook quietly in the background."
                        TextAlignment="Center" HorizontalAlignment="Center" MaxWidth="400" Margin="0,8,0,22"
@@ -69,6 +70,28 @@
                            TextAlignment="Center" TextWrapping="Wrap"
                            AutomationProperties.AutomationId="Triage.Empty.StatusText"/>
             </Border>
+            <Button Style="{StaticResource Button.Link}" Content="Undo" ToolTip="Undo (U)"
+                    HorizontalAlignment="Center" Margin="0,12,0,0"
+                    Command="{Binding UndoCommand}" Visibility="{Binding CanUndo, Converter={StaticResource Show}}"
+                    AutomationProperties.Name="Undo the last decision"
+                    AutomationProperties.AutomationId="Triage.Empty.Undo"/>
+        </StackPanel>
+        <!-- Centered sitting-cap state when 5 items are sorted and more are waiting. -->
+        <StackPanel x:Name="PausedState" MaxWidth="460" HorizontalAlignment="Center" VerticalAlignment="Center"
+                    Visibility="{Binding ShowCenteredPaused, Converter={StaticResource Show}}"
+                    AutomationProperties.AutomationId="Triage.Paused">
+            <TextBlock Style="{StaticResource Text.Title}" Text="{Binding PausedText}" TextAlignment="Center" HorizontalAlignment="Center"
+                       TextWrapping="Wrap" AutomationProperties.HeadingLevel="Level1"
+                       AutomationProperties.LiveSetting="Polite" ui:LiveRegion.Said="{Binding PausedText}" ui:LiveRegion.When="{Binding IsPaused}"/>
+            <Button x:Name="KeepGoingButton" Style="{StaticResource Button.Primary}" AutomationProperties.AutomationId="Triage.KeepGoing"
+                    Content="Keep going" ToolTip="Keep going (G)" HorizontalAlignment="Center" Margin="0,20,0,0"
+                    Command="{Binding KeepGoingCommand}"/>
+            <Button Style="{StaticResource Button.Link}" Content="Undo" ToolTip="Undo (U)"
+                    HorizontalAlignment="Center" Margin="0,12,0,0"
+                    Command="{Binding UndoCommand}" Visibility="{Binding CanUndo, Converter={StaticResource Show}}"
+                    AutomationProperties.Name="Undo the last decision"
+                    AutomationProperties.AutomationId="Triage.Paused.Undo"/>
+            <TextBlock Style="{StaticResource Text.Hint}" Text="Esc to stop" TextAlignment="Center" HorizontalAlignment="Center" Margin="0,12,0,0"/>
         </StackPanel>
         <!-- One column below the breakpoint. Wide: the card's column on the left, 440 or more, and the mail on the right with
              no card of its own. Each side is as tall as what it holds, so nothing in the mail moves the card's buttons. -->
@@ -242,30 +265,6 @@
                                     Content="Dismiss" ToolTip="Dismiss (N)" AutomationProperties.Name="Dismiss" Padding="9,8" Margin="0,0,5,6"/>
                         </WrapPanel>
                     </Grid>
-                </Border>
-                </Grid>
-
-                <!-- Sitting cap reached -->
-                <Grid Grid.Row="1" VerticalAlignment="Top" Visibility="{Binding IsPaused, Converter={StaticResource Show}}">
-                <Border Style="{StaticResource Card.Shadow}"/>
-                <Border Style="{StaticResource Card}">
-                    <StackPanel>
-                        <TextBlock Style="{StaticResource Text.Heading}" Text="{Binding PausedText}" AutomationProperties.LiveSetting="Polite"
-                                   ui:LiveRegion.Said="{Binding PausedText}" ui:LiveRegion.When="{Binding IsPaused}"/>
-                        <Button x:Name="KeepGoingButton" Style="{StaticResource Button.Secondary}" AutomationProperties.AutomationId="Triage.KeepGoing" Content="Keep going" ToolTip="Keep going (G)"
-                                HorizontalAlignment="Left" Margin="0,20,0,0" Command="{Binding KeepGoingCommand}"/>
-                    </StackPanel>
-                </Border>
-                </Grid>
-
-                <!-- Finished: stays until the owner goes back, so the last decision can still be undone -->
-                <Grid Grid.Row="1" VerticalAlignment="Top" Visibility="{Binding IsFinished, Converter={StaticResource Show}}">
-                <Border Style="{StaticResource Card.Shadow}"/>
-                <Border Style="{StaticResource Card}">
-                    <StackPanel>
-                        <TextBlock Style="{StaticResource Text.Heading}" Text="{Binding FinishedText}" AutomationProperties.LiveSetting="Polite"
-                                   ui:LiveRegion.Said="{Binding FinishedText}" ui:LiveRegion.When="{Binding IsFinished}"/>
-                    </StackPanel>
                 </Border>
                 </Grid>
             </Grid>

@@ -274,9 +274,11 @@ public partial class App : Application
         _endOfDayTimer.Tick += (_, _) => OfferRituals();
         _endOfDayTimer.Start();
 
+        var workMemory = _store is { } store ? new MemoryStore(store, Clock, AppLog.Write) : null;
         _sync = new AppSync(core, _storeFailed, Dispatcher, settings, _seams,
-            settings.LearnFromTasks && _store is { } store ? new MemoryStore(store, Clock, AppLog.Write) : null,
-            waitingStartsAtNow, () => Dispatcher.BeginInvoke(RecordWaitingStarted));
+            workMemory,
+            waitingStartsAtNow, () => Dispatcher.BeginInvoke(RecordWaitingStarted),
+            workMemory: workMemory);
         _sync.FoldersListed += RepointSkippedFolders;
         StartReading(_sync, settings);
         _sync.Status.SetUpAddress = () => { ShowSettings(); _settings?.ShowAddresses(); };
@@ -408,7 +410,8 @@ public partial class App : Application
     {
         if (_main is null) return;
         bool? sharedEnabled = _sharedBridge?.TryRead(out var enabled) == true ? enabled : null;
-        var vm = _onboarding = new OnboardingViewModel(_appSettings, _focusOpener, OpenHttpsUri, CompleteOnboarding, sharedEnabled);
+        var memory = _store is { } s ? new MemoryStore(s, Clock, AppLog.Write) : null;
+        var vm = _onboarding = new OnboardingViewModel(_appSettings, _focusOpener, OpenHttpsUri, CompleteOnboarding, sharedEnabled, memory);
         _main.ShowOnboarding(vm);
     }
 
@@ -994,6 +997,8 @@ public partial class App : Application
         }
         if (_rituals is not null) _rituals.Settings = RitualSettingsFrom(settings, warn: false);
         _sync?.UpdateOwner(settings);
+        _now?.Preview.ClearSummaryCache();
+        _detailVm?.Preview.ClearSummaryCache();
         _sync?.UpdateMailFolders(settings);
         if (_sync is not null) _sync.Status.NeedsOwnAddress = settings.OwnerAddresses.Count == 0;
         _reading?.Apply(settings.ReadingPausedUntil);
@@ -1262,7 +1267,11 @@ public partial class App : Application
                 exePath: Environment.ProcessPath, openFile: OpenFile, resumeReading: () => _reading?.Resume(), modelInstall: _sync?.Status,
                 subfolders: _sync is { } folders ? folders.SubfolderInfo : null,
                 findOutlookAddress: _sync is { CanFindOutlookAddress: true } outlook ? outlook.FindOutlookAddressAsync : null,
-                workspaceOpener: _focusOpener, core: _core, updates: _updates);
+                workspaceOpener: _focusOpener, core: _core, updates: _updates,
+                memory: _store is { } memoryStore ? new MemoryStore(memoryStore, Clock, AppLog.Write) : null,
+                workProfileDrafter: _store is not null
+                    ? new WorkProfileDrafter(() => _sync?.Session.Host?.Generator, new BusyProcessGuard())
+                    : null);
             vm.Applied += ApplySettings;
             // While a field records, Task's own shortcuts are released: Windows would otherwise swallow them (and
             // run them), so one Task already holds could never be picked for another action.
@@ -1297,7 +1306,12 @@ public partial class App : Application
                 };
                 _settings.CanExport = _core is not null && _store is not null;
                 _settings.CanShowMemory = _core is not null && _store is not null;
-                _settings.Closed += (_, _) => Forget();
+                _settings.Closed += (_, _) =>
+                {
+                    Forget();
+                    _now?.Preview.ClearSummaryCache();
+                    _detailVm?.Preview.ClearSummaryCache();
+                };
                 _settings.Show();
             }
             catch (Exception)
@@ -1324,7 +1338,13 @@ public partial class App : Application
                 _core, new MemoryStore(_store, Clock, AppLog.Write), new ContactStore(_store),
                 () => _sync?.Session.Host?.InterruptLearning()));
             if (_settings is not null) window.Owner = _settings; // opened from Settings: closing returns there
-            window.Closed += (_, _) => _memory = null;
+            window.Closed += (_, _) =>
+            {
+                _memory = null;
+                _ = _settingsVm?.LoadWorkMemoryAsync();
+                _now?.Preview.ClearSummaryCache();
+                _detailVm?.Preview.ClearSummaryCache();
+            };
             window.Show();
             _memory = window;
         }

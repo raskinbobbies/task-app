@@ -42,7 +42,7 @@
                 <TextBlock Style="{StaticResource Text.Subtitle}" Margin="0,8,0,0" TextWrapping="Wrap"
                            AutomationProperties.HeadingLevel="Level1" Text="What Task knows about your work"/>
                 <TextBlock Style="{StaticResource Text.Muted}" Margin="0,8,0,0" Visibility="{Binding IsEmpty, Converter={StaticResource Shown}}"
-                           Text="Nothing yet. When you change the effort on a few similar tasks, Task notes it here. Add your own notes any time."/>
+                           Text="Nothing yet. Start by adding your role, recurring work, or internal acronyms below — Task also learns automatically as you work and adjust effort."/>
                 <StackPanel Margin="0,8,0,0" Visibility="{Binding LoadFailed, Converter={StaticResource Shown}}">
                     <TextBlock Style="{StaticResource Text.Error}" Text="Can't read your notes."/>
                     <Button Style="{StaticResource Button.Secondary}" HorizontalAlignment="Left" Margin="0,8,0,0"

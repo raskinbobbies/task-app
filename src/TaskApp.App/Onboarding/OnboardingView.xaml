@@ -346,6 +346,15 @@
                                     </StackPanel>
                                 </RadioButton>
                             </UniformGrid>
+                            <StackPanel Margin="0,0,0,12">
+                                <TextBlock Style="{StaticResource Text.Label}" Margin="0,0,0,4" Text="My role (optional)"/>
+                                <TextBox Text="{Binding MyRole, UpdateSourceTrigger=PropertyChanged}"
+                                         MaxLength="{x:Static vm:OnboardingViewModel.MyRoleMaxLength}"
+                                         ui:Placeholder.Text="{x:Static vm:OnboardingViewModel.MyRolePlaceholder}"
+                                         AutomationProperties.AutomationId="Onboarding.MyRole" AutomationProperties.Name="My role (optional)"/>
+                                <TextBlock Style="{StaticResource Text.Muted}" FontSize="{DynamicResource Font.Caption}" Margin="0,4,0,0" TextWrapping="Wrap"
+                                           Text="Helps local AI spot tasks that are yours. You can edit or add more in Settings → You anytime."/>
+                            </StackPanel>
                             <Border Background="{DynamicResource Brush.Bg}" BorderBrush="{DynamicResource Brush.Line}" BorderThickness="1" CornerRadius="{StaticResource Radius.Control}" Padding="14,10" Margin="0,0,0,12">
                                 <StackPanel>
                                     <ToggleButton Style="{StaticResource Onboarding.Switch}"

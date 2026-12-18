@@ -33,7 +33,7 @@ public class LiveRegionTests
         dynamic vm = new ExpandoObject();
         vm.ProgressText = "";
         vm.PausedText = "5 sorted — 2 more tomorrow.";
-        vm.FinishedText = "All sorted.";
+        vm.EmptyStateTitle = "All sorted";
         vm.IsPaused = false;
         vm.IsFinished = false;
         vm.HasStatus = false;
@@ -54,7 +54,7 @@ public class LiveRegionTests
         t.Expect("5 sorted — 2 more tomorrow.");
         vm.IsPaused = false;
         vm.IsFinished = true;
-        t.Expect("All sorted.");
+        t.Expect("All sorted");
         vm.HasStatus = true;
         vm.Status = "Couldn't save.";
         t.Expect("Couldn't save.");

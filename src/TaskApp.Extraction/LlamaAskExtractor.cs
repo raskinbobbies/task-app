@@ -16,6 +16,7 @@ public sealed class LlamaAskExtractor : IAskExtractor, IGeneratorSource, IExtrac
     private readonly ITextGenerator _generator;
     private readonly Func<ExtractorOptions> _current;
     private readonly TimeProvider _clock;
+    private readonly Func<WorkContext?>? _workContext;
     private readonly Dictionary<string, int> _strikes = [];
     private readonly object _statsGate = new();
     private ExtractionStats? _lastStats;
@@ -27,23 +28,28 @@ public sealed class LlamaAskExtractor : IAskExtractor, IGeneratorSource, IExtrac
     /// first miss: lower, and this cap fails a mail after a few slow minutes before the pipeline's rules apply.</summary>
     public const int MaxTriesPerMessage = 6;
 
-    public LlamaAskExtractor(ITextGenerator generator, ExtractorOptions options) : this(generator, () => options) { }
+    public LlamaAskExtractor(ITextGenerator generator, ExtractorOptions options, WorkContext? workContext = null)
+        : this(generator, () => options, workContext: workContext is null ? null : () => workContext) { }
 
     /// <param name="options">Called once per message. Only the prompt, limits and due-date settings can change;
     /// the model settings (path, context size, backend) are fixed when the generator is made.</param>
     /// <param name="clock">Measures <see cref="ExtractorOptions.DigestBudget"/>; the system clock when null.</param>
-    public LlamaAskExtractor(ITextGenerator generator, Func<ExtractorOptions> options, TimeProvider? clock = null)
+    /// <param name="workContext">Optional work-memory snapshot read once per message and injected into incoming prompts.</param>
+    public LlamaAskExtractor(ITextGenerator generator, Func<ExtractorOptions> options, TimeProvider? clock = null,
+        Func<WorkContext?>? workContext = null)
     {
         _generator = generator;
         _current = options;
         _clock = clock ?? TimeProvider.System;
+        _workContext = workContext;
     }
 
     /// <summary>Loads the model at <see cref="ExtractorOptions.ModelPath"/>. Takes a few seconds and ~3 GB of RAM.</summary>
     public static LlamaAskExtractor Load(ExtractorOptions options) => Load(() => options);
 
     /// <summary>As <see cref="Load(ExtractorOptions)"/>, reading the options again for each message.</summary>
-    public static LlamaAskExtractor Load(Func<ExtractorOptions> options) => new(new GatedTextGenerator(new LlamaTextGenerator(options())), options);
+    public static LlamaAskExtractor Load(Func<ExtractorOptions> options, Func<WorkContext?>? workContext = null) =>
+        new(new GatedTextGenerator(new LlamaTextGenerator(options())), options, workContext: workContext);
 
     public ITextGenerator Generator => _generator;
 
@@ -112,9 +118,13 @@ public sealed class LlamaAskExtractor : IAskExtractor, IGeneratorSource, IExtrac
             return Completed(message, SentAddressedLines.GroundAskedOf(parsed, message, ownerNames, options.OwnerAddresses));
         }
 
+        var context = _workContext?.Invoke();
+
         if (message.Kind != SourceKind.TeamsDigest)
         {
-            var single = await GenerateAsync(options, max => AddressedLines.WithHint(ExtractionPrompt.Single(message, options, max), message, options), message.Body, tally, cancellationToken).ConfigureAwait(false);
+            var single = await GenerateAsync(options, max => ExtractionPrompt.WithWorkContext(
+                AddressedLines.WithHint(ExtractionPrompt.Single(message, options, max), message, options),
+                message, options, context), message.Body, tally, cancellationToken).ConfigureAwait(false);
             if (single.Failure is { } f)
                 return f.Result(message);
             return Completed(message, ExtractionParser.ParseSingle(single.Output!, message, dates) is { IsAsk: true } ask
@@ -126,7 +136,7 @@ public sealed class LlamaAskExtractor : IAskExtractor, IGeneratorSource, IExtrac
         if (chats.Count == 0)
         {
             // Not in the usual digest layout: read it whole.
-            var whole = await GenerateAsync(options, max => ExtractionPrompt.Digest(message, options, max), message.Body, tally, cancellationToken).ConfigureAwait(false);
+            var whole = await GenerateAsync(options, max => ExtractionPrompt.Digest(message, options, context, max), message.Body, tally, cancellationToken).ConfigureAwait(false);
             return whole.Failure is { } f ? f.Result(message)
                 : Completed(message, ExtractionParser.ParseDigest(whole.Output!, message, dates).Select(a => NotFromOwner(a, options, null)).ToList());
         }
@@ -143,7 +153,7 @@ public sealed class LlamaAskExtractor : IAskExtractor, IGeneratorSource, IExtrac
                 skipped.Add($"{rest} of {chats.Count}: not read, the digest took over {options.DigestBudget.TotalMinutes:0.#} minutes");
                 break;
             }
-            var run = await GenerateAsync(options, max => ExtractionPrompt.Chat(message, chat, options, max), chat.Text, tally, cancellationToken).ConfigureAwait(false);
+            var run = await GenerateAsync(options, max => ExtractionPrompt.Chat(message, chat, options, context, max), chat.Text, tally, cancellationToken).ConfigureAwait(false);
             if (run.Failure is { Status: ExtractionStatus.Failed, CutOff: false } or { TimedOut: true })
             {
                 // This chat can never fit, or is too slow for the model; the others still count.

@@ -2,7 +2,9 @@ using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Globalization;
 using System.Windows.Input;
+using TaskApp.Core;
 using TaskApp.Extraction;
+using TaskApp.Ui.Memory;
 using TaskApp.Ui.Rituals;
 using TaskApp.Ui.Sync;
 using TaskApp.Ui.Updates;
@@ -43,6 +45,13 @@ public sealed class CategoryRow(Guid id, string name) : Observable
     public string SpokenDelete => $"Delete {Name}";
     public string DeleteAutomationId => $"Settings.Categories.Delete.{Id:N}";
     public string RenameAutomationId => $"Settings.Categories.Rename.{Id:N}";
+}
+
+/// <summary>One owner/pinned work-memory topic chip on Settings → You (Usually mine / Usually not mine).</summary>
+public sealed record WorkTopicChip(Guid Id, string Topic, MemoryKind Kind)
+{
+    public string SpokenRemove => $"Remove {Topic}";
+    public string RemoveAutomationId => $"Settings.WorkMemory.Remove.{Id:N}";
 }
 
 /// <summary>The Settings tabs, in the order of the left nav rail (<see cref="SettingsViewModel.SelectedTabIndex"/> is the
@@ -110,8 +119,22 @@ public sealed class SettingsViewModel : Observable, IDisposable
     private string? _foundPath;
     private readonly IWorkspaceOpener? _workspaceOpener;
     private readonly CoreGateway? _core;
+    private readonly MemoryStore? _memory;
+    private readonly IWorkProfileDrafter? _workProfileDrafter;
     private string _newCategoryName = string.Empty;
     private string? _categoryError;
+    private Guid? _roleNoteId;
+    private string _myRole = string.Empty;
+    private string _savedRole = string.Empty;
+    private string _newUsuallyMine = string.Empty;
+    private string _newUsuallyNotMine = string.Empty;
+    private string? _workMemoryError;
+    private int _totalMemoryNotes;
+    private int _workMemorySeq;
+    private bool _isDraftingWorkProfile;
+    private string? _draftedRole;
+    private string? _workProfileDraftNote;
+    private CancellationTokenSource? _draftCts;
 
     public SettingsViewModel(AppSettings settings, string settingsPath, IHotkeyRegistrar hotkeys,
         Action<AppSettings> save, Action<string> openFolder, TimeProvider clock, Action<Action>? post = null,
@@ -121,10 +144,13 @@ public sealed class SettingsViewModel : Observable, IDisposable
         string? logPath = null, Func<CancellationToken, Task<string?>>? findOutlookAddress = null,
         Action? resumeReading = null, StatusViewModel? modelInstall = null, Func<SubfolderView?>? subfolders = null,
         OlderMailReader? olderMail = null, bool? showTrackWaiting = null, IWorkspaceOpener? workspaceOpener = null,
-        CoreGateway? core = null, UpdateViewModel? updates = null)
+        CoreGateway? core = null, UpdateViewModel? updates = null, MemoryStore? memory = null,
+        IWorkProfileDrafter? workProfileDrafter = null)
     {
         _workspaceOpener = workspaceOpener;
         _core = core;
+        _memory = memory;
+        _workProfileDrafter = workProfileDrafter;
         Updates = updates ?? new UpdateViewModel(new NoOpUpdateClient(), _ => false, AppVersion.CurrentTag, post);
         Updates.PropertyChanged += OnUpdatesChanged;
         ShowTrackWaiting = showTrackWaiting ?? WaitingSwitch.Shown;
@@ -198,6 +224,12 @@ public sealed class SettingsViewModel : Observable, IDisposable
         SaveRenameCategoryCommand = new AsyncCommand(p => p is CategoryRow r ? RenameCategoryAsync(r.Id, r.EditName) : Task.CompletedTask);
         CancelRenameCategoryCommand = new AsyncCommand(p => { if (p is CategoryRow r) { r.EditName = r.Name; r.IsRenaming = false; CategoryError = null; } return Task.CompletedTask; });
         DeleteCategoryCommand = new AsyncCommand(p => p is CategoryRow r ? DeleteCategoryAsync(r.Id) : Task.CompletedTask);
+        AddUsuallyMineCommand = new AsyncCommand(() => AddWorkTopicAsync(MemoryKind.Work), () => _memory is not null && !string.IsNullOrWhiteSpace(_newUsuallyMine));
+        AddUsuallyNotMineCommand = new AsyncCommand(() => AddWorkTopicAsync(MemoryKind.NotMine), () => _memory is not null && !string.IsNullOrWhiteSpace(_newUsuallyNotMine));
+        RemoveWorkTopicCommand = new AsyncCommand(p => p is WorkTopicChip chip ? RemoveWorkTopicAsync(chip.Id) : Task.CompletedTask);
+        DraftWorkProfileCommand = new AsyncCommand(DraftWorkProfileAsync, () => CanDraftWorkProfile);
+        ApplyWorkProfileDraftCommand = new AsyncCommand(ApplyWorkProfileDraftAsync, () => HasWorkProfileDraft && !IsDraftingWorkProfile);
+        DismissWorkProfileDraftCommand = new AsyncCommand(() => { DismissWorkProfileDraft(); return Task.CompletedTask; }, () => HasWorkProfileDraft);
     }
 
     /// <summary>Why settings.json doesn't load, in the words the window shows above the tabs; null when it loaded.
@@ -244,6 +276,7 @@ public sealed class SettingsViewModel : Observable, IDisposable
             if (!Set(ref _selectedTab, value)) return;
             Raise(nameof(SelectedTabIndex));
             if (value == SettingsTab.Mail) Subfolders.Refresh(); // the listing may have come since the window opened
+            if (value == SettingsTab.You) _ = LoadWorkMemoryAsync();
         }
     }
 
@@ -850,10 +883,393 @@ public sealed class SettingsViewModel : Observable, IDisposable
         catch (Exception ex) { UiLog.Error($"settings: {op} category", ex); CategoryError = $"Couldn't {op} that category."; return false; }
     }
 
+    public const string WorkMemoryHelp = "Used locally by Qwen3-4B when scanning Outlook mail and writing summaries — never sent off your PC or used in outbound drafts.";
+    public const string MyRoleLabel = "My role";
+    public const string MyRolePlaceholder = "e.g. Finance Ops lead — owns monthly close and vendor approvals";
+    public const string UsuallyMineLabel = "Usually mine";
+    public const string UsuallyNotMineLabel = "Usually not mine";
+    public const string AddTopicPlaceholder = "+ Add topic…";
+    public const string LearnFromTasksLabel = "Learn recurring work from completed tasks";
+    public const string LearnFromTasksHelp = "Quietly learns recurring work topics and effort estimates from tasks you finish. Never auto-adds exclusions without your confirmation.";
+    public const int MyRoleMaxLength = MemoryViewModel.RoleMaxLength;
+    public const int WorkTopicMaxLength = MemoryViewModel.FieldMaxLength;
+
+    public bool HasWorkMemory => _memory is not null;
+
+    /// <summary>Opt-in background learning from completed tasks (gates <c>ReflectScheduler</c>).</summary>
+    public bool LearnFromTasks
+    {
+        get => _current.LearnFromTasks;
+        set
+        {
+            if (value == _current.LearnFromTasks) return;
+            Change(_current with { LearnFromTasks = value });
+            Raise();
+        }
+    }
+
+    public bool CanShowDraftWorkProfile => _memory is not null && _core is not null && _workProfileDrafter is not null;
+    private bool CanDraftWorkProfile => CanShowDraftWorkProfile && !IsDraftingWorkProfile;
+
+    public bool IsDraftingWorkProfile
+    {
+        get => _isDraftingWorkProfile;
+        private set
+        {
+            if (!Set(ref _isDraftingWorkProfile, value)) return;
+            Raise(nameof(DraftWorkProfileButtonText));
+            DraftWorkProfileCommand.RaiseCanExecuteChanged();
+            ApplyWorkProfileDraftCommand.RaiseCanExecuteChanged();
+        }
+    }
+
+    public string DraftWorkProfileButtonText => IsDraftingWorkProfile ? "Drafting…" : "Draft from my recent emails";
+
+    public string? DraftedRole
+    {
+        get => _draftedRole;
+        private set
+        {
+            if (!Set(ref _draftedRole, value)) return;
+            Raise(nameof(HasDraftedRole));
+            Raise(nameof(HasWorkProfileDraft));
+            ApplyWorkProfileDraftCommand.RaiseCanExecuteChanged();
+            DismissWorkProfileDraftCommand.RaiseCanExecuteChanged();
+        }
+    }
+
+    public bool HasDraftedRole => !string.IsNullOrEmpty(_draftedRole);
+    public ObservableCollection<string> DraftedTopics { get; } = [];
+    public bool HasDraftedTopics => DraftedTopics.Count > 0;
+    public bool HasWorkProfileDraft => HasDraftedRole || HasDraftedTopics;
+
+    public string? WorkProfileDraftNote
+    {
+        get => _workProfileDraftNote;
+        private set
+        {
+            if (Set(ref _workProfileDraftNote, value)) Raise(nameof(HasWorkProfileDraftNote));
+        }
+    }
+
+    public bool HasWorkProfileDraftNote => !string.IsNullOrEmpty(_workProfileDraftNote);
+
+    public AsyncCommand DraftWorkProfileCommand { get; }
+    public AsyncCommand ApplyWorkProfileDraftCommand { get; }
+    public AsyncCommand DismissWorkProfileDraftCommand { get; }
+
+    public string MyRole
+    {
+        get => _myRole;
+        set
+        {
+            var text = value?.Trim() ?? string.Empty;
+            if (!Set(ref _myRole, text)) return;
+            if (_memory is not null && text != _savedRole) _ = SaveMyRoleAsync(text);
+        }
+    }
+
+    public string? RestoreMyRole(string boxText) => boxText.Trim() == _savedRole ? null : _savedRole;
+
+    public ObservableCollection<WorkTopicChip> UsuallyMine { get; } = [];
+    public ObservableCollection<WorkTopicChip> UsuallyNotMine { get; } = [];
+
+    public string NewUsuallyMine
+    {
+        get => _newUsuallyMine;
+        set { if (!Set(ref _newUsuallyMine, value ?? string.Empty)) return; WorkMemoryError = null; AddUsuallyMineCommand.RaiseCanExecuteChanged(); }
+    }
+
+    public string NewUsuallyNotMine
+    {
+        get => _newUsuallyNotMine;
+        set { if (!Set(ref _newUsuallyNotMine, value ?? string.Empty)) return; WorkMemoryError = null; AddUsuallyNotMineCommand.RaiseCanExecuteChanged(); }
+    }
+
+    public string? WorkMemoryError { get => _workMemoryError; private set { if (Set(ref _workMemoryError, value)) Raise(nameof(HasWorkMemoryError)); } }
+    public bool HasWorkMemoryError => !string.IsNullOrEmpty(_workMemoryError);
+
+    public int TotalMemoryNotes
+    {
+        get => _totalMemoryNotes;
+        private set { if (Set(ref _totalMemoryNotes, value)) Raise(nameof(ManageAllNotesLabel)); }
+    }
+
+    public string ManageAllNotesLabel => $"Manage all notes ({TotalMemoryNotes})…";
+
+    public AsyncCommand AddUsuallyMineCommand { get; }
+    public AsyncCommand AddUsuallyNotMineCommand { get; }
+    public AsyncCommand RemoveWorkTopicCommand { get; }
+
+    private Task<T> RunMemoryAsync<T>(Func<MemoryStore, T> work) =>
+        _core is not null ? _core.RunAsync(_ => work(_memory!)) : Task.FromResult(work(_memory!));
+
+    public async Task LoadWorkMemoryAsync()
+    {
+        if (_memory is null) return;
+        var seq = Interlocked.Increment(ref _workMemorySeq);
+        try
+        {
+            var entries = await RunMemoryAsync(m => m.List());
+            if (seq != _workMemorySeq) return;
+            TotalMemoryNotes = entries.Count;
+            var role = entries.FirstOrDefault(e => e.Note.Fields.Kind == MemoryKind.Role);
+            _roleNoteId = role?.Note.Id;
+            _savedRole = role?.Note.Fields.Text?.Trim() ?? string.Empty;
+            if (!_editing.Contains(nameof(MyRole)) && _myRole != _savedRole)
+            {
+                _myRole = _savedRole;
+                Raise(nameof(MyRole));
+            }
+            SyncChips(UsuallyMine, entries
+                .Where(e => e.Note.Fields.Kind == MemoryKind.Work
+                    && (e.Note.Origin == MemoryOrigin.Owner || e.Note.Pinned)
+                    && !string.IsNullOrWhiteSpace(e.Note.Fields.Topic))
+                .Select(e => new WorkTopicChip(e.Note.Id, e.Note.Fields.Topic!.Trim(), MemoryKind.Work))
+                .ToList());
+            SyncChips(UsuallyNotMine, entries
+                .Where(e => e.Note.Fields.Kind == MemoryKind.NotMine
+                    && (e.Note.Origin == MemoryOrigin.Owner || e.Note.Pinned)
+                    && !string.IsNullOrWhiteSpace(e.Note.Fields.Topic))
+                .Select(e => new WorkTopicChip(e.Note.Id, e.Note.Fields.Topic!.Trim(), MemoryKind.NotMine))
+                .ToList());
+        }
+        catch (Exception ex) { UiLog.Error("settings: load work memory", ex); }
+    }
+
+    private static void SyncChips(ObservableCollection<WorkTopicChip> target, List<WorkTopicChip> next)
+    {
+        if (target.SequenceEqual(next)) return;
+        target.Clear();
+        foreach (var item in next) target.Add(item);
+    }
+
+    public async Task<bool> SaveMyRoleAsync(string? value = null)
+    {
+        if (_memory is null) return false;
+        var text = (value ?? _myRole).Trim();
+        WorkMemoryError = null;
+        if (text.Length > MyRoleMaxLength)
+        {
+            WorkMemoryError = $"Keep your role to {MyRoleMaxLength} characters or fewer.";
+            return false;
+        }
+        if (text == _savedRole) return true;
+        try
+        {
+            if (text.Length == 0)
+            {
+                if (_roleNoteId is { } id) await RunMemoryAsync(m => m.Delete(id));
+                _roleNoteId = null;
+                _savedRole = string.Empty;
+                if (_myRole != string.Empty) { _myRole = string.Empty; Raise(nameof(MyRole)); }
+            }
+            else
+            {
+                var existingId = _roleNoteId;
+                var fields = new NoteFields(MemoryKind.Role, Text: text);
+                var result = await RunMemoryAsync(m =>
+                {
+                    if (existingId is { } id)
+                    {
+                        var edited = m.Edit(id, fields);
+                        if (edited.Outcome != MemoryWrite.Missing) return edited;
+                    }
+                    return m.Add(fields, MemoryOrigin.Owner);
+                });
+                if (result.Outcome is not (MemoryWrite.Added or MemoryWrite.Merged))
+                {
+                    WorkMemoryError = MemoryViewModel.Describe(result.Outcome, adding: existingId is null).Error;
+                    return false;
+                }
+                _roleNoteId = result.Id;
+                _savedRole = text;
+                if (_myRole != text) { _myRole = text; Raise(nameof(MyRole)); }
+            }
+            await LoadWorkMemoryAsync();
+            return true;
+        }
+        catch (Exception ex)
+        {
+            UiLog.Error("settings: save role", ex);
+            WorkMemoryError = "Couldn't save your role.";
+            return false;
+        }
+    }
+
+    public async Task<bool> AddWorkTopicAsync(MemoryKind kind, string? topic = null)
+    {
+        if (_memory is null) return false;
+        var raw = topic ?? (kind == MemoryKind.Work ? _newUsuallyMine : _newUsuallyNotMine);
+        var text = raw.Trim();
+        WorkMemoryError = null;
+        if (text.Length == 0) return false;
+        if (text.Length > WorkTopicMaxLength)
+        {
+            WorkMemoryError = $"Keep topics to {WorkTopicMaxLength} characters or fewer.";
+            return false;
+        }
+        var fields = new NoteFields(kind, Topic: text);
+        if (MemoryText.Key(fields) is null)
+        {
+            WorkMemoryError = "Use a word that says what it's about.";
+            return false;
+        }
+        try
+        {
+            var result = await RunMemoryAsync(m => m.Add(fields, MemoryOrigin.Owner));
+            if (result.Outcome is MemoryWrite.Added or MemoryWrite.Merged)
+            {
+                if (topic is null)
+                {
+                    if (kind == MemoryKind.Work) NewUsuallyMine = string.Empty;
+                    else NewUsuallyNotMine = string.Empty;
+                }
+                await LoadWorkMemoryAsync();
+                return true;
+            }
+            WorkMemoryError = MemoryViewModel.Describe(result.Outcome, adding: true).Error;
+            return false;
+        }
+        catch (Exception ex)
+        {
+            UiLog.Error("settings: add work topic", ex);
+            WorkMemoryError = "Couldn't add that topic.";
+            return false;
+        }
+    }
+
+    public async Task<bool> RemoveWorkTopicAsync(Guid id)
+    {
+        if (_memory is null) return false;
+        WorkMemoryError = null;
+        try
+        {
+            await RunMemoryAsync(m => m.Delete(id));
+            await LoadWorkMemoryAsync();
+            return true;
+        }
+        catch (Exception ex)
+        {
+            UiLog.Error("settings: remove work topic", ex);
+            WorkMemoryError = "Couldn't remove that topic.";
+            return false;
+        }
+    }
+
+    public async Task DraftWorkProfileAsync()
+    {
+        if (!CanDraftWorkProfile) return;
+        IsDraftingWorkProfile = true;
+        WorkProfileDraftNote = null;
+        WorkMemoryError = null;
+        _draftCts?.Cancel();
+        _draftCts?.Dispose();
+        var cts = _draftCts = new CancellationTokenSource();
+        try
+        {
+            var (ownerContact, summaries) = await _core!.RunAsync(s =>
+            {
+                var owner = s.ContactsWithKeys().FirstOrDefault(c => c.Contact.IsOwner)?.Contact;
+                var recent = s.AllTasks()
+                    .Where(t => !t.NotMine && !string.IsNullOrWhiteSpace(t.Summary))
+                    .OrderByDescending(t => t.AskedAt)
+                    .Take(WorkProfileDrafter.MaxRecentTasks)
+                    .Select(t => t.Summary.Trim())
+                    .ToList();
+                return (owner, recent);
+            });
+            var existingTopics = UsuallyMine.Select(c => c.Topic).ToList();
+            var input = new WorkProfileDraftInput(
+                _current.OwnerName,
+                ownerContact?.JobTitle,
+                ownerContact?.Department,
+                summaries,
+                existingTopics);
+            var result = await Task.Run(() => _workProfileDrafter!.DraftAsync(input, cts.Token), cts.Token);
+            if (cts.IsCancellationRequested) return;
+
+            if (result.Status == WorkProfileDraftStatus.Ok && result.HasContent)
+            {
+                DraftedRole = result.Role;
+                DraftedTopics.Clear();
+                if (result.Topics is not null)
+                {
+                    foreach (var topic in result.Topics) DraftedTopics.Add(topic);
+                }
+                Raise(nameof(HasDraftedTopics));
+                Raise(nameof(HasWorkProfileDraft));
+                ApplyWorkProfileDraftCommand.RaiseCanExecuteChanged();
+                DismissWorkProfileDraftCommand.RaiseCanExecuteChanged();
+                WorkProfileDraftNote = null;
+            }
+            else
+            {
+                ClearWorkProfileDraft();
+                WorkProfileDraftNote = result.Message ?? WorkProfileDrafter.FailedMessage;
+            }
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (Exception ex)
+        {
+            UiLog.Error("settings: draft work profile", ex);
+            ClearWorkProfileDraft();
+            WorkProfileDraftNote = WorkProfileDrafter.FailedMessage;
+        }
+        finally
+        {
+            IsDraftingWorkProfile = false;
+        }
+    }
+
+    public async Task ApplyWorkProfileDraftAsync()
+    {
+        if (_memory is null || !HasWorkProfileDraft) return;
+        var role = DraftedRole;
+        var topics = DraftedTopics.ToList();
+        var existingKeys = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var chip in UsuallyMine)
+        {
+            if (MemoryText.Key(new NoteFields(MemoryKind.Work, Topic: chip.Topic)) is { } key)
+                existingKeys.Add(key);
+        }
+
+        if (!string.IsNullOrWhiteSpace(role))
+            await SaveMyRoleAsync(role);
+
+        foreach (var topic in topics)
+        {
+            var key = MemoryText.Key(new NoteFields(MemoryKind.Work, Topic: topic));
+            if (key is null || !existingKeys.Add(key)) continue;
+            await AddWorkTopicAsync(MemoryKind.Work, topic);
+        }
+
+        DismissWorkProfileDraft();
+    }
+
+    public void DismissWorkProfileDraft()
+    {
+        ClearWorkProfileDraft();
+        WorkProfileDraftNote = null;
+    }
+
+    private void ClearWorkProfileDraft()
+    {
+        DraftedRole = null;
+        if (DraftedTopics.Count > 0) DraftedTopics.Clear();
+        Raise(nameof(HasDraftedTopics));
+        Raise(nameof(HasWorkProfileDraft));
+        ApplyWorkProfileDraftCommand.RaiseCanExecuteChanged();
+        DismissWorkProfileDraftCommand.RaiseCanExecuteChanged();
+    }
+
     /// <summary>Looks up the model file (off the UI thread; it may hash the file once).</summary>
     public async Task LoadAsync(CancellationToken cancellationToken = default)
     {
         await LoadCategoriesAsync();
+        await LoadWorkMemoryAsync();
         try
         {
             var path = await Task.Run(() => _findModel(cancellationToken), cancellationToken);
@@ -955,6 +1371,7 @@ public sealed class SettingsViewModel : Observable, IDisposable
         if (was.CheckForUpdates != merged.CheckForUpdates) Raise(nameof(CheckForUpdates));
         if (was.OfferDoneOnReply != merged.OfferDoneOnReply) Raise(nameof(OfferDoneOnReply));
         if (was.MarkOutlookReadOnTriage != merged.MarkOutlookReadOnTriage) Raise(nameof(MarkOutlookReadOnTriage));
+        if (was.LearnFromTasks != merged.LearnFromTasks) Raise(nameof(LearnFromTasks));
         if (was.TrackWaiting != merged.TrackWaiting) { Raise(nameof(TrackWaiting)); Raise(nameof(TrackWaitingNote)); }
         if (was.ReadSubfolders != merged.ReadSubfolders) { Raise(nameof(ReadSubfolders)); Subfolders.RaiseNote(); }
         if (!was.SkippedFolders.SequenceEqual(merged.SkippedFolders)) Subfolders.Rebuild();
@@ -994,6 +1411,9 @@ public sealed class SettingsViewModel : Observable, IDisposable
     /// <summary>Stops the save timer. Call <see cref="Flush"/> first to keep pending changes.</summary>
     public void Dispose()
     {
+        _draftCts?.Cancel();
+        _draftCts?.Dispose();
+        _draftCts = null;
         ReadOlder.Dispose();
         ModelButton?.Dispose();
         Updates.PropertyChanged -= OnUpdatesChanged;
@@ -1023,6 +1443,7 @@ public sealed class SettingsViewModel : Observable, IDisposable
         CheckForUpdates = Pick(baseline.CheckForUpdates, mine.CheckForUpdates, disk.CheckForUpdates),
         OfferDoneOnReply = Pick(baseline.OfferDoneOnReply, mine.OfferDoneOnReply, disk.OfferDoneOnReply),
         MarkOutlookReadOnTriage = Pick(baseline.MarkOutlookReadOnTriage, mine.MarkOutlookReadOnTriage, disk.MarkOutlookReadOnTriage),
+        LearnFromTasks = Pick(baseline.LearnFromTasks, mine.LearnFromTasks, disk.LearnFromTasks),
         TrackWaiting = Pick(baseline.TrackWaiting, mine.TrackWaiting, disk.TrackWaiting),
         OfferDoneOnReplySince = Pick(baseline.OfferDoneOnReplySince, mine.OfferDoneOnReplySince, disk.OfferDoneOnReplySince),
         ReadSubfolders = Pick(baseline.ReadSubfolders, mine.ReadSubfolders, disk.ReadSubfolders),

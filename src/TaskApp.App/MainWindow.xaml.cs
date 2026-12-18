@@ -52,7 +52,8 @@ public partial class MainWindow : Window
         NowView.SettingsRequested += () => SettingsRequested?.Invoke();
         triage.PropertyChanged += (_, e) =>
         {
-            if (Screen == Screen.Triage && e.PropertyName is nameof(TriageViewModel.ShowEmptyState) or "" or null)
+            if (Screen == Screen.Triage && e.PropertyName is nameof(TriageViewModel.IsCenteredState)
+                or nameof(TriageViewModel.ShowEmptyState) or nameof(TriageViewModel.IsFinished) or nameof(TriageViewModel.IsPaused) or "" or null)
                 Arrange();
         };
         SetCaptureHint(captureHotkey);
@@ -165,9 +166,9 @@ public partial class MainWindow : Window
         CopilotView.BackButton.Visibility = Visibility.Collapsed;
 
         // Triage with items matches Contacts and Week's 16 px top breathing room (4 px Pad.Window.Top + 12 px);
-        // empty Triage and Ask Copilot fill the workspace so their centered layouts balance vertically.
+        // centered Triage states (empty, finished, paused) and Ask Copilot fill the workspace so their layouts balance vertically.
         TriageView.VerticalAlignment = VerticalAlignment.Stretch;
-        TriageView.Margin = _triage.ShowEmptyState ? default : new Thickness(0, 12, 0, 0);
+        TriageView.Margin = _triage.IsCenteredState ? default : new Thickness(0, 12, 0, 0);
         CopilotView.VerticalAlignment = VerticalAlignment.Stretch;
         CopilotView.Margin = default;
 

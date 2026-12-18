@@ -39,7 +39,7 @@ public static partial class TaskCategoryPrompt
         """;
 
     public static GenerationRequest Build(string summary, string? requester, IReadOnlyList<TaskCategory> categories,
-        IReadOnlyList<CategorizedTaskExample>? examples = null)
+        IReadOnlyList<CategorizedTaskExample>? examples = null, WorkContext? workContext = null)
     {
         var sb = new StringBuilder().Append(FenceOpen).Append("\nCategories:\n");
         foreach (var cat in categories)
@@ -64,7 +64,11 @@ public static partial class TaskCategoryPrompt
         sb.Append("Task:\nSummary: ").Append(Clean(summary)).Append('\n');
         if (Clean(requester) is { Length: > 0 } req) sb.Append("From: ").Append(req).Append('\n');
         sb.Append(FenceClose);
-        return new GenerationRequest(System, sb.ToString(), OutputGrammar, MaxTokens) { Timeout = DefaultTimeout };
+
+        var matchText = string.IsNullOrWhiteSpace(requester) ? summary : summary + "\n" + requester;
+        var compact = workContext?.FormatCompact(matchText, WorkContext.CategoryMaxChars);
+        var system = compact is null ? System : System + "\nContext: " + compact;
+        return new GenerationRequest(system, sb.ToString(), OutputGrammar, MaxTokens) { Timeout = DefaultTimeout };
     }
 
     public static Guid? Parse(string? raw, IReadOnlyList<TaskCategory> categories)
@@ -106,7 +110,11 @@ public static partial class TaskCategoryPrompt
 }
 
 /// <summary>Non-blocking, resident-only local Qwen few-shot category classifier backed by <see cref="ITextGenerator"/>.</summary>
-public sealed class TaskCategoryClassifier(Func<ITextGenerator?> getGenerator, IBusyGuard? busyGuard = null, Func<bool>? canRun = null)
+public sealed class TaskCategoryClassifier(
+    Func<ITextGenerator?> getGenerator,
+    IBusyGuard? busyGuard = null,
+    Func<bool>? canRun = null,
+    Func<WorkContext?>? getWorkContext = null)
     : ITaskCategoryClassifier
 {
     public async Task<Guid?> ClassifyAsync(string summary, string? requester, IReadOnlyList<TaskCategory> categories,
@@ -117,7 +125,7 @@ public sealed class TaskCategoryClassifier(Func<ITextGenerator?> getGenerator, I
         if ((canRun is not null && !canRun()) || busyGuard?.IsBusy() == true || getGenerator() is not { } generator)
             return null;
 
-        var request = TaskCategoryPrompt.Build(summary, requester, categories, examples);
+        var request = TaskCategoryPrompt.Build(summary, requester, categories, examples, getWorkContext?.Invoke());
         try
         {
             GenerationResult output;

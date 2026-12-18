@@ -32,6 +32,7 @@ internal sealed class AppSync : IStatusActions, IMailOpener, IMailPreview, IMail
     private readonly FakeMail? _fakeMail;
     private readonly bool _fakeModel;
     private readonly MemoryStore? _learnInto; // the reflect pass is on (settings.LearnFromTasks)
+    private readonly MemoryStore? _workMemory; // active work memory for local Qwen prompts (always available when store opened)
     private readonly object _gate = new();
     private OutlookConnection? _outlook;
     private bool _disposed;
@@ -44,11 +45,14 @@ internal sealed class AppSync : IStatusActions, IMailOpener, IMailPreview, IMail
     private volatile MailFolderOptions _folders; // which Inbox subfolders to read; the source asks for it on each read
     private volatile int _initialLookbackDays;
     private volatile bool _markOutlookReadOnTriage;
+    private volatile bool _learnFromTasks;
 
     public AppSync(CoreGateway core, bool storeFailed, Dispatcher ui, AppSettings settings, TestSeams seams,
-        MemoryStore? learnInto = null, bool waitingStartsAtNow = false, Action? waitingStarted = null)
+        MemoryStore? learnInto = null, bool waitingStartsAtNow = false, Action? waitingStarted = null,
+        MemoryStore? workMemory = null)
     {
         _learnInto = learnInto;
+        _workMemory = workMemory ?? learnInto;
         _core = core;
         _clock = seams.Clock;
         _fakeMail = seams.FakeMailDir is { } folder ? new FakeMail(folder, _clock, BodyCleaner.CleanSent) : null;
@@ -61,11 +65,12 @@ internal sealed class AppSync : IStatusActions, IMailOpener, IMailPreview, IMail
         _skipList = settings.SkippedFolders;
         _initialLookbackDays = Math.Clamp(settings.InitialLookbackDays, 1, 30);
         _markOutlookReadOnTriage = settings.MarkOutlookReadOnTriage;
+        _learnFromTasks = settings.LearnFromTasks;
         _extractor = new ExtractorSettings(settings);
         // findModel: null, because the status lines find and load the model (and show its state).
         // The extractor reads its options for each message, so UpdateOwner reaches a model that is already loaded.
         Session = new SyncSession(storeFailed, Build, null,
-            seams.FakeModel ? _ => new FakeAskExtractor() : path => LlamaAskExtractor.Load(() => _extractor.OptionsFor(path)));
+            seams.FakeModel ? _ => new FakeAskExtractor() : path => LlamaAskExtractor.Load(() => _extractor.OptionsFor(path), LoadWorkContext));
         Status = new StatusViewModel(this, _modelSetup) { StoreFailed = storeFailed };
         // "Read older mail" belongs to the app, not to the Settings window: it goes on when Settings closes.
         OlderMail = new OlderMailReader(storeFailed ? null : ReadOlderMailAsync, a => ui.BeginInvoke(a), _clock);
@@ -75,7 +80,16 @@ internal sealed class AppSync : IStatusActions, IMailOpener, IMailPreview, IMail
         MailSummarizer = new MailSummaryGenerator(
             () => Session.Host?.Generator,
             new BusyProcessGuard(),
-            () => Session.Host?.CanRunModel == true);
+            () => Session.Host?.CanRunModel == true,
+            () => _extractor.OwnerName,
+            LoadWorkContext);
+    }
+
+    private WorkContext? LoadWorkContext()
+    {
+        if (_workMemory is null) return null;
+        try { return WorkContext.From(_workMemory); }
+        catch (Exception ex) { AppLog.Error("work context", ex); return null; }
     }
 
     /// <summary>The skip list changed from a folder listing (a dead entry re-pointed, or a moved folder's path refreshed): the
@@ -113,6 +127,9 @@ internal sealed class AppSync : IStatusActions, IMailOpener, IMailPreview, IMail
         _extractor.Update(settings);
         _owner = OwnerKeysFor(settings, _owner);
         _ = _replies.SetEnabled(settings.OfferDoneOnReply); // switching on starts Sent Items over from now
+        var wasLearning = _learnFromTasks;
+        _learnFromTasks = settings.LearnFromTasks;
+        if (wasLearning && !_learnFromTasks) Session.Host?.InterruptLearning();
     }
 
     /// <summary>Applies the subfolder switch and skip list: the mail source reads them at its next read (a poll, a
@@ -123,6 +140,7 @@ internal sealed class AppSync : IStatusActions, IMailOpener, IMailPreview, IMail
         _folders = FolderOptionsFor(settings);
         _initialLookbackDays = Math.Clamp(settings.InitialLookbackDays, 1, 30);
         _markOutlookReadOnTriage = settings.MarkOutlookReadOnTriage;
+        _learnFromTasks = settings.LearnFromTasks;
     }
 
     internal static MailFolderOptions FolderOptionsFor(AppSettings settings) =>
@@ -278,13 +296,14 @@ internal sealed class AppSync : IStatusActions, IMailOpener, IMailPreview, IMail
             var taskCategoryClassifier = new TaskCategoryClassifier(
                 () => host?.Generator,
                 new BusyProcessGuard(),
-                () => host?.CanRunModel == true);
+                () => host?.CanRunModel == true,
+                LoadWorkContext);
             var pipelineOptions = new PipelineOptions { InitialLookback = TimeSpan.FromDays(Math.Clamp(_initialLookbackDays, 1, 30)) };
             // Never touches Outlook: no connection, no calendar source.
             if (_fakeMail is { } fake)
                 return host = new PipelineHost(_core, inbox, [fake.Source()], policy, _filter, options: pipelineOptions, clock: _clock, memory: _learnInto,
                     sent: fake.SentSource(), replies: _replies, sentUpdateClassifier: sentUpdateClassifier,
-                    taskCategoryClassifier: taskCategoryClassifier);
+                    taskCategoryClassifier: taskCategoryClassifier, isLearningEnabled: () => _learnFromTasks);
             outlook = new OutlookConnection();
             var calendar = new OutlookCalendarSource(outlook, clock: _clock);
             // Waiting on others (read once, as SentReplies does): flagged sent mail goes to the sent source, else it stays mail.
@@ -307,7 +326,7 @@ internal sealed class AppSync : IStatusActions, IMailOpener, IMailPreview, IMail
             }
             host = new PipelineHost(_core, inbox, [mail], policy, _filter, options: pipelineOptions, clock: _clock, memory: _learnInto,
                 sent: sent, replies: _replies, sentUpdateClassifier: sentUpdateClassifier,
-                taskCategoryClassifier: taskCategoryClassifier);
+                taskCategoryClassifier: taskCategoryClassifier, isLearningEnabled: () => _learnFromTasks);
             sentSource.SentItemAdded += host.NotifySentItemAdded;
             return host;
         }

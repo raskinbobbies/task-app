@@ -16,6 +16,8 @@ public sealed class ExtractorSettings(AppSettings settings)
 
     public void Update(AppSettings settings) => _settings = settings;
 
+    public string OwnerName => (_settings.OwnerName ?? "").Trim();
+
     public ExtractorOptions OptionsFor(string modelPath) => OptionsFor(_settings, modelPath);
 
     /// <summary>An empty name keeps the prompt's default ("the owner"); an end-of-day time that doesn't parse keeps

@@ -1,4 +1,6 @@
 using System.Windows.Input;
+using TaskApp.Core;
+using TaskApp.Ui.Memory;
 using TaskApp.Ui.Settings;
 
 namespace TaskApp.Ui.Onboarding;
@@ -42,6 +44,8 @@ public sealed class OnboardingViewModel : Observable
 
     public const string FocusDetectedText = "Focus detected on this PC";
     public const string FocusNotRunningText = "Focus not running yet";
+    public const string MyRolePlaceholder = "e.g. Finance Ops lead — owns monthly close and vendor approvals";
+    public const int MyRoleMaxLength = MemoryViewModel.RoleMaxLength;
 
     public static readonly Uri FocusDownloadUri = new("https://raskinbobbies.github.io/#focus");
 
@@ -49,6 +53,7 @@ public sealed class OnboardingViewModel : Observable
     private readonly IWorkspaceOpener? _workspaceOpener;
     private readonly Action<Uri>? _openUri;
     private readonly Action<AppSettings, bool> _onCompleted;
+    private readonly MemoryStore? _memory;
     private readonly AsyncCommand _next;
     private readonly AsyncCommand _back;
     private readonly AsyncCommand _skipTour;
@@ -59,6 +64,7 @@ public sealed class OnboardingViewModel : Observable
     private int _step = 1;
     private OnboardingTourScreen _lastTourScreen = OnboardingTourScreen.Now;
     private int _lookbackDays;
+    private string _myRole = string.Empty;
     private bool _markOutlookReadOnTriage;
     private bool _enableFocusBridge;
     private bool _finished;
@@ -68,12 +74,14 @@ public sealed class OnboardingViewModel : Observable
         IWorkspaceOpener? workspaceOpener,
         Action<Uri>? openUri,
         Action<AppSettings, bool> onCompleted,
-        bool? sharedFocusEnabled = null)
+        bool? sharedFocusEnabled = null,
+        MemoryStore? memory = null)
     {
         _initial = settings ?? throw new ArgumentNullException(nameof(settings));
         _workspaceOpener = workspaceOpener;
         _openUri = openUri;
         _onCompleted = onCompleted ?? throw new ArgumentNullException(nameof(onCompleted));
+        _memory = memory;
 
         _lookbackDays = settings.InitialLookbackDays is 3 or 7 or 14 or 30
             ? settings.InitialLookbackDays
@@ -210,6 +218,12 @@ public sealed class OnboardingViewModel : Observable
 
     public string LookbackTimeEstimate => LookbackTimeEstimateFor(_lookbackDays);
 
+    public string MyRole
+    {
+        get => _myRole;
+        set => Set(ref _myRole, value ?? string.Empty);
+    }
+
     public bool IsFocusDetected => _workspaceOpener?.IsAvailable == true;
     public string FocusStatusText => IsFocusDetected ? FocusDetectedText : FocusNotRunningText;
 
@@ -289,6 +303,7 @@ public sealed class OnboardingViewModel : Observable
         if (_finished || !IsSetupStep3) return;
         _finished = true;
         RaiseCommandStates();
+        SaveOptionalRole();
         var updated = _initial with
         {
             OnboardingCompleted = true,
@@ -297,6 +312,22 @@ public sealed class OnboardingViewModel : Observable
             OpenFocusOnStart = _enableFocusBridge,
         };
         _onCompleted(updated, false);
+    }
+
+    private void SaveOptionalRole()
+    {
+        if (_memory is null) return;
+        var text = _myRole.Trim();
+        if (text.Length == 0) return;
+        if (text.Length > MyRoleMaxLength) text = text[..MyRoleMaxLength];
+        try
+        {
+            var existing = _memory.List().FirstOrDefault(e => e.Note.Fields.Kind == MemoryKind.Role);
+            var fields = new NoteFields(MemoryKind.Role, Text: text);
+            if (existing is not null) _memory.Edit(existing.Note.Id, fields);
+            else _memory.Add(fields, MemoryOrigin.Owner);
+        }
+        catch (Exception ex) { UiLog.Error("onboarding: save role", ex); }
     }
 
     public void DownloadFocus()

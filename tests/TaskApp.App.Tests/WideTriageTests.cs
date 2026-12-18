@@ -279,6 +279,74 @@ public class WideTriageTests
     });
 
     [Fact]
+    public void Finishing_last_item_shows_centered_all_sorted_state_with_undo() => Run(1, async t =>
+    {
+        t.AddMail("m-1");
+        t.Preview.Gate("m-1").SetResult(Short);
+        await t.Show(1280, 720);
+        await t.Until(() => t.Vm.HasCurrent);
+
+        Assert.Equal(new Thickness(0, 12, 0, 0), t.Window.TriageView.Margin);
+
+        await t.Vm.KeepCommand.ExecuteAsync();
+        await t.Until(() => t.Vm.IsFinished);
+
+        Assert.True(t.Vm.ShowCenteredEmpty);
+        Assert.True(t.Vm.IsCenteredState);
+        Assert.Equal(default, t.Window.TriageView.Margin);
+        var title = t.Find<TextBlock>("Triage.Empty.Title");
+        var statusText = t.Find<TextBlock>("Triage.Empty.StatusText");
+        var goToNow = t.Find<Button>("Triage.Empty.GoToNow");
+        var undo = t.Find<Button>("Triage.Empty.Undo");
+        Assert.Equal("All sorted", title.Text);
+        Assert.Equal("1 open task ready in Now", statusText.Text);
+        Assert.Same(goToNow, t.Window.TriageView.MainAction);
+
+        var invoke = (System.Windows.Automation.Provider.IInvokeProvider)UIElementAutomationPeer.CreatePeerForElement(undo).GetPattern(PatternInterface.Invoke);
+        invoke.Invoke();
+        await t.Until(() => t.Vm.HasCurrent);
+
+        Assert.False(t.Vm.IsFinished);
+        Assert.False(t.Vm.IsCenteredState);
+        Assert.Equal(new Thickness(0, 12, 0, 0), t.Window.TriageView.Margin);
+        Assert.Same(t.Find<Button>("Triage.Keep"), t.Window.TriageView.MainAction);
+    });
+
+    [Fact]
+    public void Sitting_cap_shows_centered_paused_state_with_keep_going() => Run(1, async t =>
+    {
+        for (var i = 1; i <= 6; i++)
+        {
+            t.AddMail($"m-{i}");
+            t.Preview.Gate($"m-{i}").SetResult(Short);
+        }
+        await t.Show(1280, 720);
+        await t.Until(() => t.Vm.HasCurrent);
+
+        for (var i = 0; i < 5; i++) await t.Vm.KeepCommand.ExecuteAsync();
+        await t.Until(() => t.Vm.IsPaused);
+
+        Assert.True(t.Vm.ShowCenteredPaused);
+        Assert.True(t.Vm.IsCenteredState);
+        Assert.Equal(default, t.Window.TriageView.Margin);
+        var paused = t.Find<FrameworkElement>("Triage.Paused");
+        var keepGoing = t.Find<Button>("Triage.KeepGoing");
+        var undo = t.Find<Button>("Triage.Paused.Undo");
+        Assert.Equal("Keep going", keepGoing.Content);
+        Assert.Same(keepGoing, t.Window.TriageView.MainAction);
+        Assert.True(undo.IsVisible);
+        Assert.Contains(Inside<TextBlock>(paused).Where(x => x.IsVisible), tb => tb.Text == "5 sorted — 1 more tomorrow.");
+
+        var invoke = (System.Windows.Automation.Provider.IInvokeProvider)UIElementAutomationPeer.CreatePeerForElement(keepGoing).GetPattern(PatternInterface.Invoke);
+        invoke.Invoke();
+        await t.Until(() => t.Vm.HasCurrent);
+
+        Assert.False(t.Vm.IsPaused);
+        Assert.False(t.Vm.IsCenteredState);
+        Assert.Equal(new Thickness(0, 12, 0, 0), t.Window.TriageView.Margin);
+    });
+
+    [Fact]
     public void End_of_days_done_today_card_shows_summary_without_carry_over_button() => Run(1, async t =>
     {
         t.AddNoMail();

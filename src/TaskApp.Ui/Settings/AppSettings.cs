@@ -52,8 +52,8 @@ public sealed record AppSettings
     /// <summary>The owner's mail addresses. The "only on CC" rule needs at least one; empty turns it off.</summary>
     public IReadOnlyList<string> OwnerAddresses { get; init; } = [];
 
-    /// <summary>Let the work memory learn from finished tasks in the background (the reflect pass). Off until the
-    /// quality bar (PR 9c) is met; no switch in the app yet. Pausing is <c>memory_state.paused</c>.</summary>
+    /// <summary>Opt-in: let the work memory learn recurring work topics and effort estimates from finished tasks
+    /// in the background (the reflect pass). Off by default; toggled on Settings → You. Pausing is <c>memory_state.paused</c>.</summary>
     public bool LearnFromTasks { get; init; }
 
     /// <summary>

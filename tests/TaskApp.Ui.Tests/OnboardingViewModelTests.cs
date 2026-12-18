@@ -1,4 +1,5 @@
 using System.IO;
+using TaskApp.Core;
 using TaskApp.Ui.Onboarding;
 using TaskApp.Ui.Settings;
 
@@ -364,6 +365,59 @@ public sealed class OnboardingViewModelTests : IDisposable
         var legacy = new SettingsStore(legacyPath).Load().Settings;
         Assert.True(legacy.OnboardingCompleted);
         Assert.False(OnboardingViewModel.ShouldShowOnStartup(legacy, hasExistingTasks: false));
+    }
+
+    [Fact]
+    public void Optional_role_saves_MemoryKind_Role_on_finish_when_non_empty_and_updates_on_replay()
+    {
+        using var h = new Harness();
+        var memory = new MemoryStore(h.Store, h.Clock);
+        var vm = new OnboardingViewModel(new AppSettings(), null, null, (_, _) => { }, memory: memory);
+
+        vm.MyRole = "  Finance Ops lead — owns monthly close  ";
+        vm.SkipTour();
+        vm.GoNext();
+        vm.GoNext();
+        vm.Finish();
+
+        var note = Assert.Single(memory.List());
+        Assert.Equal(MemoryKind.Role, note.Note.Fields.Kind);
+        Assert.Equal("Finance Ops lead — owns monthly close", note.Note.Fields.Text);
+        Assert.Equal(MemoryOrigin.Owner, note.Note.Origin);
+
+        // Replaying onboarding with a new role updates the existing role note rather than duplicating.
+        var replay = new OnboardingViewModel(new AppSettings(), null, null, (_, _) => { }, memory: memory);
+        replay.MyRole = "VP Finance Ops";
+        replay.SkipTour();
+        replay.GoNext();
+        replay.GoNext();
+        replay.Finish();
+
+        var updated = Assert.Single(memory.List());
+        Assert.Equal(note.Note.Id, updated.Note.Id);
+        Assert.Equal("VP Finance Ops", updated.Note.Fields.Text);
+    }
+
+    [Fact]
+    public void Optional_role_does_nothing_when_blank_or_skipped()
+    {
+        using var h = new Harness();
+        var memory = new MemoryStore(h.Store, h.Clock);
+
+        // Blank / whitespace on Finish -> no note written.
+        var blank = new OnboardingViewModel(new AppSettings(), null, null, (_, _) => { }, memory: memory);
+        blank.MyRole = "   ";
+        blank.SkipTour();
+        blank.GoNext();
+        blank.GoNext();
+        blank.Finish();
+        Assert.Empty(memory.List());
+
+        // Non-empty on Skip -> no note written.
+        var skipped = new OnboardingViewModel(new AppSettings(), null, null, (_, _) => { }, memory: memory);
+        skipped.MyRole = "Finance Ops lead";
+        skipped.Skip();
+        Assert.Empty(memory.List());
     }
 
     public void Dispose()

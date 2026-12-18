@@ -282,7 +282,7 @@ public sealed class MailPreviewViewModel : Observable, IDisposable
         }
     }
 
-    private void ClearSummaryCache() { lock (_cacheGate) { _summaryCache.Clear(); _summaryOrder.Clear(); } }
+    public void ClearSummaryCache() { lock (_cacheGate) { _summaryCache.Clear(); _summaryOrder.Clear(); } }
 
     private void RaiseSummary() { Raise(nameof(SummaryText)); Raise(nameof(HasSummary)); }
 

@@ -32,7 +32,8 @@ public static partial class MailSummaryPrompt
     /// <summary>Single-line GBNF grammar blocking newlines and angle brackets (prevents <c>&lt;think&gt;</c> tags).</summary>
     public const string OutputGrammar = "root ::= [^\\r\\n<>]{1,360}\n";
 
-    public static GenerationRequest Build(string? subject, string? sender, string body)
+    public static GenerationRequest Build(string? subject, string? sender, string body,
+        string? ownerName = null, WorkContext? workContext = null)
     {
         var sb = new StringBuilder();
         sb.Append(FenceOpen).Append('\n');
@@ -41,7 +42,26 @@ public static partial class MailSummaryPrompt
         var trimmedBody = ExtractionPrompt.TrimBody(body, MaxBodyChars);
         sb.Append("Body:\n").Append(FenceMarker().Replace(ExtractionPrompt.Neutralize(trimmedBody), "[removed]")).Append('\n');
         sb.Append(FenceClose);
-        return new GenerationRequest(System, sb.ToString(), OutputGrammar, MaxTokens);
+
+        var system = BuildSystem(ownerName, workContext, subject, trimmedBody);
+        return new GenerationRequest(system, sb.ToString(), OutputGrammar, MaxTokens);
+    }
+
+    private static string BuildSystem(string? ownerName, WorkContext? workContext, string? subject, string trimmedBody)
+    {
+        var owner = WorkContext.Clean(ownerName, ExtractionPrompt.MaxOwnerNameChars);
+        var hasOwner = owner.Length > 0 && !owner.Equals("the owner", StringComparison.OrdinalIgnoreCase);
+        var compact = workContext?.FormatCompact(
+            string.IsNullOrWhiteSpace(subject) ? trimmedBody : subject + "\n" + trimmedBody,
+            WorkContext.SummaryMaxChars);
+        if (!hasOwner && compact is null) return System;
+
+        var sb = new StringBuilder(System);
+        if (hasOwner)
+            sb.Append('\n').Append("The reader is ").Append(owner).Append(". Focus on what this email asks ").Append(owner).Append(" to do or know.");
+        if (compact is not null)
+            sb.Append('\n').Append("Context: ").Append(compact);
+        return sb.ToString();
     }
 
     public static string? Sanitize(string? raw)
@@ -138,7 +158,12 @@ public static partial class MailSummaryPrompt
 /// Local non-blocking, resident-only email preview summarizer backed by Task's shared <see cref="ITextGenerator"/>.
 /// Returns <c>null</c> immediately when paused/on battery, busy, or unloaded (never triggers a cold load).
 /// </summary>
-public sealed class MailSummaryGenerator(Func<ITextGenerator?> getGenerator, IBusyGuard? busyGuard = null, Func<bool>? canRun = null)
+public sealed class MailSummaryGenerator(
+    Func<ITextGenerator?> getGenerator,
+    IBusyGuard? busyGuard = null,
+    Func<bool>? canRun = null,
+    Func<string?>? getOwnerName = null,
+    Func<WorkContext?>? getWorkContext = null)
     : IMailSummarizer
 {
     public async Task<string?> SummarizeAsync(string subject, string sender, string body, CancellationToken ct)
@@ -149,7 +174,7 @@ public sealed class MailSummaryGenerator(Func<ITextGenerator?> getGenerator, IBu
         var generator = getGenerator();
         if (generator is null) return null;
 
-        var request = MailSummaryPrompt.Build(subject, sender, body);
+        var request = MailSummaryPrompt.Build(subject, sender, body, getOwnerName?.Invoke(), getWorkContext?.Invoke());
         try
         {
             GenerationResult? output;

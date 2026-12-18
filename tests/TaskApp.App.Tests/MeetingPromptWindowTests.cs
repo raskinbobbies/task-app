@@ -1,3 +1,7 @@
+using System.Windows;
+using System.Windows.Automation;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Threading;
 using TaskApp.App.Meetings;
 using TaskApp.Core;
@@ -55,6 +59,52 @@ public class MeetingPromptWindowTests
         Assert.Equal(1, closedCount);
         return 0;
     });
+
+    [Fact]
+    public void TopRight_close_button_exists_and_dismisses_prompt_on_click() => WpfHost.Run(() =>
+    {
+        _ = WpfHost.AppResources();
+        var vm = new MeetingPromptViewModel(new NoSink(), voice: null, TimeProvider.System);
+        var window = new MeetingPromptWindow(vm);
+
+        var closeButton = Assert.IsType<Button>(FindByAutomationId(window, "MeetingPrompt.Close"));
+        var heading = Assert.IsType<TextBlock>(FindByAutomationId(window, "MeetingPrompt.Heading"));
+
+        // Sits at the top-right of the popup in the header DockPanel alongside the heading.
+        var headerRow = Assert.IsType<DockPanel>(LogicalTreeHelper.GetParent(closeButton));
+        Assert.Same(headerRow, LogicalTreeHelper.GetParent(heading));
+        Assert.True(headerRow.LastChildFill);
+        var stack = Assert.IsType<StackPanel>(LogicalTreeHelper.GetParent(headerRow));
+        Assert.Same(headerRow, stack.Children[0]);
+        Assert.Equal(Dock.Right, DockPanel.GetDock(closeButton));
+        Assert.Equal(VerticalAlignment.Top, closeButton.VerticalAlignment);
+        Assert.Equal("Dismiss", AutomationProperties.GetName(closeButton));
+        Assert.Equal("Dismiss (Esc)", closeButton.ToolTip);
+
+        var closedCount = 0;
+        window.PromptClosed += () => closedCount++;
+
+        Assert.True(vm.ShowAsync(Sample).GetAwaiter().GetResult());
+        Assert.True(vm.IsOpen);
+
+        closeButton.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+        PumpDispatcher();
+
+        Assert.False(vm.IsOpen);
+        Assert.Equal(1, closedCount);
+        return 0;
+    });
+
+    private static DependencyObject? FindByAutomationId(DependencyObject root, string automationId)
+    {
+        if (AutomationProperties.GetAutomationId(root) == automationId) return root;
+        foreach (var child in LogicalTreeHelper.GetChildren(root).OfType<DependencyObject>())
+        {
+            var found = FindByAutomationId(child, automationId);
+            if (found is not null) return found;
+        }
+        return null;
+    }
 
     private static void PumpDispatcher()
     {

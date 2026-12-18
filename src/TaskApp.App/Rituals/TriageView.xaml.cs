@@ -128,10 +128,11 @@ public partial class TriageView : UserControl
         if (MainAction is { } target) Shell.DeferredFocus.InActiveWindow(this, target);
     }
 
-    // Empty: Go to Now; Paused: Keep going; Finished: Back if shown; otherwise Keep.
+    // Empty or finished: Go to Now; Paused: Keep going; Current: Keep; otherwise Back if shown.
     public IInputElement? MainAction => Vm is not { } vm ? null
-        : vm.ShowEmptyState ? GoToNowButton
-        : vm.IsPaused ? KeepGoingButton
+        : vm.ShowCenteredEmpty ? GoToNowButton
+        : vm.ShowCenteredPaused ? KeepGoingButton
+        : vm.HasCurrent ? KeepButton
         : vm.CanGoBack ? (BackButton.IsVisible ? BackButton : null)
         : KeepButton;
 
@@ -143,7 +144,8 @@ public partial class TriageView : UserControl
         // In a short window the line under "Open in Outlook" can be below what shows.
         if (e.PropertyName == nameof(TriageViewModel.OpenMessage) && Vm is { HasOpenMessage: true })
             Dispatcher.BeginInvoke(() => OpenLine.BringIntoView(), DispatcherPriority.Loaded);
-        if (e.PropertyName is not (nameof(TriageViewModel.HasCurrent) or nameof(TriageViewModel.IsFinished) or nameof(TriageViewModel.ShowEmptyState))) return;
+        if (e.PropertyName is not (nameof(TriageViewModel.HasCurrent) or nameof(TriageViewModel.IsFinished) or nameof(TriageViewModel.IsPaused)
+            or nameof(TriageViewModel.ShowEmptyState) or nameof(TriageViewModel.ShowCenteredEmpty) or nameof(TriageViewModel.ShowCenteredPaused))) return;
         if (Vm?.Current?.Id != _scrolledFor) CardScroll.ScrollToTop(); // the next card starts at its title; a refresh stays put
         _scrolledFor = Vm?.Current?.Id;
         FocusMainAction();

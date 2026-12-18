@@ -221,14 +221,23 @@ public partial class SettingsWindow : Window
         Close();
     }
 
-    /// <summary>Undoes what was typed in a name or address box. False when the box holds nothing unsaved.</summary>
+    /// <summary>Undoes what was typed in a name, address, or role box. False when the box holds nothing unsaved.</summary>
     private bool RestoreSavedText(TextBox box)
     {
         if (box.DataContext is ChipList list) return list.RestoreDraft();
-        if (box != OwnerNameBox || _vm.RestoreOwnerName(box.Text) is not { } saved) return false;
-        box.Text = saved;
-        box.CaretIndex = saved.Length;
-        return true;
+        if (box == OwnerNameBox && _vm.RestoreOwnerName(box.Text) is { } saved)
+        {
+            box.Text = saved;
+            box.CaretIndex = saved.Length;
+            return true;
+        }
+        if (box == MyRoleBox && _vm.RestoreMyRole(box.Text) is { } savedRole)
+        {
+            box.Text = savedRole;
+            box.CaretIndex = savedRole.Length;
+            return true;
+        }
+        return false;
     }
 
     private void OnRecordLostFocus(object sender, KeyboardFocusChangedEventArgs e) => FieldOf(sender)?.CancelRecording();
@@ -237,6 +246,20 @@ public partial class SettingsWindow : Window
     {
         if (e.Key != Key.Enter || !_vm.AddCategoryCommand.CanExecute(null)) return;
         _vm.AddCategoryCommand.Execute(null);
+        e.Handled = true;
+    }
+
+    private void OnUsuallyMineKey(object sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Enter) return;
+        if (_vm.AddUsuallyMineCommand.CanExecute(null)) _vm.AddUsuallyMineCommand.Execute(null);
+        e.Handled = true;
+    }
+
+    private void OnUsuallyNotMineKey(object sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Enter) return;
+        if (_vm.AddUsuallyNotMineCommand.CanExecute(null)) _vm.AddUsuallyNotMineCommand.Execute(null);
         e.Handled = true;
     }
 

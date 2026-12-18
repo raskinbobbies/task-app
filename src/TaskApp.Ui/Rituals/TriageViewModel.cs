@@ -141,8 +141,20 @@ public sealed class TriageViewModel : Observable
     /// <summary>True when triage has 0 items and no error: shows the centered empty state.</summary>
     public bool ShowEmptyState => IsEmpty && !HasStatus;
 
-    /// <summary>True when the triage pair (card + mail, paused, finished, or error) should show.</summary>
-    public bool ShowPair => !ShowEmptyState;
+    /// <summary>True when triage is empty or finished with no error: shows the centered empty/finished state.</summary>
+    public bool ShowCenteredEmpty => (IsEmpty || IsFinished) && !HasStatus;
+
+    /// <summary>True when the sitting cap is reached with no error: shows the centered paused state.</summary>
+    public bool ShowCenteredPaused => IsPaused && !HasStatus;
+
+    /// <summary>True when triage is showing one of the centered full-workspace states (empty, finished, or paused).</summary>
+    public bool IsCenteredState => ShowCenteredEmpty || ShowCenteredPaused;
+
+    /// <summary>Heading for the centered empty/finished state.</summary>
+    public string EmptyStateTitle => IsFinished ? "All sorted" : "All caught up";
+
+    /// <summary>True when the triage pair (card + mail, or error) should show.</summary>
+    public bool ShowPair => !ShowCenteredEmpty && !ShowCenteredPaused;
 
     /// <summary>Live count of open tasks in Now, for the empty state's quiet status box.</summary>
     public int OpenTaskCount => _openTaskCount;
@@ -237,6 +249,9 @@ public sealed class TriageViewModel : Observable
             if (!Set(ref _status, value)) return;
             Raise(nameof(HasStatus));
             Raise(nameof(ShowEmptyState));
+            Raise(nameof(ShowCenteredEmpty));
+            Raise(nameof(ShowCenteredPaused));
+            Raise(nameof(IsCenteredState));
             Raise(nameof(ShowPair));
         }
     }
@@ -435,6 +450,8 @@ public sealed class TriageViewModel : Observable
         ReplyOffer? offer = null;
         var askedAgain = false;
         var askedAgainSpoken = string.Empty;
+        int? refreshedOpen = null;
+        int? refreshedWaiting = null;
         try
         {
             if (item is not null)
@@ -455,10 +472,26 @@ public sealed class TriageViewModel : Observable
                 askedAgain = chased;
                 askedAgainSpoken = spoken;
             }
+            else if (IsFinished)
+            {
+                var (openCount, waitingCount) = await _core.RunAsync(s =>
+                {
+                    var active = s.RankActive(false);
+                    var waiting = s.RankWaiting().Count + active.Count(r => r.Item.Progress == TaskProgress.Waiting);
+                    return (active.Count, waiting);
+                });
+                refreshedOpen = openCount;
+                refreshedWaiting = waitingCount;
+            }
         }
         catch (Exception ex) { UiLog.Error("triage meta", ex); }
         var subject = fresh is null ? null : await SubjectAsync(fresh);
         if (generation != _showGeneration) return;
+        if (refreshedOpen is { } open && refreshedWaiting is { } waiting)
+        {
+            _openTaskCount = open;
+            _waitingTaskCount = waiting;
+        }
         _meta = meta;
         _requester = requester;
         _offer = offer;
@@ -473,7 +506,8 @@ public sealed class TriageViewModel : Observable
         foreach (var name in new[] { nameof(MailSubject), nameof(HasMailSubject), nameof(CanOpenInOutlook), nameof(ReplyText), nameof(HasReply),
                      nameof(IsAskedAgain), nameof(AskedAgainSpoken), nameof(Current),
                      nameof(HasCurrent), nameof(RemainingCount), nameof(IsPaused), nameof(IsFinished),
-                     nameof(IsEmpty), nameof(ShowEmptyState), nameof(ShowPair), nameof(OpenTaskCount), nameof(WaitingTaskCount), nameof(EmptyStatusText),
+                     nameof(IsEmpty), nameof(ShowEmptyState), nameof(ShowCenteredEmpty), nameof(ShowCenteredPaused), nameof(IsCenteredState),
+                     nameof(EmptyStateTitle), nameof(ShowPair), nameof(OpenTaskCount), nameof(WaitingTaskCount), nameof(EmptyStatusText),
                      nameof(ShowsStopHint), nameof(KeyHint), nameof(Summary), nameof(Meta), nameof(ProgressText),
                      nameof(PausedText), nameof(CanUndo), nameof(CanGoBack), nameof(HasPreviewSlot), nameof(PreviewHeader), nameof(PreviewText), nameof(HasPreview),
                      nameof(PreviewNote), nameof(HasPreviewNote) })

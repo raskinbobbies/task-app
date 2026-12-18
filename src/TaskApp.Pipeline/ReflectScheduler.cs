@@ -30,7 +30,8 @@ public sealed record ReflectSchedule
 /// </summary>
 public sealed class ReflectScheduler(
     MemoryStore memory, ReflectCall call, IRunPolicy policy, Func<int> mailQueueDepth, ReflectSchedule? schedule = null,
-    TimeProvider? clock = null, Action<string>? log = null, Action<string, Exception>? logError = null) : IAsyncDisposable
+    TimeProvider? clock = null, Action<string>? log = null, Action<string, Exception>? logError = null,
+    Func<bool>? isEnabled = null) : IAsyncDisposable
 {
     private readonly ReflectSchedule _schedule = schedule ?? new();
     private readonly TimeProvider _clock = clock ?? TimeProvider.System;
@@ -43,6 +44,7 @@ public sealed class ReflectScheduler(
     /// <summary>Why the pass can't start or go on now, or null when it may.</summary>
     private string? Hold()
     {
+        if (isEnabled is not null && !isEnabled()) return "learning off";
         if (mailQueueDepth() > 0) return "mail waiting";
         var decision = policy.Evaluate();
         return decision.Allowed ? null : decision.Reason;
@@ -51,6 +53,7 @@ public sealed class ReflectScheduler(
     /// <summary>Whether a pass is due: the rules above plus its timing.</summary>
     public bool IsDue()
     {
+        if (isEnabled is not null && !isEnabled()) return false;
         var now = _clock.GetUtcNow();
         var state = memory.State();
         if (state.Paused || now < _retryAt || Hold() is not null) return false;

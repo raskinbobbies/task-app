@@ -204,6 +204,35 @@
         <Style x:Key="Settings.Row" TargetType="Grid">
             <Setter Property="Margin" Value="0,4,0,0"/>
         </Style>
+        <DataTemplate x:Key="Settings.WorkTopicChipTemplate" DataType="{x:Type vm:WorkTopicChip}">
+            <Border Margin="0,0,6,6" CornerRadius="{StaticResource Radius.Small}" BorderThickness="1"
+                    BorderBrush="{DynamicResource Brush.Line}" Background="{DynamicResource Brush.Bg}">
+                <StackPanel Orientation="Horizontal">
+                    <TextBlock Text="{Binding Topic}" VerticalAlignment="Center" Margin="8,3,2,3"
+                               FontSize="{DynamicResource Font.Small}" Foreground="{DynamicResource Brush.Ink}"/>
+                    <Button Style="{StaticResource Button.Ghost.Small}" Background="Transparent" BorderBrush="Transparent"
+                            BorderThickness="0" Padding="4,3"
+                            Command="{Binding DataContext.RemoveWorkTopicCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                            CommandParameter="{Binding}" ui:ButtonIcon.Data="{StaticResource Icon.Close}" ToolTip="Remove"
+                            AutomationProperties.Name="{Binding SpokenRemove}" AutomationProperties.AutomationId="{Binding RemoveAutomationId}"/>
+                </StackPanel>
+            </Border>
+        </DataTemplate>
+        <Style x:Key="Settings.WorkTopicChips" TargetType="ItemsControl">
+            <Setter Property="Focusable" Value="False"/>
+            <Setter Property="Margin" Value="0,0,0,4"/>
+            <Setter Property="ItemTemplate" Value="{StaticResource Settings.WorkTopicChipTemplate}"/>
+            <Setter Property="ItemsPanel">
+                <Setter.Value>
+                    <ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate>
+                </Setter.Value>
+            </Setter>
+            <Style.Triggers>
+                <Trigger Property="HasItems" Value="False">
+                    <Setter Property="Visibility" Value="Collapsed"/>
+                </Trigger>
+            </Style.Triggers>
+        </Style>
         <!-- Text boxes commit on Enter or on leaving; while one has focus a hand edit of settings.json doesn't
              overwrite it (SettingsViewModel.SetEditing). -->
         <Style TargetType="TextBox" BasedOn="{StaticResource {x:Type TextBox}}">
@@ -561,10 +590,98 @@
                     <TextBlock Style="{StaticResource Settings.Help}" Margin="0" Text="The people who ask you for things: their addresses, other names and weight."/>
                     <Button Style="{StaticResource Button.Secondary}" HorizontalAlignment="Left" Margin="0,8,0,0" Content="Edit contacts…"
                             Click="OnContacts" AutomationProperties.AutomationId="Settings.Contacts"/>
-                    <TextBlock Style="{StaticResource Settings.Heading}" Text="Your work"/>
-                    <TextBlock Style="{StaticResource Settings.Help}" Margin="0" Text="Notes about your job. You can read, edit and delete them."/>
-                    <Button x:Name="MemoryButton" Style="{StaticResource Button.Secondary}" HorizontalAlignment="Left" Margin="0,8,0,0"
-                            Content="What Task knows" Click="OnMemory" AutomationProperties.AutomationId="Settings.Memory"/>
+                    <DockPanel Margin="0,28,0,6">
+                        <Button DockPanel.Dock="Right" Style="{StaticResource Button.Ghost.Small}" VerticalAlignment="Center"
+                                Content="{Binding DraftWorkProfileButtonText}" Command="{Binding DraftWorkProfileCommand}"
+                                Visibility="{Binding CanShowDraftWorkProfile, Converter={StaticResource Settings.BoolVisible}}"
+                                AutomationProperties.AutomationId="Settings.WorkMemory.Draft"/>
+                        <TextBlock Style="{StaticResource Settings.Heading}" Margin="0" VerticalAlignment="Center" Text="Your work"/>
+                    </DockPanel>
+                    <TextBlock Style="{StaticResource Settings.Help}" Margin="0" Text="{x:Static vm:SettingsViewModel.WorkMemoryHelp}"/>
+                    <TextBlock Style="{StaticResource Settings.Note}" Margin="0,6,0,0" Text="{Binding WorkProfileDraftNote, TargetNullValue=''}"
+                               AutomationProperties.AutomationId="Settings.WorkMemory.DraftNote"/>
+                    <Border Margin="0,10,0,2" Padding="12,10" CornerRadius="8" BorderThickness="1"
+                            Background="{DynamicResource Brush.Bg}" BorderBrush="{DynamicResource Brush.Line}"
+                            Visibility="{Binding HasWorkProfileDraft, Converter={StaticResource Settings.BoolVisible}}"
+                            AutomationProperties.AutomationId="Settings.WorkMemory.DraftCard">
+                        <StackPanel>
+                            <TextBlock Style="{StaticResource Settings.Help}" Margin="0,0,0,6" FontWeight="SemiBold"
+                                       Foreground="{DynamicResource Brush.Ink}" Text="Suggested from your recent tasks"/>
+                            <StackPanel Margin="0,0,0,6" Visibility="{Binding HasDraftedRole, Converter={StaticResource Settings.BoolVisible}}">
+                                <TextBlock Style="{StaticResource Settings.Help}" Margin="0" Text="Role"/>
+                                <TextBlock Margin="0,2,0,0" Text="{Binding DraftedRole}" TextWrapping="Wrap"
+                                           Foreground="{DynamicResource Brush.Ink}" FontSize="{DynamicResource Font.Small}"
+                                           AutomationProperties.AutomationId="Settings.WorkMemory.DraftRole"/>
+                            </StackPanel>
+                            <StackPanel Margin="0,0,0,6" Visibility="{Binding HasDraftedTopics, Converter={StaticResource Settings.BoolVisible}}">
+                                <TextBlock Style="{StaticResource Settings.Help}" Margin="0,0,0,4" Text="Usually mine"/>
+                                <ItemsControl ItemsSource="{Binding DraftedTopics}"
+                                              AutomationProperties.AutomationId="Settings.WorkMemory.DraftTopics">
+                                    <ItemsControl.ItemsPanel>
+                                        <ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate>
+                                    </ItemsControl.ItemsPanel>
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Border Margin="0,0,6,6" Padding="8,3" CornerRadius="12" BorderThickness="1"
+                                                    Background="{DynamicResource Brush.Card}" BorderBrush="{DynamicResource Brush.Line}">
+                                                <TextBlock Text="{Binding}" FontSize="{DynamicResource Font.Small}"
+                                                           Foreground="{DynamicResource Brush.Ink}"/>
+                                            </Border>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </StackPanel>
+                            <StackPanel Orientation="Horizontal" Margin="0,2,0,0">
+                                <Button Style="{StaticResource Button.Primary}" Content="Apply" Padding="12,4" MinHeight="28"
+                                        Command="{Binding ApplyWorkProfileDraftCommand}"
+                                        AutomationProperties.AutomationId="Settings.WorkMemory.DraftApply"/>
+                                <Button Style="{StaticResource Button.Ghost.Small}" Margin="8,0,0,0" Content="Dismiss"
+                                        Command="{Binding DismissWorkProfileDraftCommand}"
+                                        AutomationProperties.AutomationId="Settings.WorkMemory.DraftDismiss"/>
+                            </StackPanel>
+                        </StackPanel>
+                    </Border>
+                    <TextBlock Style="{StaticResource Settings.Label}" Margin="0,10,0,4" Text="{x:Static vm:SettingsViewModel.MyRoleLabel}"/>
+                    <TextBox x:Name="MyRoleBox" Text="{Binding MyRole}" MaxLength="{x:Static vm:SettingsViewModel.MyRoleMaxLength}"
+                             IsEnabled="{Binding HasWorkMemory}"
+                             ui:Placeholder.Text="{x:Static vm:SettingsViewModel.MyRolePlaceholder}"
+                             AutomationProperties.AutomationId="Settings.WorkMemory.Role" AutomationProperties.Name="My role"/>
+                    <TextBlock Style="{StaticResource Settings.Label}" Margin="0,10,0,4" Text="{x:Static vm:SettingsViewModel.UsuallyMineLabel}"/>
+                    <ItemsControl Style="{StaticResource Settings.WorkTopicChips}" ItemsSource="{Binding UsuallyMine}"
+                                  AutomationProperties.AutomationId="Settings.WorkMemory.UsuallyMine.List" AutomationProperties.Name="Usually mine"/>
+                    <Grid>
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                        <TextBox x:Name="UsuallyMineBox" Text="{Binding NewUsuallyMine, UpdateSourceTrigger=PropertyChanged}"
+                                 MaxLength="{x:Static vm:SettingsViewModel.WorkTopicMaxLength}" IsEnabled="{Binding HasWorkMemory}"
+                                 ui:Placeholder.Text="{x:Static vm:SettingsViewModel.AddTopicPlaceholder}" PreviewKeyDown="OnUsuallyMineKey"
+                                 AutomationProperties.AutomationId="Settings.WorkMemory.UsuallyMine.New" AutomationProperties.Name="Add usually mine topic"/>
+                        <Button Grid.Column="1" Margin="6,0,0,0" Style="{StaticResource Button.Secondary}"
+                                ui:ButtonIcon.Data="{StaticResource Icon.Plus}" Padding="10,0" ToolTip="Add topic"
+                                Command="{Binding AddUsuallyMineCommand}"
+                                AutomationProperties.AutomationId="Settings.WorkMemory.UsuallyMine.Add" AutomationProperties.Name="Add usually mine topic"/>
+                    </Grid>
+                    <TextBlock Style="{StaticResource Settings.Label}" Margin="0,10,0,4" Text="{x:Static vm:SettingsViewModel.UsuallyNotMineLabel}"/>
+                    <ItemsControl Style="{StaticResource Settings.WorkTopicChips}" ItemsSource="{Binding UsuallyNotMine}"
+                                  AutomationProperties.AutomationId="Settings.WorkMemory.UsuallyNotMine.List" AutomationProperties.Name="Usually not mine"/>
+                    <Grid>
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                        <TextBox x:Name="UsuallyNotMineBox" Text="{Binding NewUsuallyNotMine, UpdateSourceTrigger=PropertyChanged}"
+                                 MaxLength="{x:Static vm:SettingsViewModel.WorkTopicMaxLength}" IsEnabled="{Binding HasWorkMemory}"
+                                 ui:Placeholder.Text="{x:Static vm:SettingsViewModel.AddTopicPlaceholder}" PreviewKeyDown="OnUsuallyNotMineKey"
+                                 AutomationProperties.AutomationId="Settings.WorkMemory.UsuallyNotMine.New" AutomationProperties.Name="Add usually not mine topic"/>
+                        <Button Grid.Column="1" Margin="6,0,0,0" Style="{StaticResource Button.Secondary}"
+                                ui:ButtonIcon.Data="{StaticResource Icon.Plus}" Padding="10,0" ToolTip="Add topic"
+                                Command="{Binding AddUsuallyNotMineCommand}"
+                                AutomationProperties.AutomationId="Settings.WorkMemory.UsuallyNotMine.Add" AutomationProperties.Name="Add usually not mine topic"/>
+                    </Grid>
+                    <TextBlock Style="{StaticResource Settings.Error}" Text="{Binding WorkMemoryError, TargetNullValue=''}"
+                               AutomationProperties.AutomationId="Settings.WorkMemory.Error"/>
+                    <ToggleButton Style="{StaticResource Settings.Switch}" Margin="0,14,0,0" IsChecked="{Binding LearnFromTasks}"
+                                  Content="{x:Static vm:SettingsViewModel.LearnFromTasksLabel}"
+                                  AutomationProperties.AutomationId="Settings.LearnFromTasks"/>
+                    <TextBlock Style="{StaticResource Settings.Help}" Text="{x:Static vm:SettingsViewModel.LearnFromTasksHelp}"/>
+                    <Button x:Name="MemoryButton" Style="{StaticResource Button.Link}" HorizontalAlignment="Left" Margin="0,10,0,0"
+                            Content="{Binding ManageAllNotesLabel}" Click="OnMemory" AutomationProperties.AutomationId="Settings.Memory"/>
                 </StackPanel>
             </TabItem>
             <TabItem Header="Mail" AutomationProperties.AutomationId="Settings.Tab.Mail" AutomationProperties.Name="Mail">

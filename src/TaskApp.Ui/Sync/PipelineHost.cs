@@ -38,7 +38,7 @@ public sealed class PipelineHost : IAsyncDisposable
         IPreFilter? filter = null, PipelineOptions? options = null, TimeProvider? clock = null,
         MemoryStore? memory = null, ReflectSchedule? schedule = null, PipelineSource? sent = null, SentReplies? replies = null,
         ISentUpdateClassifier? sentUpdateClassifier = null, TimeSpan? sentDebounce = null,
-        ITaskCategoryClassifier? taskCategoryClassifier = null)
+        ITaskCategoryClassifier? taskCategoryClassifier = null, Func<bool>? isLearningEnabled = null)
     {
         if ((sent is null) != (replies is null))
             throw new ArgumentException("The Sent Items source and its replies go together.", nameof(sent));
@@ -60,7 +60,7 @@ public sealed class PipelineHost : IAsyncDisposable
         if (memory is not null)
             _learn = new ReflectScheduler(memory, ReflectOnModel, new ReflectGate(_model, policy),
                 () => inbox.Count(InboxState.Pending, InboxState.RetryLater), schedule, clock,
-                line => UiLog.Info(line), UiLog.Error);
+                line => UiLog.Info(line), UiLog.Error, isLearningEnabled);
         if (taskCategoryClassifier is not null)
         {
             _taskCategories = new TaskCategoryRunner(core, taskCategoryClassifier, policy, () => !IsDisposed && HasModel && !Pipeline.ReadingPaused);
