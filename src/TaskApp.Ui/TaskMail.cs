@@ -57,6 +57,23 @@ public static class TaskMail
     /// task came from. Null when the task has neither.</summary>
     public static string? PreviewIdOf(TaskItem? task) => IdOf(task) ?? SentIdOf(task);
 
+    /// <summary>The mail whose Outlook conversation the detail timeline shows: the newest source mail of an Email task, or the
+    /// sent mail of a Sent task. Null for any other task.</summary>
+    public static string? ThreadIdOf(TaskItem? task) =>
+        IdOf(task) ?? (task is { SourceKind: SourceKind.Sent, SourceIds: { Count: > 0 } ids } && ids[^1].Split('#')[0] is { Length: > 0 } id ? id : null);
+
+    /// <summary>Opens one thread mail in the store it was read from. Never throws.</summary>
+    public static async Task<MailOpenResult> OpenAsync(IMailOpener opener, string mailId, string? storeId, string what)
+    {
+        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        try { return await opener.OpenAsync(mailId, storeId, limit.Token); }
+        catch (Exception ex)
+        {
+            UiLog.Error($"{what} open in outlook", ex);
+            return MailOpenResult.Unavailable;
+        }
+    }
+
     /// <summary>Asks the opener (it has its own, shorter limit) and returns what happened. Never throws.</summary>
     public static async Task<MailOpenResult> OpenAsync(IMailOpener opener, string mailId, string what)
     {

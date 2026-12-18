@@ -151,7 +151,7 @@ public interface IUpdateClient
 /// <summary>GitHub Releases client for <c>raskinbobbies/task-app</c> using Inno Setup + <c>SHA256SUMS.txt</c>.</summary>
 public sealed class GitHubReleaseUpdater : IUpdateClient, IDisposable
 {
-    public const string ReleasesApiUrl = "https://api.github.com/repos/raskinbobbies/task-app/releases?per_page=30";
+    public const string ReleasesApiUrl = "https://api.github.com/repos/raskinbobbies/task-app/releases?per_page=100";
     public const string UserAgent = "TaskApp";
     public static readonly TimeSpan CheckTimeout = TimeSpan.FromSeconds(10);
     public static readonly TimeSpan DownloadTimeout = TimeSpan.FromMinutes(5);

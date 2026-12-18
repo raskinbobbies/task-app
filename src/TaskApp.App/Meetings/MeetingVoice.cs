@@ -44,8 +44,7 @@ internal sealed class MeetingVoice(Dispatcher ui, Action stoppedByItself, string
 {
     private static readonly ModelSpec Spec = SpeechModelCatalog.Default;
     private string? _modelPath;
-    private Task<string>? _install;
-    private CancellationTokenSource? _installStop;
+    private SharedDownload<string>? _download;
     private readonly CancellationTokenSource _stop = new(); // cancelled on exit: stops a running download
     private IProgress<double>? _progress;
     private PushToTalkRecorder? _recorder;
@@ -64,27 +63,15 @@ internal sealed class MeetingVoice(Dispatcher ui, Action stoppedByItself, string
     public async Task InstallModelAsync(IProgress<double> progress, CancellationToken cancellationToken)
     {
         _progress = progress;
-        if (_install is null)
+        // One download for both windows: callers share it, and Cancel stops it only when the last waiter cancels.
+        var download = LazyInitializer.EnsureInitialized(ref _download, () => new SharedDownload<string>(async stop =>
         {
-            _installStop = CancellationTokenSource.CreateLinkedTokenSource(_stop.Token);
-            var stop = _installStop.Token;
-            _install = Task.Run(async () =>
-            {
-                using var http = ModelInstaller.CreateHttpClient();
-                return await new ModelInstaller(http).InstallAsync(Spec,
-                    progress: new Progress<ModelDownloadProgress>(p => _progress?.Report(p.BytesTotal > 0 ? (double)p.BytesDone / p.BytesTotal : 0)),
-                    cancellationToken: stop).ConfigureAwait(false);
-            }, stop);
-        }
-        var install = _install;
-        var installStop = _installStop!;
-        // The prompt's Cancel cancels the caller's token: that stops the download itself (the part file is kept).
-        using var cancelOnRequest = cancellationToken.Register(installStop.Cancel);
-        try { _modelPath = await install; }
-        finally
-        {
-            if (ReferenceEquals(_install, install)) { _install = null; _installStop = null; installStop.Dispose(); }
-        }
+            using var http = ModelInstaller.CreateHttpClient();
+            return await new ModelInstaller(http).InstallAsync(Spec,
+                progress: new Progress<ModelDownloadProgress>(p => _progress?.Report(p.BytesTotal > 0 ? (double)p.BytesDone / p.BytesTotal : 0)),
+                cancellationToken: stop).ConfigureAwait(false);
+        }, _stop.Token))!;
+        _modelPath = await download.RunAsync(cancellationToken);
     }
 
     public void Begin()

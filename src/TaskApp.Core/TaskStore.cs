@@ -392,6 +392,8 @@ public sealed partial class TaskStore : IDisposable
         try
         {
             _db.Open();
+            // Wait up to 5 s when another handle briefly holds a SQLite lock instead of failing immediately.
+            Exec("PRAGMA busy_timeout = 5000;");
             // Case and accents are folded in C#: SQLite's own lower() and LIKE only handle plain ASCII letters.
             _db.CreateFunction("task_fold", (string? text) => text is null ? null : TaskSearch.Fold(text), isDeterministic: true);
             // Deleted and overwritten text (a comment, a note, a contact) is zeroed in the file, not left readable in its
@@ -403,6 +405,10 @@ public sealed partial class TaskStore : IDisposable
             var opened = SchemaVersion;
             Migrate();
             Exec("PRAGMA foreign_keys = ON;");
+            // Enable WAL on file-backed databases (skip :memory:) if not already set, after schema check/migration so a
+            // refused newer-schema file is never modified.
+            if (_path is not null && !string.Equals(Scalar("PRAGMA journal_mode;") as string, "wal", StringComparison.OrdinalIgnoreCase))
+                Exec("PRAGMA journal_mode = WAL;");
             // Only when this start had nothing to create or migrate, so the upgrade's own start keeps its backup. Before
             // the wipe, because removing them may free the room it needs.
             if (opened == LatestVersion) RemoveOldBackups();
@@ -434,6 +440,18 @@ public sealed partial class TaskStore : IDisposable
     internal bool ForeignKeysOn
     {
         get { lock (_gate) return Convert.ToInt32(Scalar("PRAGMA foreign_keys;"), CultureInfo.InvariantCulture) == 1; }
+    }
+
+    /// <summary>For tests: current SQLite journal mode (e.g. "wal" for file-backed stores, "memory" for in-memory).</summary>
+    internal string JournalMode
+    {
+        get { lock (_gate) return Convert.ToString(Scalar("PRAGMA journal_mode;"), CultureInfo.InvariantCulture) ?? string.Empty; }
+    }
+
+    /// <summary>For tests: SQLite busy_timeout in milliseconds.</summary>
+    internal int BusyTimeoutMs
+    {
+        get { lock (_gate) return Convert.ToInt32(Scalar("PRAGMA busy_timeout;"), CultureInfo.InvariantCulture); }
     }
 
     /// <summary>What opening this file did to it ("schema v6 -> v7 in 40 ms", "created at schema v7", "free space wiped
@@ -1246,8 +1264,27 @@ public sealed partial class TaskStore : IDisposable
     internal static DateTimeOffset? ReadTime(SqliteDataReader r, int i) =>
         r.IsDBNull(i) ? null : DateTimeOffset.ParseExact(r.GetString(i), "o", CultureInfo.InvariantCulture);
 
-    public void Dispose()
+    /// <summary>How long <see cref="Dispose()"/> waits for the store lock before giving up so shutdown cannot deadlock.</summary>
+    internal static readonly TimeSpan DefaultDisposeTimeout = TimeSpan.FromSeconds(2);
+
+    public void Dispose() => TryDispose(DefaultDisposeTimeout);
+
+    /// <summary>
+    /// Disposes the underlying SQLite connection if the store lock is acquired within <paramref name="timeout"/>.
+    /// Returns false if a writer still holds the lock so UI-thread shutdown never deadlocks on a stuck background writer.
+    /// </summary>
+    internal bool TryDispose(TimeSpan timeout)
     {
-        lock (_gate) _db.Dispose();
+        if (!Monitor.TryEnter(_gate, timeout))
+            return false;
+        try
+        {
+            _db.Dispose();
+            return true;
+        }
+        finally
+        {
+            Monitor.Exit(_gate);
+        }
     }
 }

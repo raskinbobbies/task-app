@@ -52,6 +52,9 @@ public sealed partial class WorkProfileDrafter : IWorkProfileDrafter
     public const int MaxTopicChars = 40;
     public const int MaxTopics = 4;
     public const int MaxTokens = 180;
+
+    /// <summary>Bound on one generation so a stalled CPU inference can't hold the shared generator gate.</summary>
+    public static readonly TimeSpan GenerationTimeout = TimeSpan.FromSeconds(45);
     public const int MaxSummaryChars = 120;
 
     public const string FenceOpen = "<<<RECENT_TASKS";
@@ -160,7 +163,7 @@ public sealed partial class WorkProfileDrafter : IWorkProfileDrafter
             sb.Append("- ").Append(summary).Append('\n');
 
         sb.Append(FenceClose);
-        return new GenerationRequest(SystemPrompt, sb.ToString(), OutputGrammar, MaxTokens);
+        return new GenerationRequest(SystemPrompt, sb.ToString(), OutputGrammar, MaxTokens) { Timeout = GenerationTimeout };
     }
 
     /// <summary>

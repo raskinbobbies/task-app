@@ -89,42 +89,78 @@ public sealed class SharedBridgeState
         return subscription;
     }
 
-    private static T RetryIo<T>(Func<T> operation)
+    internal static T RetryIo<T>(Func<T> operation, Action<int>? sleep = null)
     {
         for (var attempt = 0; ; attempt++)
         {
             try { return operation(); }
-            catch (IOException) when (attempt < RetryCount) { Thread.Sleep(RetryDelayMs); }
+            // Windows reports a file another process (Focus) holds open as access denied, not as an IOException.
+            catch (Exception ex) when ((ex is IOException or UnauthorizedAccessException) && attempt < RetryCount)
+            {
+                (sleep ?? Thread.Sleep)(RetryDelayMs);
+            }
         }
     }
 
     private sealed record BridgeState(bool? Enabled, DateTime UpdatedAt, string UpdatedBy);
 
-    private sealed class Subscription(SharedBridgeState bridge, Action<bool> onExternalChange) : IDisposable
+    /// <summary>
+    /// Watches the file and calls the listener (on a timer thread, outside any lock) once changes settle. A watcher
+    /// error (buffer overflow, the folder deleted) restarts the watcher after a short backoff and then reads once, so
+    /// a lost event never ends Task-Focus sync for the session. Internal for tests.
+    /// </summary>
+    internal sealed class Subscription(SharedBridgeState bridge, Action<bool> onExternalChange) : IDisposable
     {
         private const int DebounceMs = 150;
+        internal const int FirstRestartDelayMs = 250;
+        private const int MaxRestartDelayMs = 30_000;
         private readonly object _gate = new();
         private FileSystemWatcher? _watcher;
         private Timer? _timer;
+        private Timer? _restartTimer;
+        private int _restartDelayMs = FirstRestartDelayMs;
         private long _readAt;
         private bool _disposed;
 
         public void Start()
         {
+            _timer = new Timer(Read, null, Timeout.Infinite, Timeout.Infinite);
+            _restartTimer = new Timer(Restart, null, Timeout.Infinite, Timeout.Infinite);
+            var watcher = CreateWatcher();
+            lock (_gate)
+            {
+                if (!_disposed) { _watcher = watcher; return; }
+            }
+            watcher.Dispose();
+        }
+
+        private FileSystemWatcher CreateWatcher()
+        {
             var directory = Path.GetDirectoryName(bridge._path)!;
             Directory.CreateDirectory(directory);
-            _timer = new Timer(Read, null, Timeout.Infinite, Timeout.Infinite);
-            _watcher = new FileSystemWatcher(directory, Path.GetFileName(bridge._path))
+            var watcher = new FileSystemWatcher(directory, Path.GetFileName(bridge._path))
             {
                 NotifyFilter = NotifyFilters.FileName | NotifyFilters.LastWrite | NotifyFilters.Size,
             };
-            _watcher.Changed += ScheduleRead;
-            _watcher.Created += ScheduleRead;
-            _watcher.Renamed += ScheduleRead;
-            _watcher.EnableRaisingEvents = true;
+            try
+            {
+                watcher.Changed += ScheduleRead;
+                watcher.Created += ScheduleRead;
+                watcher.Renamed += ScheduleRead;
+                watcher.Error += OnWatcherError;
+                watcher.EnableRaisingEvents = true;
+                return watcher;
+            }
+            catch
+            {
+                watcher.Dispose();
+                throw;
+            }
         }
 
-        private void ScheduleRead(object sender, FileSystemEventArgs e)
+        private void ScheduleRead(object sender, FileSystemEventArgs e) => ScheduleRead();
+
+        private void ScheduleRead()
         {
             lock (_gate)
             {
@@ -132,6 +168,61 @@ public sealed class SharedBridgeState
                 _readAt = Environment.TickCount64 + DebounceMs;
                 _timer!.Change(DebounceMs, Timeout.Infinite);
             }
+        }
+
+        private void OnWatcherError(object sender, ErrorEventArgs e) => OnWatcherError(e.GetException());
+
+        /// <summary>The watcher failed (its events may be lost): restart it after the current backoff.</summary>
+        internal void OnWatcherError(Exception error)
+        {
+            lock (_gate)
+            {
+                if (_disposed) return;
+                UiLog.Error("focus bridge: watcher failed, restarting", error);
+                _restartTimer!.Change(_restartDelayMs, Timeout.Infinite);
+            }
+        }
+
+        private void Restart(object? state)
+        {
+            FileSystemWatcher? old;
+            lock (_gate)
+            {
+                if (_disposed) return;
+                old = _watcher;
+                _watcher = null;
+            }
+            old?.Dispose(); // outside the lock: its handlers take it
+
+            FileSystemWatcher watcher;
+            try { watcher = CreateWatcher(); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+            {
+                lock (_gate)
+                {
+                    if (_disposed) return;
+                    UiLog.Error("focus bridge: restart watcher", ex);
+                    _restartDelayMs = Math.Min(_restartDelayMs * 2, MaxRestartDelayMs);
+                    _restartTimer!.Change(_restartDelayMs, Timeout.Infinite);
+                }
+                return;
+            }
+
+            var adopted = false;
+            FileSystemWatcher? replaced = null;
+            lock (_gate)
+            {
+                if (!_disposed)
+                {
+                    replaced = _watcher;
+                    _watcher = watcher;
+                    _restartDelayMs = FirstRestartDelayMs;
+                    adopted = true;
+                }
+            }
+            replaced?.Dispose();
+            if (!adopted) { watcher.Dispose(); return; }
+            ScheduleRead(); // a change may have been missed while the watcher was down
         }
 
         private void Read(object? state)
@@ -145,19 +236,33 @@ public sealed class SharedBridgeState
                     _timer!.Change(remaining, Timeout.Infinite);
                     return;
                 }
-                if (bridge.TryRead(out var enabled)) onExternalChange(enabled);
+            }
+            // Outside the lock: a listener may take its own locks or dispose this subscription.
+            if (!bridge.TryRead(out var enabled)) return;
+            lock (_gate)
+            {
+                if (_disposed) return;
+            }
+            try { onExternalChange(enabled); }
+            catch (Exception ex) // a timer thread: an escaping exception would end the process
+            {
+                UiLog.Error("focus bridge: apply external change", ex);
             }
         }
 
         public void Dispose()
         {
+            FileSystemWatcher? watcher;
             lock (_gate)
             {
                 if (_disposed) return;
                 _disposed = true;
+                watcher = _watcher;
+                _watcher = null;
             }
-            _watcher?.Dispose();
+            watcher?.Dispose();
             _timer?.Dispose();
+            _restartTimer?.Dispose();
         }
     }
 }

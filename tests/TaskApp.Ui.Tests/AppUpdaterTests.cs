@@ -15,6 +15,10 @@ public sealed class AppUpdaterTests : IDisposable
     private const string SumsUrl = "https://github.com/raskinbobbies/task-app/releases/download/v0.1.0-preview.14/SHA256SUMS.txt";
 
     [Fact]
+    public void Releases_api_url_asks_for_100_releases_so_newer_ones_past_30_are_never_missed() =>
+        Assert.EndsWith("releases?per_page=100", GitHubReleaseUpdater.ReleasesApiUrl);
+
+    [Fact]
     public void ReleaseVersion_orders_prereleases_and_stable_versions_correctly()
     {
         var tags = new[] { "v0.1.0-preview.9", "v0.1.0-preview.10", "v0.1.0-preview.13", "v0.1.0-preview.14", "v0.1.0-preview.99", "v0.1.0", "v0.2.0-preview.1", "v0.2.0" };

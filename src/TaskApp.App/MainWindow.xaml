@@ -184,6 +184,20 @@
                     </StackPanel>
                 </ScrollViewer>
                 <StackPanel Grid.Row="1">
+                    <Button x:Name="NavUpdateBanner" Style="{StaticResource Nav.Item}" Click="OnNavUpdateBanner" Visibility="Collapsed"
+                            AutomationProperties.AutomationId="Nav.UpdateBanner" AutomationProperties.Name="Update available">
+                        <Border Background="{DynamicResource Brush.AccentSoft}" BorderBrush="{DynamicResource Brush.AccentBorder}" BorderThickness="1"
+                                CornerRadius="10" Padding="10,6">
+                            <StackPanel>
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Text="&#x2191;" Foreground="{DynamicResource Brush.Accent}" FontWeight="SemiBold" Margin="0,0,5,0" VerticalAlignment="Center"/>
+                                    <TextBlock Text="Update available" Foreground="{DynamicResource Brush.Accent}" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                                </StackPanel>
+                                <TextBlock x:Name="NavUpdateVersion" Foreground="{DynamicResource Brush.Accent}" FontSize="{DynamicResource Font.Caption}"
+                                           TextTrimming="CharacterEllipsis" Margin="0,1,0,0"/>
+                            </StackPanel>
+                        </Border>
+                    </Button>
                     <Border Style="{StaticResource Nav.Divider}"/>
                     <Button x:Name="NavAddTask" Style="{StaticResource Nav.Item}" Click="OnNavAddTask"
                             ToolTip="Ctrl+Alt+Space" AutomationProperties.AutomationId="Nav.AddTask" AutomationProperties.Name="Add task">
@@ -197,8 +211,9 @@
                         <DockPanel>
                             <ui:Icon DockPanel.Dock="Left" Data="{StaticResource Icon.Settings}" Size="16" Margin="0,0,10,0" VerticalAlignment="Center"/>
                             <Border x:Name="NavSettingsUpdateBadge" DockPanel.Dock="Right" Style="{StaticResource Nav.Badge}"
+                                    Background="{DynamicResource Brush.AccentSoft}" BorderBrush="{DynamicResource Brush.AccentBorder}" BorderThickness="1"
                                     AutomationProperties.AutomationId="Nav.Settings.UpdateBadge">
-                                <TextBlock Text="Update" Style="{StaticResource Nav.BadgeText}"/>
+                                <TextBlock Text="Update" Style="{StaticResource Nav.BadgeText}" Foreground="{DynamicResource Brush.Accent}"/>
                             </Border>
                             <TextBlock Text="Settings" VerticalAlignment="Center" TextWrapping="Wrap"/>
                         </DockPanel>

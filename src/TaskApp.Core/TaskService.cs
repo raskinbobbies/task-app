@@ -82,6 +82,9 @@ public sealed partial class TaskService(TaskStore store, CoreOptions options, Ti
     /// <summary>The clock this service uses for all timestamps and snooze/morning calculations.</summary>
     public TimeProvider Clock => clock;
 
+    /// <summary>Runs <paramref name="work"/> under the store lock in one transaction.</summary>
+    public T Atomic<T>(Func<T> work) => store.Atomic(work);
+
     /// <summary>Setting it updates the owner contact when the owner's name, aliases or addresses changed.</summary>
     public CoreOptions Options
     {

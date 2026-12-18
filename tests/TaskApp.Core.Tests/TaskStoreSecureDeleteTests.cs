@@ -178,7 +178,14 @@ public sealed class TaskStoreSecureDeleteTests : IDisposable
 
         using (var store = TaskStore.Open(_path, _ => 2 * size - 1))
             Assert.Null(store.MigrationNote);
-        Assert.Equal(before, File.ReadAllBytes(_path));
+        Assert.True(FileHas(Secret));
+        Assert.Equal(size, new FileInfo(_path).Length);
+
+        // Once WAL is enabled, another open without room leaves the file byte-identical.
+        var afterWal = File.ReadAllBytes(_path);
+        using (var store = TaskStore.Open(_path, _ => 2 * size - 1))
+            Assert.Null(store.MigrationNote);
+        Assert.Equal(afterWal, File.ReadAllBytes(_path));
 
         using (var store = TaskStore.Open(_path, _ => 2 * size))
             Assert.StartsWith("free space wiped in ", store.MigrationNote);

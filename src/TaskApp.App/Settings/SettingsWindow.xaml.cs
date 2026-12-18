@@ -69,6 +69,9 @@ public partial class SettingsWindow : Window
         }, DispatcherPriority.Background);
     }
 
+    /// <summary>Opens on the Updates tab (the sidebar's "Update available" pill).</summary>
+    public void ShowUpdates() => _vm.SelectedTab = SettingsTab.UpdatesAndSetup;
+
     /// <summary>Opens Categories and focuses the New category box ("Manage categories…").</summary>
     public void ShowCategories()
     {

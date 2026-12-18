@@ -30,29 +30,34 @@ public sealed class OutlookMailOpener : IMailOpener
     private const string PrMessageFlags = "http://schemas.microsoft.com/mapi/proptag/0x0E070003";
     private const string PrParentEntryId = "http://schemas.microsoft.com/mapi/proptag/0x0E090102";
     private const int MsgFlagUnsent = 0x08;
-    private static readonly string[] ExtraTableColumns = ["ReceivedTime", "SentOn", "StoreID", PrDeliveryTime, PrMessageFlags, PrParentEntryId];
+    private static readonly string[] ExtraTableColumns = ["ReceivedTime", "SentOn", "StoreID", "SenderName", PrDeliveryTime, PrMessageFlags, PrParentEntryId];
     private static readonly string[] PrimaryDateColumns = ["ReceivedTime", PrDeliveryTime, "SentOn"];
     private static readonly string[] FallbackDateColumns = ["CreationTime", "LastModificationTime"];
-    private readonly Func<Func<object, CancellationToken, MailOpenResult>, CancellationToken, TimeSpan, Task<MailOpenResult>> _run;
+    private readonly Func<Func<object, CancellationToken, MailOpenResult>, CancellationToken, TimeSpan, bool, Task<MailOpenResult>> _run;
     private readonly Action _allowForeground;
     private readonly TimeSpan _timeout;
     private readonly Action<string> _log; // the app log: HRESULTs and error types only, never mail data
     private readonly TimeZoneInfo _zone;
 
     public OutlookMailOpener(OutlookConnection outlook, TimeSpan? timeout = null, Action<string>? log = null, TimeZoneInfo? zone = null)
-        : this((work, ct, limit) => outlook.InvokeAsync((app, token) => work((object)app, token), ct, limit, urgent: true), AllowForeground, timeout, log, zone)
+        : this((work, ct, limit, urgent) => outlook.InvokeAsync((app, token) => work((object)app, token), ct, limit, urgent), AllowForeground, timeout, log, zone)
     {
     }
 
     /// <summary>For tests: <paramref name="run"/> stands in for the Outlook thread (it gets the work, the token and the limit).</summary>
     public OutlookMailOpener(Func<Func<object, MailOpenResult>, CancellationToken, TimeSpan, Task<MailOpenResult>> run,
         Action? allowForeground = null, TimeSpan? timeout = null, Action<string>? log = null, TimeZoneInfo? zone = null)
-        : this((work, ct, limit) => run(app => work(app, ct), ct, limit), allowForeground, timeout, log, zone)
+        : this((work, ct, limit, _) => run(app => work(app, ct), ct, limit), allowForeground, timeout, log, zone)
     {
     }
 
-    private OutlookMailOpener(Func<Func<object, CancellationToken, MailOpenResult>, CancellationToken, TimeSpan, Task<MailOpenResult>> run,
-        Action? allowForeground, TimeSpan? timeout, Action<string>? log, TimeZoneInfo? zone)
+    /// <summary>
+    /// For tests: <paramref name="run"/> stands in for <see cref="OutlookConnection.InvokeAsync{T}(Func{dynamic, CancellationToken, T}, CancellationToken, TimeSpan?, bool)"/>:
+    /// it gets the work, the caller's token, the limit and whether the call is urgent, and passes the work its own token
+    /// (the connection's fires on timeout too).
+    /// </summary>
+    internal OutlookMailOpener(Func<Func<object, CancellationToken, MailOpenResult>, CancellationToken, TimeSpan, bool, Task<MailOpenResult>> run,
+        Action? allowForeground, TimeSpan? timeout = null, Action<string>? log = null, TimeZoneInfo? zone = null)
     {
         _run = run;
         _allowForeground = allowForeground ?? (() => { });
@@ -62,10 +67,46 @@ public sealed class OutlookMailOpener : IMailOpener
     }
 
     public Task<MailOpenResult> OpenAsync(string entryId, CancellationToken cancellationToken) =>
-        RunOpenAsync(entryId, (app, _) => Display(app, entryId), "outlook open", cancellationToken);
+        RunOpenAsync(entryId, (app, ct) => Display(app, entryId, ct), "outlook open", cancellationToken);
 
     public Task<MailOpenResult> OpenLatestInThreadAsync(string entryId, CancellationToken cancellationToken) =>
         RunOpenAsync(entryId, (app, ct) => DisplayLatest(app, entryId, ct), "outlook open latest", cancellationToken);
+
+    /// <summary>Opens a thread mail in the store it was read from (it may be filed in another store or folder).</summary>
+    public Task<MailOpenResult> OpenAsync(string entryId, string? storeId, CancellationToken cancellationToken) =>
+        string.IsNullOrWhiteSpace(storeId)
+            ? OpenAsync(entryId, cancellationToken)
+            : RunOpenAsync(entryId, (app, ct) => DisplayIn(app, entryId, storeId, ct), "outlook open in store", cancellationToken);
+
+    /// <summary>
+    /// The mails of <paramref name="entryId"/>'s conversation, oldest first: sender, subject, time and where it is, never
+    /// a body. When Outlook's conversation knows no other mail, the Inbox (with its subfolders, bounded) and Sent Items
+    /// are searched by conversation id. Empty when Outlook is closed, slow or the thread can't be read; throws only for
+    /// the caller's own cancellation. Queued as normal (not urgent) work: a walk over several folders must never run
+    /// inside a long mail read's <see cref="OutlookConnection.Yield"/>, where it would starve that read and could reset
+    /// the connection under it. Only the owner's click to open a mail is urgent.
+    /// </summary>
+    public async Task<IReadOnlyList<ThreadEmail>> GetThreadEmailsAsync(string entryId, CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(entryId)) return [];
+        IReadOnlyList<ThreadEmail> found = [];
+        try
+        {
+            await _run((app, ct) =>
+            {
+                found = ReadThread(app, entryId, ct);
+                return MailOpenResult.Opened;
+            }, cancellationToken, _timeout, false).ConfigureAwait(false);
+            return found;
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
+        catch (OutlookUnavailableException) { return []; }
+        catch (Exception e)
+        {
+            Log($"outlook thread mails: failed ({e.GetType().Name})");
+            return [];
+        }
+    }
 
     private async Task<MailOpenResult> RunOpenAsync(string entryId, Func<object, CancellationToken, MailOpenResult> work, string label, CancellationToken cancellationToken)
     {
@@ -75,7 +116,7 @@ public sealed class OutlookMailOpener : IMailOpener
             try { _allowForeground(); } // now, while the click still gives Task the foreground, not after the queue
             catch (Exception e) when (e is not OperationCanceledException) { } // only a raised window is lost
             // Urgent: runs between the items of a long mail read instead of behind it.
-            return await _run(work, cancellationToken, _timeout).ConfigureAwait(false);
+            return await _run(work, cancellationToken, _timeout, true).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
         catch (OutlookUnavailableException e)
@@ -90,7 +131,7 @@ public sealed class OutlookMailOpener : IMailOpener
     }
 
     /// <summary>STA thread only.</summary>
-    private MailOpenResult Display(dynamic app, string entryId)
+    private MailOpenResult Display(dynamic app, string entryId, CancellationToken cancellationToken)
     {
         object? ns = null, item = null;
         try
@@ -105,7 +146,48 @@ public sealed class OutlookMailOpener : IMailOpener
                 return result;
             }
             if (item is null) return MailOpenResult.NotFound;
-            return ShowItem(item);
+            return ShowItem(item, cancellationToken);
+        }
+        finally { Com.Release(item); Com.Release(ns); }
+    }
+
+    /// <summary>STA thread only: the store's copy first, then the bare id (classified as <see cref="Display"/> does).</summary>
+    private MailOpenResult DisplayIn(dynamic app, string entryId, string storeId, CancellationToken cancellationToken)
+    {
+        object? ns = null, item = null;
+        try
+        {
+            ns = app.GetNamespace("MAPI");
+            try { item = ((dynamic)ns!).GetItemFromID(entryId, storeId); }
+            catch (Exception e) when (Com.IsLookupError(e) || e is RuntimeBinderException or MissingMemberException) { item = null; }
+            if (item is not null) return ShowItem(item, cancellationToken);
+        }
+        finally { Com.Release(item); Com.Release(ns); }
+        return Display(app, entryId, cancellationToken);
+    }
+
+    /// <summary>STA thread only: the thread's mails (see <see cref="GetThreadEmailsAsync"/>).</summary>
+    private IReadOnlyList<ThreadEmail> ReadThread(dynamic app, string entryId, CancellationToken cancellationToken)
+    {
+        object? ns = null, item = null;
+        try
+        {
+            ns = app.GetNamespace("MAPI");
+            try { item = ((dynamic)ns!).GetItemFromID(entryId); }
+            catch (Exception e) when (Com.IsLookupError(e)) { return []; }
+            if (item is null) return [];
+
+            var deletedItemsEntryId = TryGetDefaultFolderEntryId(ns!, OlFolderDeletedItems);
+            var sentItemsEntryId = TryGetDefaultFolderEntryId(ns!, OlFolderSentMail);
+            var conv = ReadConversation(item, cancellationToken);
+            var all = new List<ThreadCandidate>(conv.Rows);
+            if (conv.RowCount <= 1 && TryGetMember(() => ((dynamic)item).ConversationID) is string conversationId
+                && !string.IsNullOrWhiteSpace(conversationId))
+                all.AddRange(ReadByConversationId(ns!, conversationId, cancellationToken).Rows);
+
+            var emails = ThreadSelection.Emails(all, deletedItemsEntryId, sentItemsEntryId);
+            Log($"outlook thread mails: rows={conv.RowCount} mails={emails.Count}");
+            return emails;
         }
         finally { Com.Release(item); Com.Release(ns); }
     }
@@ -141,16 +223,21 @@ public sealed class OutlookMailOpener : IMailOpener
             }
 
             Log($"outlook open latest: rows={latest.RowCount} switched={target != item} fallback={fellBack}");
-            return ShowItem(target);
+            return ShowItem(target, cancellationToken);
         }
         finally { Com.Release(latestItem); Com.Release(item); Com.Release(ns); }
     }
 
-    private static MailOpenResult ShowItem(object item)
+    /// <summary>
+    /// STA thread only. Checks the token last thing before <c>Display</c>: an open that already timed out (and told the
+    /// owner so) must not pop up a window afterwards.
+    /// </summary>
+    private static MailOpenResult ShowItem(object item, CancellationToken cancellationToken)
     {
         object? inspector = null;
         try
         {
+            cancellationToken.ThrowIfCancellationRequested();
             ((dynamic)item).Display(false); // modeless: returns at once
             try
             {
@@ -183,14 +270,14 @@ public sealed class OutlookMailOpener : IMailOpener
 
     private LatestMatch FindLatestEntryId(object ns, object item, CancellationToken cancellationToken)
     {
-        var deletedItemsEntryId = TryGetDeletedItemsEntryId(ns);
-        var convMatch = FindLatestFromConversation(item, deletedItemsEntryId, cancellationToken);
+        var deletedItemsEntryId = TryGetDefaultFolderEntryId(ns, OlFolderDeletedItems);
+        var convMatch = Pick(ReadConversation(item, cancellationToken), deletedItemsEntryId);
         if (convMatch.RowCount > 1) return convMatch;
 
         var conversationId = TryGetMember(() => ((dynamic)item).ConversationID) as string;
         if (string.IsNullOrWhiteSpace(conversationId)) return convMatch;
 
-        var folderMatch = FindLatestByConversationId(ns, conversationId, deletedItemsEntryId, cancellationToken);
+        var folderMatch = Pick(ReadByConversationId(ns, conversationId, cancellationToken), deletedItemsEntryId);
         if (folderMatch.RowCount == 0) return convMatch;
 
         var totalRows = convMatch.RowCount + folderMatch.RowCount;
@@ -210,20 +297,31 @@ public sealed class OutlookMailOpener : IMailOpener
             : new LatestMatch(null, null, DateTime.MinValue, totalRows);
     }
 
-    private LatestMatch FindLatestFromConversation(object item, string? deletedItemsEntryId, CancellationToken cancellationToken)
+    private static LatestMatch Pick(ThreadRead read, string? deletedItemsEntryId) =>
+        ThreadSelection.Latest(read.Rows, deletedItemsEntryId) is { } best
+            ? new LatestMatch(best.EntryId, best.StoreId, best.Timestamp, read.RowCount)
+            : new LatestMatch(null, null, DateTime.MinValue, read.RowCount);
+
+    /// <summary>What one or more tables gave: the rows kept and how many were read (skipped ones too).</summary>
+    private sealed record ThreadRead(List<ThreadCandidate> Rows, int RowCount)
+    {
+        public static ThreadRead Empty => new([], 0);
+    }
+
+    private ThreadRead ReadConversation(object item, CancellationToken cancellationToken)
     {
         object? conv = null, table = null;
         try
         {
             try { conv = ((dynamic)item).GetConversation(); }
-            catch (COMException e) when (!Com.IsFatal(e)) { return default; }
-            if (conv is null) return default;
+            catch (COMException e) when (!Com.IsFatal(e)) { return ThreadRead.Empty; }
+            if (conv is null) return ThreadRead.Empty;
 
             try { table = ((dynamic)conv).GetTable(); }
-            catch (COMException e) when (!Com.IsFatal(e)) { return default; }
-            if (table is null) return default;
+            catch (COMException e) when (!Com.IsFatal(e)) { return ThreadRead.Empty; }
+            if (table is null) return ThreadRead.Empty;
 
-            return ReadLatestFromTable(table, deletedItemsEntryId, defaultStoreId: null, cancellationToken);
+            return ReadTable(table, defaultStoreId: null, fromSent: false, cancellationToken);
         }
         finally
         {
@@ -232,49 +330,92 @@ public sealed class OutlookMailOpener : IMailOpener
         }
     }
 
-    private LatestMatch FindLatestByConversationId(object ns, string conversationId, string? deletedItemsEntryId, CancellationToken cancellationToken)
+    /// <summary>
+    /// The conversation's mails by <c>[ConversationID]</c>: the Inbox, then its subfolders (breadth first, bounded by
+    /// <see cref="ThreadSelection.MaxSubfolderDepth"/> and <see cref="ThreadSelection.MaxSubfolders"/>), then Sent Items.
+    /// </summary>
+    private ThreadRead ReadByConversationId(object ns, string conversationId, CancellationToken cancellationToken)
     {
         var filter = BuildConversationFilter(conversationId);
-        var inbox = FindLatestFromFolder(ns, OlFolderInbox, filter, deletedItemsEntryId, cancellationToken);
-        var sent = FindLatestFromFolder(ns, OlFolderSentMail, filter, deletedItemsEntryId, cancellationToken);
-        var totalRows = inbox.RowCount + sent.RowCount;
+        var rows = new List<ThreadCandidate>();
+        var count = 0;
+        void Add(ThreadRead read)
+        {
+            rows.AddRange(read.Rows);
+            count += read.RowCount;
+        }
 
-        if (string.IsNullOrEmpty(inbox.EntryId))
-            return sent with { RowCount = totalRows };
-        if (string.IsNullOrEmpty(sent.EntryId))
-            return inbox with { RowCount = totalRows };
-
-        return sent.Timestamp > inbox.Timestamp
-            ? sent with { RowCount = totalRows }
-            : inbox with { RowCount = totalRows };
-    }
-
-    private LatestMatch FindLatestFromFolder(object ns, int folderType, string filter, string? deletedItemsEntryId, CancellationToken cancellationToken)
-    {
-        object? folder = null, table = null;
+        object? inbox = null;
         try
         {
-            try { folder = ((dynamic)ns).GetDefaultFolder(folderType); }
-            catch (Exception e) when (IsRowLookupError(e)) { return default; }
-            if (folder is null) return default;
+            inbox = TryGetDefaultFolder(ns, OlFolderInbox);
+            if (inbox is not null)
+            {
+                Add(ReadFolder(inbox, filter, fromSent: false, cancellationToken));
+                ThreadSelection.Walk(inbox, ListSubfolders, folder => Add(ReadFolder(folder, filter, fromSent: false, cancellationToken)),
+                    Com.Release, ThreadSelection.MaxSubfolderDepth, ThreadSelection.MaxSubfolders, cancellationToken);
+            }
+        }
+        finally { Com.Release(inbox); }
 
+        object? sent = null;
+        try
+        {
+            sent = TryGetDefaultFolder(ns, OlFolderSentMail);
+            if (sent is not null) Add(ReadFolder(sent, filter, fromSent: true, cancellationToken));
+        }
+        finally { Com.Release(sent); }
+
+        return new ThreadRead(rows, count);
+    }
+
+    private static object? TryGetDefaultFolder(object ns, int folderType)
+    {
+        try { return ((dynamic)ns).GetDefaultFolder(folderType); }
+        catch (Exception e) when (IsRowLookupError(e)) { return null; }
+    }
+
+    /// <summary>A folder's direct subfolders (at most <see cref="ThreadSelection.MaxSubfolders"/>); empty when they can't be read.</summary>
+    private static IReadOnlyList<object> ListSubfolders(object folder)
+    {
+        var list = new List<object>();
+        object? children = null;
+        try
+        {
+            children = ((dynamic)folder).Folders;
+            if (children is null) return list;
+            var count = AsInt(TryGetMember(() => ((dynamic)children).Count)) ?? 0;
+            for (var i = 1; i <= count && list.Count < ThreadSelection.MaxSubfolders; i++)
+            {
+                object? child = null;
+                try { child = ((dynamic)children).Item(i); }
+                catch (Exception e) when (IsRowLookupError(e)) { child = null; }
+                if (child is not null) list.Add(child);
+            }
+        }
+        catch (Exception e) when (IsRowLookupError(e)) { }
+        finally { Com.Release(children); }
+        return list;
+    }
+
+    private ThreadRead ReadFolder(object folder, string filter, bool fromSent, CancellationToken cancellationToken)
+    {
+        object? table = null;
+        try
+        {
             var folderStoreId = TryGetMember(() => ((dynamic)folder).StoreID) as string;
             try { table = ((dynamic)folder).GetTable(filter); }
             catch (Exception e) when (IsRowLookupError(e)) { table = null; }
 
             if (table is not null)
-                return ReadLatestFromTable(table, deletedItemsEntryId, folderStoreId, cancellationToken);
+                return ReadTable(table, folderStoreId, fromSent, cancellationToken);
 
-            return ReadLatestFromRestrictedItems(folder, filter, folderStoreId, cancellationToken);
+            return ReadRestrictedItems(folder, filter, folderStoreId, fromSent, cancellationToken);
         }
-        finally
-        {
-            Com.Release(table);
-            Com.Release(folder);
-        }
+        finally { Com.Release(table); }
     }
 
-    private LatestMatch ReadLatestFromTable(object table, string? deletedItemsEntryId, string? defaultStoreId, CancellationToken cancellationToken)
+    private ThreadRead ReadTable(object table, string? defaultStoreId, bool fromSent, CancellationToken cancellationToken)
     {
         object? columns = null;
         var addedColumns = new List<object>(ExtraTableColumns.Length);
@@ -295,8 +436,7 @@ public sealed class OutlookMailOpener : IMailOpener
                 }
             }
 
-            string? bestId = null, bestStoreId = null;
-            var bestTime = DateTime.MinValue;
+            var rows = new List<ThreadCandidate>();
             var rowCount = 0;
             try
             {
@@ -311,34 +451,25 @@ public sealed class OutlookMailOpener : IMailOpener
                         rowCount++;
 
                         var messageClass = RowString(row, "MessageClass");
+                        // Cheap checks first: a meeting or a draft never needs its other columns read.
                         if (!string.IsNullOrEmpty(messageClass)
                             && !messageClass.StartsWith("IPM.Note", StringComparison.OrdinalIgnoreCase))
                             continue;
-
                         if (RowInt(row, PrMessageFlags) is { } flags && (flags & MsgFlagUnsent) != 0)
-                            continue;
-
-                        if (!string.IsNullOrEmpty(deletedItemsEntryId)
-                            && RowEntryId(row, PrParentEntryId, "ParentEntryID") is { } parentId
-                            && string.Equals(parentId, deletedItemsEntryId, StringComparison.OrdinalIgnoreCase))
                             continue;
 
                         var rowId = RowString(row, "EntryID");
                         if (string.IsNullOrWhiteSpace(rowId)) continue;
 
-                        var time = RowTimestamp(row);
-                        if (bestId is null || time > bestTime)
-                        {
-                            bestId = rowId;
-                            bestStoreId = RowString(row, "StoreID") ?? defaultStoreId;
-                            bestTime = time;
-                        }
+                        rows.Add(new ThreadCandidate(rowId, RowString(row, "StoreID") ?? defaultStoreId, RowTimestamp(row), messageClass,
+                            Unsent: false, ParentEntryId: RowEntryId(row, PrParentEntryId, "ParentEntryID"),
+                            Sender: RowString(row, "SenderName"), Subject: RowString(row, "Subject"), FromSentFolder: fromSent));
                     }
                     finally { Com.Release(row); }
                 }
             }
             catch (COMException e) when (!Com.IsFatal(e)) { }
-            return new LatestMatch(bestId, bestStoreId, bestTime, rowCount);
+            return new ThreadRead(rows, rowCount);
         }
         finally
         {
@@ -347,7 +478,7 @@ public sealed class OutlookMailOpener : IMailOpener
         }
     }
 
-    private LatestMatch ReadLatestFromRestrictedItems(object folder, string filter, string? defaultStoreId, CancellationToken cancellationToken)
+    private ThreadRead ReadRestrictedItems(object folder, string filter, string? defaultStoreId, bool fromSent, CancellationToken cancellationToken)
     {
         object? items = null, restricted = null, cur = null;
         try
@@ -355,15 +486,14 @@ public sealed class OutlookMailOpener : IMailOpener
             try
             {
                 items = ((dynamic)folder).Items;
-                if (items is null) return default;
+                if (items is null) return ThreadRead.Empty;
                 restricted = ((dynamic)items).Restrict(filter);
-                if (restricted is null) return default;
+                if (restricted is null) return ThreadRead.Empty;
                 cur = ((dynamic)restricted).GetFirst();
             }
-            catch (Exception e) when (IsRowLookupError(e)) { return default; }
+            catch (Exception e) when (IsRowLookupError(e)) { return ThreadRead.Empty; }
 
-            string? bestId = null, bestStoreId = null;
-            var bestTime = DateTime.MinValue;
+            var rows = new List<ThreadCandidate>();
             var rowCount = 0;
 
             while (cur is not null && rowCount < MaxFallbackItems)
@@ -379,13 +509,10 @@ public sealed class OutlookMailOpener : IMailOpener
                     var rowId = TryGetMember(() => ((dynamic)cur).EntryID) as string;
                     if (!string.IsNullOrWhiteSpace(rowId))
                     {
-                        var time = ItemTimestamp(cur);
-                        if (bestId is null || time > bestTime)
-                        {
-                            bestId = rowId;
-                            bestStoreId = TryGetMember(() => ((dynamic)cur).StoreID) as string ?? defaultStoreId;
-                            bestTime = time;
-                        }
+                        rows.Add(new ThreadCandidate(rowId, TryGetMember(() => ((dynamic)cur).StoreID) as string ?? defaultStoreId,
+                            ItemTimestamp(cur), messageClass,
+                            Sender: TryGetMember(() => ((dynamic)cur).SenderName) as string,
+                            Subject: TryGetMember(() => ((dynamic)cur).Subject) as string, FromSentFolder: fromSent));
                     }
                 }
 
@@ -396,7 +523,7 @@ public sealed class OutlookMailOpener : IMailOpener
                 cur = next;
             }
 
-            return new LatestMatch(bestId, bestStoreId, bestTime, rowCount);
+            return new ThreadRead(rows, rowCount);
         }
         finally
         {
@@ -409,12 +536,12 @@ public sealed class OutlookMailOpener : IMailOpener
     private static string BuildConversationFilter(string conversationId) =>
         $"[ConversationID] = '{conversationId.Replace("'", "''")}'";
 
-    private static string? TryGetDeletedItemsEntryId(object ns)
+    private static string? TryGetDefaultFolderEntryId(object ns, int folderType)
     {
         object? folder = null;
         try
         {
-            folder = ((dynamic)ns).GetDefaultFolder(OlFolderDeletedItems);
+            folder = ((dynamic)ns).GetDefaultFolder(folderType);
             return folder is null ? null : TryGetMember(() => ((dynamic)folder).EntryID) as string;
         }
         catch (Exception e) when (IsRowLookupError(e)) { return null; }

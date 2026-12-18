@@ -988,6 +988,130 @@ public sealed class FocusBridgeTests
         }
     }
 
+    [Fact]
+    public async Task Pipe_server_StopAsync_awaits_in_flight_request_and_times_out_when_stuck()
+    {
+        var clock = new FixedClock(new DateTimeOffset(2026, 12, 15, 10, 0, 0, TimeSpan.Zero));
+        var (store, core, _) = CreateStoreWithTask(clock, "Send Q3 numbers");
+        using var _ = store;
+
+        // 1. StopAsync stops accepting new connections and awaits the in-flight handler until it finishes.
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource<ViewNameSuggestion>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var suggester = new StubViewNameSuggester(async (_, _, _) =>
+        {
+            entered.TrySetResult();
+            return await release.Task;
+        });
+
+        var pipe = UniquePipe();
+        using var server = new FocusPipeServer(
+            pipe, core, clock, f => Task.FromResult(f()), _ => false, () => false, _ => { },
+            viewNameSuggester: suggester,
+            suggestTimeout: TimeSpan.FromSeconds(10));
+        server.Start();
+
+        var requestTask = SendJsonAsync(pipe, """{"v":1,"op":"suggest-view-name","titles":"Q3 Forecast.xlsx","auto":false}""");
+        await entered.Task.WaitAsync(TimeSpan.FromSeconds(2));
+
+        var stopTask = server.StopAsync(TimeSpan.FromSeconds(5));
+        await Task.Delay(50);
+        Assert.False(stopTask.IsCompleted);
+
+        // New connections are refused once StopAsync has started.
+        var opener = new FocusPipeOpener(pipe, connectTimeout: TimeSpan.FromMilliseconds(100));
+        Assert.Equal(WorkspaceOpenResult.NotRunning, await opener.OpenTaskAsync(Guid.NewGuid(), "Late", null, CancellationToken.None));
+
+        release.SetResult(new ViewNameSuggestion(ViewNameStatus.Ok, "Q3 Budget"));
+        Assert.True(await stopTask.WaitAsync(TimeSpan.FromSeconds(2)));
+        await requestTask.WaitAsync(TimeSpan.FromSeconds(2));
+
+        // Dispose is safe and idempotent after StopAsync.
+        server.Dispose();
+        server.Dispose();
+
+        // 2. StopAsync returns false when an in-flight handler does not finish within the bounded timeout.
+        var stuckEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var stuckRelease = new TaskCompletionSource<ViewNameSuggestion>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var stuckSuggester = new StubViewNameSuggester(async (_, _, _) =>
+        {
+            stuckEntered.TrySetResult();
+            return await stuckRelease.Task;
+        });
+
+        var stuckPipe = UniquePipe();
+        using var stuckServer = new FocusPipeServer(
+            stuckPipe, core, clock, f => Task.FromResult(f()), _ => false, () => false, _ => { },
+            viewNameSuggester: stuckSuggester,
+            suggestTimeout: TimeSpan.FromSeconds(10));
+        stuckServer.Start();
+
+        try
+        {
+            var stuckRequest = SendJsonAsync(stuckPipe, """{"v":1,"op":"suggest-view-name","titles":"Q3 Forecast.xlsx","auto":false}""");
+            await stuckEntered.Task.WaitAsync(TimeSpan.FromSeconds(2));
+
+            Assert.False(await stuckServer.StopAsync(TimeSpan.FromMilliseconds(100)));
+
+            stuckRelease.SetResult(new ViewNameSuggestion(ViewNameStatus.Ok, "Q3 Budget"));
+            Assert.True(await stuckServer.StopAsync(TimeSpan.FromSeconds(2)));
+            try { await stuckRequest.WaitAsync(TimeSpan.FromSeconds(2)); }
+            catch (Exception) { }
+        }
+        finally
+        {
+            stuckRelease.TrySetResult(new ViewNameSuggestion(ViewNameStatus.Ok, "Q3 Budget"));
+        }
+    }
+
+    [Fact]
+    public async Task Pipe_server_post_lock_deadline_rejects_timed_out_create_task_and_add_note()
+    {
+        var clock = new FixedClock(new DateTimeOffset(2026, 12, 15, 10, 0, 0, TimeSpan.Zero));
+        var (store, core, task) = CreateStoreWithTask(clock, "Existing task");
+        using var _ = store;
+
+        var pipe = UniquePipe();
+        using var server = new FocusPipeServer(
+            pipe, core, clock, f => Task.FromResult(f()), _ => false, () => false, _ => { },
+            connectionTimeout: TimeSpan.FromMilliseconds(150));
+        server.Start();
+
+        using var lockHeld = new ManualResetEventSlim();
+        using var releaseLock = new ManualResetEventSlim();
+        var blocker = Task.Run(() => store.Atomic(() =>
+        {
+            lockHeld.Set();
+            releaseLock.Wait(TimeSpan.FromSeconds(5));
+            return 0;
+        }));
+
+        try
+        {
+            Assert.True(lockHeld.Wait(TimeSpan.FromSeconds(2)));
+
+            // Send create-task and add-note while the store lock is held past connectionTimeout.
+            var createReply = SendJsonAsync(pipe, """{"v":1,"op":"create-task","title":"Should not be created","source":"web"}""");
+            var noteReply = SendJsonAsync(pipe, $$$"""{"v":1,"op":"add-note","task":"{{{task.Id:N}}}","text":"Should not be added"}""");
+
+            // Both requests time out without receiving an ok reply.
+            Assert.Null(await createReply.WaitAsync(TimeSpan.FromSeconds(2)));
+            Assert.Null(await noteReply.WaitAsync(TimeSpan.FromSeconds(2)));
+        }
+        finally
+        {
+            releaseLock.Set();
+        }
+
+        await blocker.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.True(core.WaitForPendingWork(TimeSpan.FromSeconds(2)));
+        Assert.True(await server.StopAsync(TimeSpan.FromSeconds(2)));
+
+        // Neither timed-out mutation took effect once the store lock was released.
+        Assert.Single(core.Service.AllTasks());
+        Assert.DoesNotContain(core.Service.History(task.Id), e => e.Kind == TaskEventKind.Comment);
+    }
+
     private sealed class StubViewNameSuggester(Func<IReadOnlyList<string>, bool, CancellationToken, Task<ViewNameSuggestion>> handler) : IViewNameSuggester
     {
         public Task<ViewNameSuggestion> SuggestAsync(IReadOnlyList<string> titles, bool auto, CancellationToken cancellationToken) =>

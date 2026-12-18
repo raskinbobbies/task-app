@@ -28,6 +28,7 @@ public sealed class OutlookConnection : IDisposable
     private readonly Thread _thread;
     private readonly bool _launchIfNotRunning;
     private readonly object _lifecycleGate = new();
+    private readonly OutlookProcessTracker _processes;
     private object? _app;
     private Action<dynamic>? _onAttached;
     private Action? _onDetaching;
@@ -46,6 +47,7 @@ public sealed class OutlookConnection : IDisposable
     {
         _launchIfNotRunning = launchIfNotRunning;
         Guard = new GuardGate(clock, autoDenyPolicy: AutoDenyPolicy);
+        _processes = new OutlookProcessTracker(OutlookProcessIds, clock);
         _thread = new Thread(Loop) { IsBackground = true, Name = "Outlook STA" };
         _thread.SetApartmentState(ApartmentState.STA);
         _thread.Start();
@@ -205,8 +207,10 @@ public sealed class OutlookConnection : IDisposable
 
     private object App()
     {
-        if (_app is not null && IsRunning("OUTLOOK")) return _app;
-        ResetApp(); // Outlook exited (or was never attached): drop the stale proxy and reattach.
+        if (_app is not null && _processes.StillAttached()) return _app;
+        // Outlook exited or restarted (another process id), or was never attached: drop the stale proxy and reattach,
+        // before the next call hits a dead proxy.
+        ResetApp();
         if (CheckBeforeAttach(_launchIfNotRunning) is { } stop)
             throw new OutlookUnavailableException(stop.Status, stop.Message);
         var type = Type.GetTypeFromProgID("Outlook.Application");
@@ -217,6 +221,7 @@ public sealed class OutlookConnection : IDisposable
                 "Couldn't attach to Outlook. Outlook and this app may be running at different privilege levels (one as administrator).", e);
         }
         if (_app is null) throw new OutlookUnavailableException(OutlookStatus.Failed, "Outlook returned no application object.");
+        _processes.Attached();
         Action<dynamic>? onAttached;
         lock (_lifecycleGate) onAttached = _onAttached;
         try { onAttached?.Invoke(_app); }
@@ -263,6 +268,14 @@ public sealed class OutlookConnection : IDisposable
         return processes.Length > 0;
     }
 
+    /// <summary>Classic Outlook's process ids; only lists processes.</summary>
+    private static int[] OutlookProcessIds()
+    {
+        var processes = Process.GetProcessesByName("OUTLOOK");
+        try { return Array.ConvertAll(processes, p => p.Id); }
+        finally { foreach (var p in processes) p.Dispose(); }
+    }
+
     private void ResetApp()
     {
         Action? onDetaching;
@@ -271,6 +284,7 @@ public sealed class OutlookConnection : IDisposable
         catch (Exception e) { Trace.TraceWarning($"Outlook detach hook failed: {e.Message}"); }
         Com.Release(_app);
         _app = null;
+        _processes.Detached();
     }
 
     internal static bool IsDisconnected(COMException e) =>

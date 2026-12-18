@@ -1157,15 +1157,27 @@ public sealed class SettingsViewModel : Observable, IDisposable
         }
     }
 
+    /// <summary>Longest one work-profile draft may take.</summary>
+    public static readonly TimeSpan WorkProfileDraftTimeout = TimeSpan.FromSeconds(45);
+
+    internal TimeSpan? DraftTimeoutOverride { get; set; } // tests only
+
+    private static void CancelQuietly(CancellationTokenSource? cts)
+    {
+        try { cts?.Cancel(); }
+        catch (ObjectDisposedException) { }
+    }
+
     public async Task DraftWorkProfileAsync()
     {
         if (!CanDraftWorkProfile) return;
         IsDraftingWorkProfile = true;
         WorkProfileDraftNote = null;
         WorkMemoryError = null;
-        _draftCts?.Cancel();
-        _draftCts?.Dispose();
-        var cts = _draftCts = new CancellationTokenSource();
+        var cts = new CancellationTokenSource(DraftTimeoutOverride ?? WorkProfileDraftTimeout);
+        var token = cts.Token;
+        // A newer draft cancels the older one; each call's finally disposes only its own CTS.
+        CancelQuietly(Interlocked.Exchange(ref _draftCts, cts));
         try
         {
             var (ownerContact, summaries) = await _core!.RunAsync(s =>
@@ -1186,8 +1198,8 @@ public sealed class SettingsViewModel : Observable, IDisposable
                 ownerContact?.Department,
                 summaries,
                 existingTopics);
-            var result = await Task.Run(() => _workProfileDrafter!.DraftAsync(input, cts.Token), cts.Token);
-            if (cts.IsCancellationRequested) return;
+            var result = await Task.Run(() => _workProfileDrafter!.DraftAsync(input, token), token);
+            if (token.IsCancellationRequested) return;
 
             if (result.Status == WorkProfileDraftStatus.Ok && result.HasContent)
             {
@@ -1211,6 +1223,12 @@ public sealed class SettingsViewModel : Observable, IDisposable
         }
         catch (OperationCanceledException)
         {
+            // Still the current draft and not closed: only the timeout can have cancelled it.
+            if (ReferenceEquals(_draftCts, cts))
+            {
+                ClearWorkProfileDraft();
+                WorkProfileDraftNote = WorkProfileDrafter.FailedMessage;
+            }
         }
         catch (Exception ex)
         {
@@ -1220,7 +1238,10 @@ public sealed class SettingsViewModel : Observable, IDisposable
         }
         finally
         {
-            IsDraftingWorkProfile = false;
+            var current = ReferenceEquals(Interlocked.CompareExchange(ref _draftCts, null, cts), cts);
+            cts.Dispose();
+            // A newer draft owns the spinner; a closed Settings has nothing left to update.
+            if (current) IsDraftingWorkProfile = false;
         }
     }
 
@@ -1411,9 +1432,8 @@ public sealed class SettingsViewModel : Observable, IDisposable
     /// <summary>Stops the save timer. Call <see cref="Flush"/> first to keep pending changes.</summary>
     public void Dispose()
     {
-        _draftCts?.Cancel();
-        _draftCts?.Dispose();
-        _draftCts = null;
+        // Cancel only: the running DraftWorkProfileAsync owns its CTS and disposes it in its finally.
+        CancelQuietly(Interlocked.Exchange(ref _draftCts, null));
         ReadOlder.Dispose();
         ModelButton?.Dispose();
         Updates.PropertyChanged -= OnUpdatesChanged;

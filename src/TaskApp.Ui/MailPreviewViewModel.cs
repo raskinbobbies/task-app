@@ -45,6 +45,7 @@ public sealed class MailPreviewViewModel : Observable, IDisposable
     private bool _missed;          // asked and got nothing: the quiet line shows
     private CancellationTokenSource? _limit;
     private CancellationTokenSource? _summaryLimit;
+    internal TimeSpan? OnDemandLimitOverride { get; set; } // tests only
     private bool _disposed;
 
     public MailPreviewViewModel(string what, TimeProvider? clock = null)
@@ -223,7 +224,7 @@ public sealed class MailPreviewViewModel : Observable, IDisposable
             Raise(nameof(SummaryNote));
             Raise(nameof(HasSummaryNote));
         }
-        var summaryLimit = _summaryLimit = new CancellationTokenSource(loadModelIfNeeded ? OnDemandSummaryLimit : SummaryLimit);
+        var summaryLimit = _summaryLimit = new CancellationTokenSource(OnDemandLimitOverride ?? (loadModelIfNeeded ? OnDemandSummaryLimit : SummaryLimit));
         var summaryToken = summaryLimit.Token;
         IsSummarizing = true;
         _ = FetchSummary();
@@ -234,12 +235,18 @@ public sealed class MailPreviewViewModel : Observable, IDisposable
             var timedOut = false;
             try
             {
-                raw = await Task.Run(async () =>
+                var task = Task.Run(async () =>
                 {
                     var resolved = subjectOf?.Invoke(mailId);
                     var subj = string.IsNullOrWhiteSpace(resolved) ? subject ?? string.Empty : resolved;
                     return await summarizer.SummarizeAsync(subj, sender, body, summaryToken, loadModelIfNeeded).ConfigureAwait(false);
                 }, summaryToken);
+                _ = task.ContinueWith(
+                    t => _ = t.Exception,
+                    CancellationToken.None,
+                    TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
+                    TaskScheduler.Default);
+                raw = await task.WaitAsync(summaryToken); // bounds the whole wait even if a cold model load ignores the token
             }
             catch (OperationCanceledException) { }
             catch (Exception ex) { UiLog.Info($"{_what} preview summary: failed ({ex.GetType().Name})"); }
@@ -250,21 +257,24 @@ public sealed class MailPreviewViewModel : Observable, IDisposable
             }
 
             if (_disposed || !ReferenceEquals(_summaryLimit, summaryLimit) || _for != taskId || _mailId != mailId) return;
-            if (!string.IsNullOrWhiteSpace(raw))
+            try
             {
-                var clean = raw.Trim();
-                CacheSummary(mailId, clean);
-                _summary = clean;
-                _summaryNote = null;
-                RaiseSummary();
+                if (!string.IsNullOrWhiteSpace(raw))
+                {
+                    var clean = raw.Trim();
+                    CacheSummary(mailId, clean);
+                    _summary = clean;
+                    _summaryNote = null;
+                    RaiseSummary();
+                }
+                else if (loadModelIfNeeded)
+                {
+                    _summaryNote = timedOut ? SummaryTimedOutNote : SummaryUnavailableNote;
+                    Raise(nameof(SummaryNote));
+                    Raise(nameof(HasSummaryNote));
+                }
             }
-            else if (loadModelIfNeeded)
-            {
-                _summaryNote = timedOut ? SummaryTimedOutNote : SummaryUnavailableNote;
-                Raise(nameof(SummaryNote));
-                Raise(nameof(HasSummaryNote));
-            }
-            IsSummarizing = false;
+            finally { IsSummarizing = false; }
         }
     }
 

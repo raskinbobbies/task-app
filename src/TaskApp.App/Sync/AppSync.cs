@@ -206,6 +206,20 @@ internal sealed class AppSync : IStatusActions, IMailOpener, IMailPreview, IMail
         return CheckOutlookBeforeOpen();
     }
 
+    /// <summary>Opens one thread mail in the store it was read from, with the same fallback as <see cref="OpenAsync(string, CancellationToken)"/>.</summary>
+    public Task<MailOpenResult> OpenAsync(string entryId, string? storeId, CancellationToken cancellationToken)
+    {
+        if (Volatile.Read(ref _outlook) is { } outlook) return new OutlookMailOpener(outlook, log: AppLog.Write).OpenAsync(entryId, storeId, cancellationToken);
+        return CheckOutlookBeforeOpen();
+    }
+
+    /// <summary>The task's Outlook conversation for the timeline, read live (never stored). Empty before Outlook is connected.</summary>
+    public Task<IReadOnlyList<ThreadEmail>> GetThreadEmailsAsync(string entryId, CancellationToken cancellationToken)
+    {
+        if (Volatile.Read(ref _outlook) is { } outlook) return new OutlookMailOpener(outlook, log: AppLog.Write).GetThreadEmailsAsync(entryId, cancellationToken);
+        return Task.FromResult<IReadOnlyList<ThreadEmail>>([]);
+    }
+
     private static Task<MailOpenResult> CheckOutlookBeforeOpen()
     {
         try

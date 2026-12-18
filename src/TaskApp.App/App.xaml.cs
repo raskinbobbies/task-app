@@ -43,6 +43,7 @@ public partial class App : Application
     private TaskStore? _store;
     private bool _storeTemporary;
     private NowViewModel? _now;
+    private TriageViewModel? _triage;
     private PlanViewModel? _plan;
     private IWorkspaceOpener? _focusOpener;
     private FocusPipeServer? _focusServer;
@@ -75,6 +76,8 @@ public partial class App : Application
     private GitHubReleaseUpdater? _updateClient;
     private UpdateViewModel? _updates;
     private IDisposable? _startupUpdateCheck;
+    private DispatcherTimer? _periodicUpdateCheck;
+    private static readonly TimeSpan UpdateCheckInterval = TimeSpan.FromHours(4);
     private readonly Dictionary<HotkeySlot, (string Text, int Id)> _hotkeyIds = [];
     /// <summary>Test switches (<c>--fake-mail</c>, <c>--fake-model</c>, and <c>TASK_NOW</c>); off unless TASK_DATA_DIR is set.</summary>
     private TestSeams _seams = TestSeams.None;
@@ -202,7 +205,7 @@ public partial class App : Application
             _main?.FlashTaskbar();
         };
         _now.TriageRequested += () => OpenScreen(Screen.Triage);
-        var triage = new TriageViewModel(core, Clock);
+        var triage = _triage = new TriageViewModel(core, Clock);
         var endOfDay = new EndOfDayViewModel(core, Clock);
         var allTasks = _allTasks = new AllTasksViewModel(core, () => _now.EnergyLow, Clock);
         var week = new WeekViewModel(core, Clock, workdays: () => (_rituals?.Settings ?? new RitualSettings()).Workdays);
@@ -316,6 +319,7 @@ public partial class App : Application
         _main.CopilotRequested += () => OpenScreen(Screen.Copilot);
         _main.CopilotPasteRequested += OpenCopilotAndPaste;
         _main.SettingsRequested += ShowSettings;
+        _main.UpdatesRequested += () => { ShowSettings(); _settings?.ShowUpdates(); };
         // The task page: from a Now menu item or an All tasks row. A change elsewhere refreshes it while it shows.
         var detail = _detailVm = new TaskDetailViewModel(core, Clock);
         detail.ManageCategoriesRequested += () => { ShowSettings(); _settings?.ShowCategories(); };
@@ -400,6 +404,14 @@ public partial class App : Application
                 if (!_quitting && _appSettings.CheckForUpdates)
                     _ = _updates.CheckQuietlyAsync();
             });
+            // Left open all day: look again every 4 hours (quietly) so a new release is still noticed.
+            _periodicUpdateCheck = new DispatcherTimer(DispatcherPriority.Background, Dispatcher) { Interval = UpdateCheckInterval };
+            _periodicUpdateCheck.Tick += (_, _) =>
+            {
+                if (!_quitting && _appSettings.CheckForUpdates)
+                    _ = _updates.CheckQuietlyAsync();
+            };
+            _periodicUpdateCheck.Start();
         }
     }
 
@@ -1138,16 +1150,28 @@ public partial class App : Application
 
     private async void OpenScreen(Screen screen)
     {
-        if (_main is null) return;
-        await _main.SwitchTo(screen);
-        _main.ShowAndActivate();
+        if (_quitting || _main is null) return;
+        try
+        {
+            await _main.SwitchTo(screen);
+            if (_quitting) return;
+            _main.ShowAndActivate();
+        }
+        catch (OperationCanceledException) { } // quitting: not an error
+        catch (Exception ex) { AppLog.Error($"open screen ({screen})", ex); }
     }
 
     private async void OpenCopilotAndPaste()
     {
-        if (_main is null) return;
-        await _main.OpenCopilotAndPasteAsync();
-        _main.ShowAndActivate();
+        if (_quitting || _main is null) return;
+        try
+        {
+            await _main.OpenCopilotAndPasteAsync();
+            if (_quitting) return;
+            _main.ShowAndActivate();
+        }
+        catch (OperationCanceledException) { } // quitting: not an error
+        catch (Exception ex) { AppLog.Error("open copilot and paste", ex); }
     }
 
     /// <summary>Quiet tray balloon when a background scan adds newly extracted triage items (never on startup,
@@ -1428,6 +1452,7 @@ public partial class App : Application
         // Stop answering launches first: OnExit runs only after the windows have closed, and an "open" handed over
         // in between would find no window to show (the launch then waits for this copy to close, see HandOver).
         _quitting = true;
+        _periodicUpdateCheck?.Stop();
         try { _instance?.StopListening(); }
         catch (Exception ex) { AppLog.Error("quit: stop listening", ex); }
         try { _focusServer?.Stop(); }
@@ -1539,8 +1564,19 @@ public partial class App : Application
         catch (Exception ex) { AppLog.Error("exit: stop listening", ex); }
         _sharedBridgeWatcher?.Dispose();
         _sharedBridgeWatcher = null;
-        try { _focusServer?.Dispose(); _focusServer = null; }
-        catch (Exception ex) { AppLog.Error("exit: stop focus pipe", ex); }
+        var focusServer = _focusServer;
+        _focusServer = null;
+        if (focusServer is not null)
+        {
+            try
+            {
+                var pipeLimit = ExitLimit(FocusPipeServer.DefaultStopTimeout);
+                if (!focusServer.StopAsync(pipeLimit).GetAwaiter().GetResult())
+                    AppLog.Write($"exit: focus pipe server was still stopping after {pipeLimit.TotalSeconds} s; closing anyway");
+            }
+            catch (Exception ex) { AppLog.Error("exit: stop focus pipe", ex); }
+            finally { focusServer.Dispose(); }
+        }
         if (!_sessionEnding && _appSettings.OpenFocusOnStart && _focusOpener is { } focusOpener && _now is { Focus: not FocusState.Idle, TopId: { } focusedId })
         {
             try
@@ -1568,6 +1604,8 @@ public partial class App : Application
             _readingTimer.Stop();
             _startupUpdateCheck?.Dispose();
             _startupUpdateCheck = null;
+            _periodicUpdateCheck?.Stop();
+            _periodicUpdateCheck = null;
             _updateClient?.Dispose();
             _updateClient = null;
             _hotkeys?.Dispose();
@@ -1579,19 +1617,31 @@ public partial class App : Application
             BusyActivity.Meter = null;
             // Stop sync first (it writes tasks), then release the model, the queue and Outlook's COM objects.
             _now?.Preview.Dispose();
+            _triage?.Dispose();
             _detailVm?.Preview.Dispose();
+            var syncStopped = true;
             try
             {
                 var limit = ExitLimit(ExitTimeouts.Sync);
                 if (_sync is not null && !_sync.StopAsync(ExitTimeouts.DrainFor(_sessionEnding)).AsTask().Wait(limit))
+                {
+                    syncStopped = false;
                     AppLog.Write($"exit: sync was still stopping after {limit.TotalSeconds} s; closing anyway");
+                }
             }
-            catch (Exception ex) { AppLog.Error("exit: sync stop", ex); }
+            catch (Exception ex)
+            {
+                syncStopped = false;
+                AppLog.Error("exit: sync stop", ex);
+            }
             // Let a capture that is still being saved finish before the store closes.
             var writes = ExitLimit(ExitTimeouts.PendingWrites);
             if (_core?.WaitForPendingWork(writes) == false)
                 AppLog.Write($"exit: a task write was still running after {writes.TotalSeconds} s; closing anyway");
-            _store?.Dispose();
+            if (syncStopped)
+                _store?.Dispose();
+            else
+                AppLog.Write("exit: skipping store dispose because background sync is still running");
         }
         catch (Exception ex) { AppLog.Error("exit", ex); }
         finally

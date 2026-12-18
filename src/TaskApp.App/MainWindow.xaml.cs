@@ -480,6 +480,8 @@ public partial class MainWindow : Window
     public event Action? CopilotRequested;
     public event Action? CopilotPasteRequested;
     public event Action? SettingsRequested;
+    /// <summary>The sidebar "Update available" pill: open Settings on the Updates tab.</summary>
+    public event Action? UpdatesRequested;
 
     public Screen Screen { get; private set; }
 
@@ -526,12 +528,15 @@ public partial class MainWindow : Window
         TaskbarItemInfo.Overlay = overlay;
     }
 
-    /// <summary>Shows or clears a quiet "Update" badge on the sidebar Settings item.</summary>
+    /// <summary>Shows or clears the cobalt "Update" badge on Settings and the "Update available" sidebar pill.</summary>
     public void SetUpdateAvailable(string? version)
     {
         var hasUpdate = !string.IsNullOrWhiteSpace(version);
         NavSettingsUpdateBadge.Visibility = hasUpdate ? Visibility.Visible : Visibility.Collapsed;
-        NavSettings.ToolTip = hasUpdate ? $"Update available: {version}" : null;
+        NavUpdateBanner.Visibility = hasUpdate ? Visibility.Visible : Visibility.Collapsed;
+        NavUpdateVersion.Text = hasUpdate ? version!.Trim() : "";
+        System.Windows.Automation.AutomationProperties.SetName(NavUpdateBanner, hasUpdate ? $"Update available: {version!.Trim()}" : "Update available");
+        NavSettings.ToolTip = hasUpdate ? $"Update available: {version!.Trim()}" : null;
     }
 
     private const uint FlashTray = 0x2, FlashUntilForeground = 0xC;

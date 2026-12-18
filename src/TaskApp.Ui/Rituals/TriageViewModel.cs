@@ -11,7 +11,7 @@ public enum TriageDecision { Keep, Snooze, Dismiss, NotForMe, Done }
 /// chore; the rest wait for tomorrow unless the owner chooses to keep going. Items that arrive mid-triage are appended.
 /// The finished screen stays until the owner closes it, so the last decision can still be undone.
 /// </summary>
-public sealed class TriageViewModel : Observable
+public sealed class TriageViewModel : Observable, IDisposable
 {
     public const int SittingSize = 5;
 
@@ -514,4 +514,6 @@ public sealed class TriageViewModel : Observable
             Raise(name);
         RaiseCommands();
     }
+
+    public void Dispose() => _mail.Dispose();
 }

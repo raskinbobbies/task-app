@@ -775,4 +775,72 @@ public class TaskStoreTests
 
         Assert.Equal(["e20"], store.OwnerRepliesIn("c1").Select(r => r.EntryId));
     }
+
+    [Fact]
+    public void File_backed_store_enables_wal_and_busy_timeout()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"taskapp-wal-{Guid.NewGuid():N}.db");
+        try
+        {
+            using (var store = TaskStore.Open(path))
+            {
+                Assert.Equal("wal", store.JournalMode, ignoreCase: true);
+                Assert.Equal(5000, store.BusyTimeoutMs);
+            }
+
+            // Reopening an already-WAL file keeps WAL and busy_timeout cleanly.
+            using (var reopened = TaskStore.Open(path))
+            {
+                Assert.Equal("wal", reopened.JournalMode, ignoreCase: true);
+                Assert.Equal(5000, reopened.BusyTimeoutMs);
+            }
+        }
+        finally
+        {
+            foreach (var p in Directory.GetFiles(Path.GetTempPath(), Path.GetFileName(path) + "*"))
+                File.Delete(p);
+        }
+    }
+
+    [Fact]
+    public void In_memory_store_sets_busy_timeout_and_skips_wal()
+    {
+        using var store = TaskStore.InMemory();
+        Assert.Equal(5000, store.BusyTimeoutMs);
+        Assert.Equal("memory", store.JournalMode, ignoreCase: true);
+    }
+
+    [Fact]
+    public async Task TryDispose_returns_false_within_timeout_when_lock_is_held_by_writer()
+    {
+        var store = TaskStore.InMemory();
+        using var entered = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+
+        var writer = Task.Run(() => store.Atomic(() =>
+        {
+            entered.Set();
+            release.Wait(TimeSpan.FromSeconds(5));
+            return 0;
+        }));
+
+        try
+        {
+            Assert.True(entered.Wait(TimeSpan.FromSeconds(2)));
+
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            var disposed = store.TryDispose(TimeSpan.FromMilliseconds(100));
+            sw.Stop();
+
+            Assert.False(disposed);
+            Assert.True(sw.Elapsed < TimeSpan.FromSeconds(1.5), $"TryDispose took {sw.Elapsed.TotalMilliseconds:F0} ms.");
+        }
+        finally
+        {
+            release.Set();
+        }
+
+        await writer.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.True(store.TryDispose(TimeSpan.FromSeconds(1)));
+    }
 }

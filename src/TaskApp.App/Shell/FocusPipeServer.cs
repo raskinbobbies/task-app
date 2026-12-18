@@ -31,6 +31,7 @@ public sealed class FocusPipeServer : IDisposable
     internal static readonly TimeSpan DefaultConnectionTimeout = TimeSpan.FromSeconds(2);
     internal static readonly TimeSpan DefaultDispatchTimeout = TimeSpan.FromSeconds(2);
     internal static readonly TimeSpan DefaultSuggestTimeout = TimeSpan.FromSeconds(10);
+    internal static readonly TimeSpan DefaultStopTimeout = TimeSpan.FromSeconds(2);
 
     private static readonly JsonDocumentOptions JsonOptions = new()
     {
@@ -56,6 +57,8 @@ public sealed class FocusPipeServer : IDisposable
     private readonly HashSet<Task> _active = [];
     private readonly CancellationTokenSource _stop = new();
     private int _started;
+    private int _stopped;
+    private Task? _listenTask;
 
     public FocusPipeServer(
         CoreGateway core,
@@ -104,12 +107,56 @@ public sealed class FocusPipeServer : IDisposable
 
     public void Start()
     {
+        if (Volatile.Read(ref _stopped) != 0) return;
         if (Interlocked.Exchange(ref _started, 1) != 0) return;
         var stop = _stop.Token;
-        _ = Task.Run(() => ListenLoopAsync(stop));
+        Volatile.Write(ref _listenTask, Task.Run(() => ListenLoopAsync(stop)));
     }
 
-    public void Stop() => _stop.Cancel();
+    public void Stop()
+    {
+        if (Interlocked.Exchange(ref _stopped, 1) == 0)
+            _stop.Cancel();
+    }
+
+    /// <summary>
+    /// Stops accepting new connections, cancels the server token, and waits up to <paramref name="timeout"/>
+    /// for the listener and any in-flight connection handlers to finish. Returns true if all work drained in time.
+    /// </summary>
+    public async Task<bool> StopAsync(TimeSpan timeout)
+    {
+        Stop();
+        using var cts = timeout == Timeout.InfiniteTimeSpan
+            ? null
+            : new CancellationTokenSource(timeout < TimeSpan.Zero ? TimeSpan.Zero : timeout);
+        var waitToken = cts?.Token ?? CancellationToken.None;
+
+        var listen = Volatile.Read(ref _listenTask);
+        if (listen is not null && !listen.IsCompleted)
+        {
+            try { await listen.WaitAsync(waitToken).ConfigureAwait(false); }
+            catch (OperationCanceledException) when (waitToken.IsCancellationRequested) { return false; }
+            catch (Exception) { }
+        }
+
+        Task[] inFlight;
+        lock (_activeGate) inFlight = [.. _active];
+        if (inFlight.Length == 0) return true;
+
+        try
+        {
+            await Task.WhenAll(inFlight).WaitAsync(waitToken).ConfigureAwait(false);
+            return true;
+        }
+        catch (OperationCanceledException) when (waitToken.IsCancellationRequested)
+        {
+            return false;
+        }
+        catch (Exception)
+        {
+            return inFlight.All(t => t.IsCompleted);
+        }
+    }
 
     public void Dispose() => Stop();
 
@@ -283,11 +330,11 @@ public sealed class FocusPipeServer : IDisposable
 
             return op switch
             {
-                "complete-task" => await HandleCompleteTaskAsync(root).ConfigureAwait(false),
-                "snooze-task" => await HandleSnoozeTaskAsync(root).ConfigureAwait(false),
+                "complete-task" => await HandleCompleteTaskAsync(root, opTimeout.Token).ConfigureAwait(false),
+                "snooze-task" => await HandleSnoozeTaskAsync(root, opTimeout.Token).ConfigureAwait(false),
                 "keep-going" => await HandleKeepGoingAsync(root, opTimeout.Token).ConfigureAwait(false),
-                "add-note" => await HandleAddNoteAsync(root).ConfigureAwait(false),
-                "create-task" => await HandleCreateTaskAsync(root).ConfigureAwait(false),
+                "add-note" => await HandleAddNoteAsync(root, opTimeout.Token).ConfigureAwait(false),
+                "create-task" => await HandleCreateTaskAsync(root, opTimeout.Token).ConfigureAwait(false),
                 "set-theme" => await HandleSetThemeAsync(root, opTimeout.Token).ConfigureAwait(false),
                 "suggest-view-name" => await HandleSuggestViewNameAsync(root, opTimeout.Token).ConfigureAwait(false),
                 _ => Error("unsupported"),
@@ -295,24 +342,31 @@ public sealed class FocusPipeServer : IDisposable
         }
     }
 
-    private async Task<string?> HandleCompleteTaskAsync(JsonElement root)
+    private async Task<string?> HandleCompleteTaskAsync(JsonElement root, CancellationToken cancellationToken)
     {
         if (!HasOnlyProperties(root, "v", "op", "task") || !TryGetTaskId(root, out var taskId))
             return null;
 
-        var outcome = await _core.ActAsync(s =>
+        var deadline = Environment.TickCount64 + (long)_connectionTimeout.TotalMilliseconds;
+        var outcome = await _core.RunAsync(s => s.Atomic(() =>
         {
+            if (cancellationToken.IsCancellationRequested || Environment.TickCount64 > deadline)
+                return "cancelled";
+            if (_isQuitting())
+                return "quitting";
             var task = s.Get(taskId);
             if (task is null) return "not-found";
             if (!task.IsOpen) return "already-done";
             s.Done(taskId);
             return "ok";
-        }).ConfigureAwait(false);
+        })).WaitAsync(cancellationToken).ConfigureAwait(false);
 
+        if (outcome == "cancelled") return null;
+        if (outcome == "ok") _core.NotifyChanged();
         return outcome == "ok" ? Ok("ok") : Error(outcome);
     }
 
-    private async Task<string?> HandleSnoozeTaskAsync(JsonElement root)
+    private async Task<string?> HandleSnoozeTaskAsync(JsonElement root, CancellationToken cancellationToken)
     {
         if (!HasOnlyProperties(root, "v", "op", "task", "preset") || !TryGetTaskId(root, out var taskId))
             return null;
@@ -324,8 +378,13 @@ public sealed class FocusPipeServer : IDisposable
         if (preset is not ("15m" or "1h" or "later-today" or "tomorrow"))
             return Error("bad-request");
 
-        var outcome = await _core.ActAsync(s =>
+        var deadline = Environment.TickCount64 + (long)_connectionTimeout.TotalMilliseconds;
+        var outcome = await _core.RunAsync(s => s.Atomic(() =>
         {
+            if (cancellationToken.IsCancellationRequested || Environment.TickCount64 > deadline)
+                return "cancelled";
+            if (_isQuitting())
+                return "quitting";
             var task = s.Get(taskId);
             if (task is null) return "not-found";
             if (!task.IsOpen) return "already-done";
@@ -351,8 +410,10 @@ public sealed class FocusPipeServer : IDisposable
                     break;
             }
             return "ok";
-        }).ConfigureAwait(false);
+        })).WaitAsync(cancellationToken).ConfigureAwait(false);
 
+        if (outcome == "cancelled") return null;
+        if (outcome == "ok") _core.NotifyChanged();
         return outcome == "ok" ? Ok("ok") : Error(outcome);
     }
 
@@ -361,18 +422,18 @@ public sealed class FocusPipeServer : IDisposable
         if (!HasOnlyProperties(root, "v", "op", "task") || !TryGetTaskId(root, out var taskId))
             return null;
 
-        var task = await _core.RunAsync(s => s.Get(taskId)).ConfigureAwait(false);
+        var task = await _core.RunAsync(s => s.Get(taskId)).WaitAsync(cancellationToken).ConfigureAwait(false);
         if (task is null) return Error("not-found");
         if (!task.IsOpen) return Error("already-done");
 
         var deadline = Environment.TickCount64 + (long)_dispatchTimeout.TotalMilliseconds;
         var invokeTask = _invokeOnUi(() =>
-            Environment.TickCount64 <= deadline && !cancellationToken.IsCancellationRequested && _tryKeepGoing(taskId));
+            Environment.TickCount64 <= deadline && !cancellationToken.IsCancellationRequested && !_isQuitting() && _tryKeepGoing(taskId));
         var kept = await invokeTask.WaitAsync(_dispatchTimeout, cancellationToken).ConfigureAwait(false);
-        return kept ? Ok("ok") : Error("not-found");
+        return kept ? Ok("ok") : Error(_isQuitting() ? "quitting" : "not-found");
     }
 
-    private async Task<string?> HandleAddNoteAsync(JsonElement root)
+    private async Task<string?> HandleAddNoteAsync(JsonElement root, CancellationToken cancellationToken)
     {
         if (!HasOnlyProperties(root, "v", "op", "task", "text") || !TryGetTaskId(root, out var taskId))
             return null;
@@ -384,16 +445,23 @@ public sealed class FocusPipeServer : IDisposable
         if (clean is null)
             return Error("bad-request");
 
-        var outcome = await _core.ActAsync(s =>
+        var deadline = Environment.TickCount64 + (long)_connectionTimeout.TotalMilliseconds;
+        var outcome = await _core.RunAsync(s => s.Atomic(() =>
         {
+            if (cancellationToken.IsCancellationRequested || Environment.TickCount64 > deadline)
+                return "cancelled";
+            if (_isQuitting())
+                return "quitting";
             var task = s.Get(taskId);
             if (task is null) return "not-found";
             if (!task.IsOpen) return "already-done";
             s.AddComment(taskId, clean);
             return "ok";
-        }).ConfigureAwait(false);
+        })).WaitAsync(cancellationToken).ConfigureAwait(false);
 
+        if (outcome == "cancelled") return null;
         if (outcome != "ok") return Error(outcome);
+        _core.NotifyChanged();
 
         if (_onNoteAdded is { } onNoteAdded)
         {
@@ -409,7 +477,7 @@ public sealed class FocusPipeServer : IDisposable
         return Ok("ok");
     }
 
-    private async Task<string?> HandleCreateTaskAsync(JsonElement root)
+    private async Task<string?> HandleCreateTaskAsync(JsonElement root, CancellationToken cancellationToken)
     {
         if (!HasOnlyProperties(root, "v", "op", "title", "mail", "source"))
             return Error("bad-request");
@@ -445,7 +513,19 @@ public sealed class FocusPipeServer : IDisposable
             }
         }
 
-        var created = await _core.RunAsync(s => s.CreateFromFocus(cleanTitle, mail)).ConfigureAwait(false);
+        var deadline = Environment.TickCount64 + (long)_connectionTimeout.TotalMilliseconds;
+        var (status, created) = await _core.RunAsync(s => s.Atomic(() =>
+        {
+            if (cancellationToken.IsCancellationRequested || Environment.TickCount64 > deadline)
+                return ("cancelled", (FocusCreateResult?)null);
+            if (_isQuitting())
+                return ("quitting", (FocusCreateResult?)null);
+            return ("ok", (FocusCreateResult?)s.CreateFromFocus(cleanTitle, mail));
+        })).WaitAsync(cancellationToken).ConfigureAwait(false);
+
+        if (status == "cancelled") return null;
+        if (status != "ok" || created is null) return Error(status);
+
         if (created.Outcome != FocusCreateOutcome.Existing)
             _core.NotifyChanged();
 

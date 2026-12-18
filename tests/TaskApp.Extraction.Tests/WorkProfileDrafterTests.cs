@@ -33,6 +33,7 @@ public sealed class WorkProfileDrafterTests
         Assert.Equal(["monthly close", "vendor approvals", "budget reviews"], result.Topics);
         Assert.NotNull(captured);
         Assert.Equal(WorkProfileDrafter.MaxTokens, captured!.MaxTokens);
+        Assert.Equal(TimeSpan.FromSeconds(45), captured.Timeout);
         Assert.Contains(WorkProfileDrafter.FenceOpen, captured.User);
         Assert.Contains(WorkProfileDrafter.FenceClose, captured.User);
         Assert.Contains("Owner: Alex Rivera", captured.User);

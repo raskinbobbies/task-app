@@ -35,4 +35,23 @@ public interface IMailOpener
     /// </summary>
     Task<MailOpenResult> OpenLatestInThreadAsync(string entryId, CancellationToken cancellationToken) =>
         OpenAsync(entryId, cancellationToken);
+
+    /// <summary>
+    /// Opens the mail with this EntryID in the store <paramref name="storeId"/> names (a thread mail filed in another store
+    /// or folder), falling back to the bare id. Same rules as <see cref="OpenAsync(string, CancellationToken)"/>.
+    /// </summary>
+    Task<MailOpenResult> OpenAsync(string entryId, string? storeId, CancellationToken cancellationToken) =>
+        OpenAsync(entryId, cancellationToken);
+
+    /// <summary>
+    /// Lists the mails in the same Outlook conversation as <paramref name="entryId"/>, oldest first: sender, subject and
+    /// time only, read live and kept in memory (never a body, never stored). Empty when Outlook is closed, slow or the
+    /// thread can't be read. Never throws except for the caller's own cancellation. Must not start Outlook.
+    /// </summary>
+    Task<IReadOnlyList<ThreadEmail>> GetThreadEmailsAsync(string entryId, CancellationToken cancellationToken) =>
+        Task.FromResult<IReadOnlyList<ThreadEmail>>([]);
 }
+
+/// <summary>One mail of a task's Outlook conversation, as the timeline shows it (no body, held in memory only).</summary>
+/// <param name="IsSent">The owner sent it (it sits in Sent Items).</param>
+public sealed record ThreadEmail(string EntryId, string? StoreId, string Sender, string Subject, DateTimeOffset ReceivedAt, bool IsSent);

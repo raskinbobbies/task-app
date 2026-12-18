@@ -23,6 +23,26 @@ public sealed record TimelineLine(
     /// <summary>The "Open in Outlook" button's name: which line's mail it opens.</summary>
     public string OpenName => $"Open the mail for “{Text}” in Outlook";
 
+    /// <summary>When the line happened, for putting thread mails between the task's own lines; null when unknown.</summary>
+    public DateTimeOffset? At { get; init; }
+
+    /// <summary>A mail of the task's Outlook thread, read live from Outlook (never stored).</summary>
+    public bool IsEmail { get; init; }
+
+    /// <summary>A thread mail's Outlook EntryID and store, for "Open this email in Outlook".</summary>
+    public string? EntryId { get; init; }
+    public string? StoreId { get; init; }
+
+    /// <summary>Who sent a thread mail: their name, or "You (Sent)".</summary>
+    public string EmailSender { get; init; } = string.Empty;
+    public string EmailSubject { get; init; } = string.Empty;
+
+    /// <summary>A system line (not a comment, marker or thread mail).</summary>
+    public bool IsSystem => !IsComment && !IsMarker && !IsEmail;
+
+    /// <summary>The thread mail's open button name.</summary>
+    public string OpenEmailName => $"Open the mail from {EmailSender}, “{EmailSubject}”, in Outlook";
+
     /// <summary>Only comments on the task itself are deleted; system lines and earlier-task lines are read-only history.</summary>
     public bool CanDelete => IsComment && !ReadOnly;
 
@@ -66,10 +86,14 @@ public static class TaskTimeline
             ? $"Earlier: {(earlier.State == TaskState.Done ? "done" : earlier.NotMine ? "not for me" : "dropped")} {TaskText.ShortDate(closed, clock)}"
             : "Earlier";
 
+    public const string SentByYou = "You (Sent)";
+
+    /// <param name="threadEmails">The task's Outlook thread, read live: each mail not already a line of its own goes in by time.</param>
     public static IReadOnlyList<TimelineLine> Build(
-        TaskItem task, IReadOnlyList<TaskEvent> newestFirst, TimeProvider clock, bool canOpenMail, bool readOnly = false)
+        TaskItem task, IReadOnlyList<TaskEvent> newestFirst, TimeProvider clock, bool canOpenMail, bool readOnly = false,
+        IReadOnlyList<ThreadEmail>? threadEmails = null)
     {
-        var lines = new List<TimelineLine>(newestFirst.Count + 1);
+        var lines = new List<TimelineLine>(newestFirst.Count + 1 + (threadEmails?.Count ?? 0));
         var markerAt = newestFirst.ToList().FindIndex(e => e.Cause == TaskEventCause.Backfill);
         // The oldest time the task went back to triage or was reopened by a flag: a keep newer than that isn't the adding.
         var sentBack = newestFirst.ToList().FindLastIndex(e => e is { Kind: TaskEventKind.State, New: "new" } or { Kind: TaskEventKind.Reopened });
@@ -78,12 +102,51 @@ public static class TaskTimeline
             if (i == markerAt) lines.Add(Marker(newestFirst, clock));
             lines.Add(Line(task, newestFirst[i], clock, canOpenMail, wasSentBack: i < sentBack, readOnly));
         }
+        if (threadEmails is { Count: > 0 }) lines = WithThread(lines, threadEmails, clock);
         if (lines.Count > 0)
         {
             lines[0] = lines[0] with { IsFirst = true };
             lines[^1] = lines[^1] with { IsLast = true };
         }
         return lines;
+    }
+
+    /// <summary>
+    /// Puts the thread's mails among the lines (both newest first): a mail goes above the first dated line older than it,
+    /// so an undated line keeps its place. A mail that already has a line with its own Open button is left out.
+    /// </summary>
+    private static List<TimelineLine> WithThread(List<TimelineLine> lines, IReadOnlyList<ThreadEmail> threadEmails, TimeProvider clock)
+    {
+        var shown = lines.Where(l => l.MailId is not null).Select(l => l.MailId!).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var mails = threadEmails
+            .Where(m => !string.IsNullOrWhiteSpace(m.EntryId) && !shown.Contains(m.EntryId))
+            .DistinctBy(m => m.EntryId, StringComparer.OrdinalIgnoreCase)
+            .Select(m => EmailLine(m, clock))
+            .OrderByDescending(l => l.At ?? DateTimeOffset.MinValue)
+            .ToList();
+        if (mails.Count == 0) return lines;
+
+        var merged = new List<TimelineLine>(lines.Count + mails.Count);
+        var next = 0;
+        foreach (var line in lines)
+        {
+            if (line.At is { } at)
+                while (next < mails.Count && mails[next].At is { } mailAt && mailAt > at) merged.Add(mails[next++]);
+            merged.Add(line);
+        }
+        while (next < mails.Count) merged.Add(mails[next++]);
+        return merged;
+    }
+
+    private static TimelineLine EmailLine(ThreadEmail mail, TimeProvider clock)
+    {
+        var sender = mail.IsSent ? SentByYou : string.IsNullOrWhiteSpace(mail.Sender) ? "Unknown sender" : mail.Sender.Trim();
+        var subject = string.IsNullOrWhiteSpace(mail.Subject) ? "(no subject)" : mail.Subject.Trim();
+        DateTimeOffset? at = mail.ReceivedAt.Year > 1601 ? mail.ReceivedAt : null; // Outlook's "no date"
+        return new TimelineLine(0, $"{sender}: {subject}", at is { } when ? TaskText.When(when, clock) : string.Empty, ReadOnly: true)
+        {
+            At = at, IsEmail = true, EntryId = mail.EntryId, StoreId = mail.StoreId, EmailSender = sender, EmailSubject = subject,
+        };
     }
 
     /// <summary>"History starts Mon 8 Dec": the date of the oldest line written live, above the rebuilt ones.</summary>
@@ -103,7 +166,7 @@ public static class TaskTimeline
                 ? e.SourceId?.Split('#')[0] : null;
             return new TimelineLine(e.Seq, e.Text ?? string.Empty, TaskText.When(commentAt, clock), IsComment: true,
                 MailId: commentMail is { Length: > 0 } ? commentMail : null, ReadOnly: readOnly, IsHighlight: true)
-            { IsOwn = e.Cause == TaskEventCause.Owner };
+            { IsOwn = e.Cause == TaskEventCause.Owner, At = commentAt };
         }
 
         var text = Text(task, e, clock, wasSentBack);
@@ -115,7 +178,8 @@ public static class TaskTimeline
         var mail = canOpenMail && task.SourceKind == SourceKind.Email && e.Kind is TaskEventKind.Created or TaskEventKind.SourceAdded or TaskEventKind.Replied
             ? e.SourceId?.Split('#')[0] : null;
         return new TimelineLine(e.Seq, text, undated ? string.Empty : TaskText.When(at, clock),
-            MailId: mail is { Length: > 0 } ? mail : null, ReadOnly: readOnly, IsHighlight: e.Kind == TaskEventKind.Replied);
+            MailId: mail is { Length: > 0 } ? mail : null, ReadOnly: readOnly, IsHighlight: e.Kind == TaskEventKind.Replied)
+        { At = undated ? null : at };
     }
 
     private static string Text(TaskItem task, TaskEvent e, TimeProvider clock, bool wasSentBack) => e.Kind switch

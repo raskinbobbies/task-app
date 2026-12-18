@@ -122,4 +122,6 @@ public partial class MainWindow
     }
 
     private void OnNavSettings(object sender, RoutedEventArgs e) => SettingsRequested?.Invoke();
+
+    private void OnNavUpdateBanner(object sender, RoutedEventArgs e) => UpdatesRequested?.Invoke();
 }

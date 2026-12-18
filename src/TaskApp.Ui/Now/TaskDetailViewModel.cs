@@ -65,6 +65,16 @@ public sealed class TaskDetailViewModel : Observable
     private string _newCategoryName = string.Empty;
     private string? _categoryError;
     private readonly Stack<Guid> _backStack = new();
+    private IReadOnlyList<TaskEvent> _events = []; // the shown task's history, for putting thread mails in without a reload
+    private IReadOnlyList<ThreadEmail> _threadEmails = []; // live from Outlook, in memory only
+    private (Guid Task, string MailId)? _threadKey; // which task and mail _threadEmails (or the read under way) is for
+    private CancellationTokenSource? _threadCts;
+
+    /// <summary>How long the thread read may take before the timeline stays without it.</summary>
+    internal static TimeSpan ThreadReadLimit { get; set; } = TimeSpan.FromSeconds(15);
+
+    /// <summary>The thread read under way or last finished (tests await it).</summary>
+    internal Task ThreadMailsTask { get; private set; } = Task.CompletedTask;
 
     public TaskDetailViewModel(CoreGateway core, TimeProvider clock)
     {
@@ -83,6 +93,7 @@ public sealed class TaskDetailViewModel : Observable
         CancelAddCategoryCommand = new AsyncCommand(() => { IsAddingCategory = false; return Task.CompletedTask; });
         ManageCategoriesCommand = new AsyncCommand(() => { ManageCategoriesRequested?.Invoke(); return Task.CompletedTask; });
         OpenInOutlookCommand = new AsyncCommand(p => OpenInOutlook((p as TimelineLine)?.MailId));
+        OpenThreadEmailCommand = new AsyncCommand(p => OpenThreadEmail(p as TimelineLine));
         OpenTaskMailCommand = new AsyncCommand(() => OpenInOutlook(_task is null ? null : TaskMail.IdOf(_task)));
         OpenLatestInThreadCommand = new AsyncCommand(OpenLatestInThread, () => CanOpenInOutlook);
         StartCommand = new AsyncCommand(Start, () => !_acting && CanStart);
@@ -486,6 +497,7 @@ public sealed class TaskDetailViewModel : Observable
         EndEditComment();
         Ask?.Clear();
         CommentText = _drafts.GetValueOrDefault(id, string.Empty); // _openId is this task by now
+        ResetThread();
         Lines.Clear();
         EarlierLines.Clear();
         return ShowLoadingAsync(RefreshAsync(id), id);
@@ -530,6 +542,7 @@ public sealed class TaskDetailViewModel : Observable
         Preview.Clear();
         Ask?.Clear();
         CommentText = string.Empty;
+        ResetThread();
         Lines.Clear();
         EarlierLines.Clear();
         RaiseAll();
@@ -611,6 +624,9 @@ public sealed class TaskDetailViewModel : Observable
     /// <summary>The task's own mail, for "Open in Outlook" beside Done (wide only; narrow has it on the row).</summary>
     public AsyncCommand OpenTaskMailCommand { get; }
     public AsyncCommand OpenLatestInThreadCommand { get; }
+
+    /// <summary>Opens one mail of the thread (parameter: its email <see cref="TimelineLine"/>) in Outlook.</summary>
+    public AsyncCommand OpenThreadEmailCommand { get; }
     public bool HasMail => _opener is not null && _task is not null && TaskMail.IdOf(_task) is not null;
     public bool CanOpenInOutlook => HasMail;
     public bool ShowOwedMailIcons => !IsAsk && HasMail;
@@ -641,6 +657,7 @@ public sealed class TaskDetailViewModel : Observable
             if (task is null)
             {
                 (_task, _earlier, _requester, _earlierExpanded, _note) = (null, null, null, false, GoneText); // a quiet, polite line (not an error): the task was deleted or never existed
+                ResetThread();
                 Preview.Clear();
                 Ask?.Clear();
                 Lines.Clear();
@@ -648,7 +665,10 @@ public sealed class TaskDetailViewModel : Observable
             }
             else
             {
-                var lines = TaskTimeline.Build(task, events, _clock, _opener is not null); // can throw: before anything is set
+                var threadId = _opener is not null ? TaskMail.ThreadIdOf(task) : null;
+                var threadKnown = threadId is not null && _threadKey == (task.Id, threadId);
+                var lines = TaskTimeline.Build(task, events, _clock, _opener is not null,
+                    threadEmails: threadKnown ? _threadEmails : null); // can throw: before anything is set
                 // The comment being edited went (deleted elsewhere): edit mode ends with it.
                 if (_editingSeq is { } editing && !lines.Any(l => l.Seq == editing && l.CanEdit)) EndEditComment();
                 lines = lines.Select(WithEditing).ToList();
@@ -657,6 +677,7 @@ public sealed class TaskDetailViewModel : Observable
                     : [];
                 // A good load ends the load errors; a save error stays until the next action.
                 (_task, _earlier, _requester, _error) = (task, earlier, requester, _error is NowViewModel.LoadErrorText ? null : _error);
+                _events = events;
                 if (earlier is null) _earlierExpanded = false;
                 if (_note == GoneText) _note = null;
                 FindRow();
@@ -678,6 +699,9 @@ public sealed class TaskDetailViewModel : Observable
                 }
                 if (!CanDoneForNow) DoneForNow.Close();
                 if (!CanFold) CloseFoldPicker();
+                // The thread comes after the page is shown, so a slow or closed Outlook never holds it up.
+                if (threadId is null) ResetThread();
+                else if (!threadKnown) StartThreadRead(task.Id, threadId);
             }
             _loaded = true;
         }
@@ -1181,6 +1205,75 @@ public sealed class TaskDetailViewModel : Observable
         SetNote(null);
         var message = TaskMail.Message(await TaskMail.OpenLatestInThreadAsync(opener, id, "task detail"));
         if (_openId == task) SetNote(message);
+    }
+
+    private async Task OpenThreadEmail(TimelineLine? line)
+    {
+        if (_opener is not { } opener || line is not { IsEmail: true, EntryId: { Length: > 0 } id } || _openId is not { } task) return;
+        SetNote(null);
+        var message = TaskMail.Message(await TaskMail.OpenAsync(opener, id, line.StoreId, "task detail thread"));
+        if (_openId == task) SetNote(message); // never on the next task's page
+    }
+
+    /// <summary>Drops the thread shown and stops a read still under way (another task, or none, is shown now).</summary>
+    private void ResetThread()
+    {
+        var cts = _threadCts;
+        _threadCts = null;
+        try { cts?.Cancel(); }
+        catch (ObjectDisposedException) { } // that read had already finished
+        (_threadKey, _threadEmails) = (null, []);
+    }
+
+    private void StartThreadRead(Guid taskId, string mailId)
+    {
+        ResetThread();
+        if (_opener is not { } opener) return;
+        _threadKey = (taskId, mailId);
+        var cts = new CancellationTokenSource(ThreadReadLimit);
+        _threadCts = cts;
+        ThreadMailsTask = ReadThreadAsync(opener, taskId, mailId, cts);
+    }
+
+    private async Task ReadThreadAsync(IMailOpener opener, Guid taskId, string mailId, CancellationTokenSource cts)
+    {
+        try
+        {
+            IReadOnlyList<ThreadEmail> emails;
+            try { emails = await opener.GetThreadEmailsAsync(mailId, cts.Token); }
+            catch (OperationCanceledException) { return; }
+            catch (Exception ex)
+            {
+                UiLog.Error("task detail thread mails", ex);
+                return;
+            }
+            // Another task (or another mail of this one) is shown by now: this thread is for nothing.
+            if (_threadCts != cts || _threadKey != (taskId, mailId) || _task?.Id != taskId) return;
+            _threadCts = null;
+            _threadEmails = emails;
+            if (emails.Count > 0) RebuildLines();
+        }
+        finally { cts.Dispose(); }
+    }
+
+    /// <summary>The timeline again from the history already read, now with the thread's mails.</summary>
+    private void RebuildLines()
+    {
+        if (_task is not { } task) return;
+        List<TimelineLine> lines;
+        try
+        {
+            lines = TaskTimeline.Build(task, _events, _clock, _opener is not null, threadEmails: _threadEmails).Select(WithEditing).ToList();
+        }
+        catch (Exception ex)
+        {
+            UiLog.Error("task detail thread lines", ex);
+            return;
+        }
+        if (lines.SequenceEqual(Lines)) return;
+        Lines.Clear();
+        foreach (var line in lines) Lines.Add(line);
+        Raise(nameof(IsEmpty));
     }
 
     /// <summary>The page still shows this task: a save or delete that finished late must not touch another's page.</summary>

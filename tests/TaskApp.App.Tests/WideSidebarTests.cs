@@ -42,9 +42,9 @@ public class WideSidebarTests
         Assert.Equal("Active", t.Nav("Nav.Now").Tag);
 
         // Seven primary nav items grouped by plain 1 px dividers (act today / browse & review / reference & tools),
-        // plus bottom utility stack (Add task and Settings only).
+        // plus bottom utility stack (the hidden update pill, Add task and Settings).
         Assert.DoesNotContain(Descendants(t.Window).OfType<Button>(), b => AutomationProperties.GetAutomationId(b) is "Nav.AskedAgain" or "Nav.Plan");
-        Assert.Equal(["Nav.Now", "Nav.Triage", "Nav.Waiting", "Nav.AllTasks", "Nav.Week", "Nav.Contacts", "Nav.Copilot", "Nav.AddTask", "Nav.Settings"],
+        Assert.Equal(["Nav.Now", "Nav.Triage", "Nav.Waiting", "Nav.AllTasks", "Nav.Week", "Nav.Contacts", "Nav.Copilot", "Nav.UpdateBanner", "Nav.AddTask", "Nav.Settings"],
             Descendants((DependencyObject)t.Window.FindName("Sidebar")).OfType<Button>()
                 .Select(AutomationProperties.GetAutomationId).Where(id => id.StartsWith("Nav.")));
         var navStack = (StackPanel)t.Nav("Nav.Now").Parent;
@@ -56,7 +56,7 @@ public class WideSidebarTests
         Assert.All(dividers, d => Assert.Equal(1.0, d.Height));
         Assert.DoesNotContain(navStack.Children.OfType<TextBlock>(), _ => true);
         var utilityStack = (StackPanel)t.Nav("Nav.AddTask").Parent;
-        Assert.Equal(["Nav.AddTask", "Nav.Settings"],
+        Assert.Equal(["Nav.UpdateBanner", "Nav.AddTask", "Nav.Settings"],
             utilityStack.Children.OfType<Button>().Select(AutomationProperties.GetAutomationId));
 
         // Triage and Ask Copilot are independent top-level sidebar destinations.
@@ -158,6 +158,37 @@ public class WideSidebarTests
         await t.Click("Nav.Copilot");
         await t.Click("Nav.Settings");
         Assert.Equal((1, 1, 1), (added, copilot, settings));
+    });
+
+    [Fact]
+    public void Update_available_shows_cobalt_badge_and_banner_and_banner_opens_Updates() => Run(async t =>
+    {
+        await t.Resize(1280);
+        var badge = t.Badge("Nav.Settings.UpdateBadge");
+        var banner = (Button)Descendants(t.Window).OfType<Button>().Single(b => AutomationProperties.GetAutomationId(b) == "Nav.UpdateBanner");
+        Assert.Equal(Visibility.Collapsed, badge.Visibility);
+        Assert.Equal(Visibility.Collapsed, banner.Visibility);
+
+        t.Window.SetUpdateAvailable("v0.1.0-preview.26");
+        await t.Settle();
+        Assert.Equal(Visibility.Visible, badge.Visibility);
+        Assert.Equal(Visibility.Visible, banner.Visibility);
+        Assert.Same(Application.Current.Resources["Brush.AccentSoft"], badge.Background);
+        Assert.Equal(new Thickness(1), badge.BorderThickness);
+        Assert.Equal("v0.1.0-preview.26", ((TextBlock)t.Window.FindName("NavUpdateVersion")).Text);
+        Assert.Equal("Update available: v0.1.0-preview.26", t.Nav("Nav.Settings").ToolTip);
+
+        var (updates, settings) = (0, 0);
+        t.Window.UpdatesRequested += () => updates++;
+        t.Window.SettingsRequested += () => settings++;
+        await t.Click("Nav.UpdateBanner");
+        Assert.Equal((1, 0), (updates, settings));
+
+        t.Window.SetUpdateAvailable(null);
+        await t.Settle();
+        Assert.Equal(Visibility.Collapsed, badge.Visibility);
+        Assert.Equal(Visibility.Collapsed, banner.Visibility);
+        Assert.Null(t.Nav("Nav.Settings").ToolTip);
     });
 
     [Fact]

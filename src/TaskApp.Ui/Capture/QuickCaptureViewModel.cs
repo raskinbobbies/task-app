@@ -32,6 +32,7 @@ public sealed class QuickCaptureViewModel(
 
     private CancellationTokenSource? _distillCts;
     private int _distillGeneration;
+    private int _draftGeneration; // bumped when the draft is reset/discarded: a late transcript is then ignored
     private bool _isDistilling;
     private bool _settingTextProgrammatically;
     private bool _userEditedDuringDistill;
@@ -208,15 +209,18 @@ public sealed class QuickCaptureViewModel(
     {
         if (voice is null || Mic != MicState.Recording) return;
         Mic = MicState.Transcribing;
+        var draft = _draftGeneration;
         try
         {
             var said = (await voice.EndAsync(CancellationToken.None)).Trim();
+            if (draft != _draftGeneration) return; // discarded while transcribing: the late text isn't wanted
             if (said.Length > 0) Text = Append(Text, said);
             else ShowError(MeetingPromptViewModel.NothingHeard);
         }
         catch (Exception e)
         {
             UiLog.Error("transcribe", e);
+            if (draft != _draftGeneration) return;
             ShowError(VcRuntime.IsMissing(e) ? VcRuntime.MissingMessage : MeetingPromptViewModel.TranscribeFailed);
         }
         finally { Mic = MicState.Ready; }
@@ -377,6 +381,7 @@ public sealed class QuickCaptureViewModel(
     /// <summary>Cancels any in-flight distillation and clears attached notes and extracted fields.</summary>
     public void ResetClipboardDistillation()
     {
+        _draftGeneration++;
         CancelDistillation();
         ClearDistilledMetadata();
     }

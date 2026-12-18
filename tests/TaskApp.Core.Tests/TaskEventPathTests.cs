@@ -275,8 +275,12 @@ public class TaskEventPathTests : IDisposable
             {
                 var set = m.Groups["set"].Value.Trim();
                 var allowed = m.Groups["insert"].Success ? name == "TaskStore.cs" // Save itself
-                    // Only a comment is ever deleted (TaskStore.DeleteComment); nothing else touches history.
-                    : m.Groups["events"].Success ? name == "TaskStore.cs" && m.Value.StartsWith("DELETE", StringComparison.Ordinal) &&
+                    // Only a comment is ever deleted (TaskStore.DeleteComment) or edited (TaskStore.UpdateComment, owner comments only); nothing else touches history.
+                    : m.Groups["events"].Success ? name == "TaskStore.cs" &&
+                                                   (m.Value.StartsWith("DELETE", StringComparison.Ordinal) ||
+                                                    (m.Value.StartsWith("UPDATE", StringComparison.Ordinal) &&
+                                                     m.Groups["rest"].Value.Contains("SET text = $text", StringComparison.Ordinal) &&
+                                                     m.Groups["rest"].Value.Contains("cause = 'owner'", StringComparison.Ordinal))) &&
                                                    m.Groups["rest"].Value.Contains("kind = 'comment'", StringComparison.Ordinal)
                     // Contact relinks (ContactEditor, ContactResolver) aren't history; v6 filled a new column, v9 settled touch times and v18 backfilled category_manual.
                     : Regex.IsMatch(set, @"^contact_id\s*=\s*\$\w+$") ||

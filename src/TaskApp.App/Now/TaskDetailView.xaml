@@ -284,6 +284,9 @@
                                     <DataTrigger Binding="{Binding IsMarker}" Value="True">
                                         <Setter Property="Visibility" Value="Collapsed"/>
                                     </DataTrigger>
+                                    <DataTrigger Binding="{Binding IsEmail}" Value="True">
+                                        <Setter Property="Visibility" Value="Collapsed"/>
+                                    </DataTrigger>
                                 </Style.Triggers>
                             </Style>
                         </DockPanel.Style>
@@ -294,6 +297,20 @@
                                 CommandParameter="{Binding}" AutomationProperties.Name="{Binding OpenName}"
                                 AutomationProperties.AutomationId="Detail.OpenInOutlook"/>
                         <TextBlock Style="{StaticResource Timeline.SystemText}" Text="{Binding Text}" AutomationProperties.Name="{Binding Display}"/>
+                    </DockPanel>
+                    <!-- A mail of the task's Outlook thread, read live (never stored): mail icon, sender, subject and Open. -->
+                    <DockPanel Margin="8,6,0,6" Visibility="{Binding IsEmail, Converter={StaticResource Show}}">
+                        <Button DockPanel.Dock="Right" Style="{StaticResource Button.Icon}" ToolTip="Open this email in Outlook" VerticalAlignment="Top"
+                                Margin="4,-4,4,-4" ui:ButtonIcon.Data="{StaticResource Icon.ExternalLink}"
+                                Command="{Binding DataContext.OpenThreadEmailCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                CommandParameter="{Binding}" AutomationProperties.Name="{Binding OpenEmailName}"
+                                AutomationProperties.AutomationId="Detail.Timeline.OpenEmail"/>
+                        <ui:Icon DockPanel.Dock="Left" Data="{StaticResource Icon.Mail}" Size="14" Margin="0,2,6,0" VerticalAlignment="Top"
+                                 Foreground="{DynamicResource Brush.Faint}"/>
+                        <TextBlock Style="{StaticResource Text.Body}" TextWrapping="Wrap" VerticalAlignment="Top" AutomationProperties.Name="{Binding Display}">
+                            <Run Text="{Binding EmailSender, Mode=OneWay}" FontWeight="Medium"/>
+                            <Run Text="{Binding EmailSubject, Mode=OneWay}" Foreground="{DynamicResource Brush.Faint}"/>
+                        </TextBlock>
                     </DockPanel>
                     <!-- "History starts Mon 8 Dec": subtle horizontal divider cleanly interrupting the rail. -->
                     <DockPanel Margin="8,8,0,8" Visibility="{Binding IsMarker, Converter={StaticResource Show}}">
