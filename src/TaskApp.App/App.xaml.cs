@@ -1093,7 +1093,9 @@ public partial class App : Application
             () => IsQuitting,
             onNoteAdded: (id, text) => _now.NotifyNoteAdded(id, text),
             onSetTheme: ApplyThemeFromFocus,
-            viewNameSuggester: new ViewNameSuggester(() => _sync?.Session.Host?.Generator, new BusyProcessGuard()));
+            viewNameSuggester: new ViewNameSuggester(() => _sync?.Session.Host?.Generator, new BusyProcessGuard()),
+            // Lazy: this runs before _sync exists at start-up, so an eager read would leave reply off all session.
+            mailReplyOpenerProvider: () => _sync is { CanOpenMail: true } sync ? sync : null);
         _focusServer = server;
         server.Start();
     }

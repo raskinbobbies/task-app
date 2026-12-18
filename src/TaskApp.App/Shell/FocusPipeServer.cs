@@ -15,8 +15,9 @@ namespace TaskApp.App.Shell;
 /// <summary>
 /// Local, current-user-only named-pipe server (<c>TaskApp.Focus.v1.&lt;session&gt;</c>) that receives commands
 /// from Focus on this PC (<c>complete-task</c>, <c>snooze-task</c>, <c>keep-going</c>, <c>add-note</c>,
-/// <c>create-task</c>, <c>set-theme</c>, <c>suggest-view-name</c>).
-/// Up to 4 concurrent connections, 4 KiB request cap, 2 s timeout for instant ops (10 s for <c>suggest-view-name</c>),
+/// <c>create-task</c>, <c>set-theme</c>, <c>suggest-view-name</c>, <c>reply-with-attachments</c>).
+/// Up to 4 concurrent connections, 4 KiB request cap, 2 s timeout for instant ops (10 s for <c>suggest-view-name</c>,
+/// 15 s for <c>reply-with-attachments</c>),
 /// never steals focus.
 /// </summary>
 public sealed class FocusPipeServer : IDisposable
@@ -25,17 +26,20 @@ public sealed class FocusPipeServer : IDisposable
     internal const int MaxConcurrentConnections = 4;
     internal const int MaxRequestBytes = 4096;
     internal const int MaxMailIdLength = 512;
+    internal const int MaxReplyPaths = 10;
+    internal const int MaxReplyPathLength = 1024;
     internal const int InBufferSize = 4098;
     internal const int OutBufferSize = 512;
 
     internal static readonly TimeSpan DefaultConnectionTimeout = TimeSpan.FromSeconds(2);
     internal static readonly TimeSpan DefaultDispatchTimeout = TimeSpan.FromSeconds(2);
     internal static readonly TimeSpan DefaultSuggestTimeout = TimeSpan.FromSeconds(10);
+    internal static readonly TimeSpan DefaultReplyTimeout = TimeSpan.FromSeconds(15);
     internal static readonly TimeSpan DefaultStopTimeout = TimeSpan.FromSeconds(2);
 
     private static readonly JsonDocumentOptions JsonOptions = new()
     {
-        MaxDepth = 1,
+        MaxDepth = 2, // the top object and one array of strings (reply-with-attachments' paths)
         AllowDuplicateProperties = false,
     };
 
@@ -47,11 +51,14 @@ public sealed class FocusPipeServer : IDisposable
     private readonly Action<Guid, string>? _onNoteAdded;
     private readonly Action<ThemeMode>? _onSetTheme;
     private readonly IViewNameSuggester? _viewNameSuggester;
+    /// <summary>Read on each request: the opener (Outlook sync) is usually made after this server starts.</summary>
+    private readonly Func<IMailReplyOpener?> _mailReplyOpener;
     private readonly Func<bool> _isQuitting;
     private readonly Action<string> _log;
     private readonly TimeSpan _connectionTimeout;
     private readonly TimeSpan _dispatchTimeout;
     private readonly TimeSpan _suggestTimeout;
+    private readonly TimeSpan _replyTimeout;
     private readonly SemaphoreSlim _concurrency = new(MaxConcurrentConnections, MaxConcurrentConnections);
     private readonly object _activeGate = new();
     private readonly HashSet<Task> _active = [];
@@ -69,8 +76,10 @@ public sealed class FocusPipeServer : IDisposable
         Action<string>? log = null,
         Action<Guid, string>? onNoteAdded = null,
         Action<ThemeMode>? onSetTheme = null,
-        IViewNameSuggester? viewNameSuggester = null)
-        : this(PipeNameFor(Process.GetCurrentProcess().SessionId), core, clock, invokeOnUi, tryKeepGoing, isQuitting, log, onNoteAdded: onNoteAdded, onSetTheme: onSetTheme, viewNameSuggester: viewNameSuggester) { }
+        IViewNameSuggester? viewNameSuggester = null,
+        IMailReplyOpener? mailReplyOpener = null,
+        Func<IMailReplyOpener?>? mailReplyOpenerProvider = null)
+        : this(PipeNameFor(Process.GetCurrentProcess().SessionId), core, clock, invokeOnUi, tryKeepGoing, isQuitting, log, onNoteAdded: onNoteAdded, onSetTheme: onSetTheme, viewNameSuggester: viewNameSuggester, mailReplyOpener: mailReplyOpener, mailReplyOpenerProvider: mailReplyOpenerProvider) { }
 
     /// <summary>For tests, which must pass their own pipe name so a real Focus instance is never contacted.</summary>
     internal FocusPipeServer(
@@ -86,7 +95,10 @@ public sealed class FocusPipeServer : IDisposable
         Action<Guid, string>? onNoteAdded = null,
         Action<ThemeMode>? onSetTheme = null,
         IViewNameSuggester? viewNameSuggester = null,
-        TimeSpan? suggestTimeout = null)
+        TimeSpan? suggestTimeout = null,
+        IMailReplyOpener? mailReplyOpener = null,
+        TimeSpan? replyTimeout = null,
+        Func<IMailReplyOpener?>? mailReplyOpenerProvider = null)
     {
         _pipeName = pipeName;
         _core = core;
@@ -96,11 +108,13 @@ public sealed class FocusPipeServer : IDisposable
         _onNoteAdded = onNoteAdded;
         _onSetTheme = onSetTheme;
         _viewNameSuggester = viewNameSuggester;
+        _mailReplyOpener = mailReplyOpenerProvider ?? (() => mailReplyOpener);
         _isQuitting = isQuitting;
         _log = log ?? AppLog.Write;
         _connectionTimeout = connectionTimeout ?? DefaultConnectionTimeout;
         _dispatchTimeout = dispatchTimeout ?? DefaultDispatchTimeout;
         _suggestTimeout = suggestTimeout ?? DefaultSuggestTimeout;
+        _replyTimeout = replyTimeout ?? DefaultReplyTimeout;
     }
 
     internal static string PipeNameFor(int sessionId) => $"TaskApp.Focus.v1.{sessionId}";
@@ -326,7 +340,12 @@ public sealed class FocusPipeServer : IDisposable
                 return null;
 
             using var opTimeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-            opTimeout.CancelAfter(op == "suggest-view-name" ? _suggestTimeout : _connectionTimeout);
+            opTimeout.CancelAfter(op switch
+            {
+                "suggest-view-name" => _suggestTimeout,
+                "reply-with-attachments" => _replyTimeout,
+                _ => _connectionTimeout,
+            });
 
             return op switch
             {
@@ -337,6 +356,7 @@ public sealed class FocusPipeServer : IDisposable
                 "create-task" => await HandleCreateTaskAsync(root, opTimeout.Token).ConfigureAwait(false),
                 "set-theme" => await HandleSetThemeAsync(root, opTimeout.Token).ConfigureAwait(false),
                 "suggest-view-name" => await HandleSuggestViewNameAsync(root, opTimeout.Token).ConfigureAwait(false),
+                "reply-with-attachments" => await HandleReplyWithAttachmentsAsync(root, opTimeout.Token).ConfigureAwait(false),
                 _ => Error("unsupported"),
             };
         }
@@ -594,6 +614,84 @@ public sealed class FocusPipeServer : IDisposable
         return OkName("ok", clean);
     }
 
+    /// <summary>
+    /// Opens an unsent Outlook reply (reply all unless <c>replyAll</c> is false) to the task's mail, with the files that
+    /// exist attached. Paths must be fully qualified local paths (no UNC or device paths: Task never reaches out to a
+    /// share for Focus). Never sends: the owner finishes the draft in Outlook.
+    /// </summary>
+    private async Task<string?> HandleReplyWithAttachmentsAsync(JsonElement root, CancellationToken cancellationToken)
+    {
+        if (!HasOnlyProperties(root, "v", "op", "task", "replyAll", "paths") || !TryGetTaskId(root, out var taskId))
+            return null;
+
+        var replyAll = true;
+        if (root.TryGetProperty("replyAll", out var replyAllEl))
+        {
+            if (replyAllEl.ValueKind == JsonValueKind.True) replyAll = true;
+            else if (replyAllEl.ValueKind == JsonValueKind.False) replyAll = false;
+            else return Error("bad-request");
+        }
+
+        // A structured answer, not silence: Focus would otherwise wait out its timeout ("Task didn't answer in time").
+        if (!TryGetReplyPaths(root, out var paths))
+            return Error("bad-request");
+
+        if (_mailReplyOpener() is not { } opener)
+            return Error("unavailable");
+
+        var task = await _core.RunAsync(s => s.Get(taskId)).WaitAsync(cancellationToken).ConfigureAwait(false);
+        if (_isQuitting()) return Error("quitting");
+        if (task is null) return Error("not-found");
+
+        if ((TaskMail.IdOf(task) ?? TaskMail.SentIdOf(task)) is not { } mailId)
+            return Error("no-mail");
+
+        var existing = paths.Where(File.Exists).ToList();
+        if (existing.Count == 0)
+            return Error("no-files");
+
+        var result = await opener
+            .OpenReplyWithAttachmentsAsync(new MailReplyRequest(mailId, replyAll, existing), cancellationToken)
+            .ConfigureAwait(false);
+        return result.Status switch
+        {
+            MailOpenResult.Opened => OkAttached(result.AttachedCount),
+            MailOpenResult.NotRunning => Error("outlook-not-running"),
+            MailOpenResult.NotFound => Error("mail-not-found"),
+            _ => Error("unavailable"),
+        };
+    }
+
+    private static bool TryGetReplyPaths(JsonElement root, out List<string> paths)
+    {
+        paths = [];
+        if (!root.TryGetProperty("paths", out var pathsEl) || pathsEl.ValueKind != JsonValueKind.Array)
+            return false;
+        var count = pathsEl.GetArrayLength();
+        if (count is < 1 or > MaxReplyPaths)
+            return false;
+
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var el in pathsEl.EnumerateArray())
+        {
+            if (el.ValueKind != JsonValueKind.String || el.GetString() is not { Length: > 0 and <= MaxReplyPathLength } path)
+                return false;
+            if (path.Any(char.IsControl) || !IsLocalFullPath(path))
+                return false;
+            if (seen.Add(path)) paths.Add(path);
+        }
+        return true;
+    }
+
+    /// <summary>A fully qualified drive path (<c>C:\...</c>): not relative, drive-relative, UNC (<c>\\server</c>) or a device path.</summary>
+    internal static bool IsLocalFullPath(string path) =>
+        path.Length >= 3
+        && char.IsAsciiLetter(path[0])
+        && path[1] == ':'
+        && path[2] is '\\' or '/'
+        && Path.IsPathFullyQualified(path)
+        && path.IndexOfAny(Path.GetInvalidPathChars()) < 0;
+
     private static bool HasOnlyProperties(JsonElement root, params string[] allowed)
     {
         foreach (var prop in root.EnumerateObject())
@@ -626,6 +724,9 @@ public sealed class FocusPipeServer : IDisposable
     private static string OkName(string result, string name) =>
         JsonSerializer.Serialize(new OkNameReply(ProtocolVersion, true, result, name));
 
+    private static string OkAttached(int attached) =>
+        JsonSerializer.Serialize(new OkAttachedReply(ProtocolVersion, true, attached));
+
     private static string Error(string error) =>
         JsonSerializer.Serialize(new ErrorReply(ProtocolVersion, false, error));
 
@@ -645,6 +746,11 @@ public sealed class FocusPipeServer : IDisposable
         [property: JsonPropertyName("ok")] bool Ok,
         [property: JsonPropertyName("result")] string Result,
         [property: JsonPropertyName("name")] string Name);
+
+    private sealed record OkAttachedReply(
+        [property: JsonPropertyName("v")] int Version,
+        [property: JsonPropertyName("ok")] bool Ok,
+        [property: JsonPropertyName("attached")] int Attached);
 
     private sealed record ErrorReply(
         [property: JsonPropertyName("v")] int Version,

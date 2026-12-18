@@ -1112,6 +1112,194 @@ public sealed class FocusBridgeTests
         Assert.DoesNotContain(core.Service.History(task.Id), e => e.Kind == TaskEventKind.Comment);
     }
 
+    private static (FocusPipeServer Server, CoreGateway Core, TaskItem Task) ReplyServer(IMailReplyOpener? opener, bool quitting = false)
+    {
+        var clock = new FixedClock(new DateTimeOffset(2026, 12, 18, 10, 0, 0, TimeSpan.Zero));
+        var (_, core, task) = CreateStoreWithTask(clock);
+        var server = new FocusPipeServer(UniquePipe(), core, clock, f => Task.FromResult(f()), _ => false, () => quitting, _ => { }, mailReplyOpener: opener);
+        return (server, core, task);
+    }
+
+    private static Task<string?> SendReplyAsync(FocusPipeServer server, string json) =>
+        server.ProcessRequestAsync(Encoding.UTF8.GetBytes(json), CancellationToken.None);
+
+    private static string ReplyJson(Guid task, string paths, string? replyAll = null) =>
+        $$$"""{"v":1,"op":"reply-with-attachments","task":"{{{task:N}}}"{{{(replyAll is null ? "" : $",\"replyAll\":{replyAll}")}}},"paths":{{{paths}}}}""";
+
+    private static string JsonPaths(params string[] paths) => JsonSerializer.Serialize(paths);
+
+    private const string BadRequest = """{"v":1,"ok":false,"error":"bad-request"}""";
+
+    [Fact]
+    public async Task Reply_with_attachments_answers_bad_request_to_a_unc_path()
+    {
+        var opener = new SpyReplyOpener(MailOpenResult.Opened);
+        var (server, _, task) = ReplyServer(opener);
+        using (server)
+            Assert.Equal(BadRequest, await SendReplyAsync(server, ReplyJson(task.Id, JsonPaths(@"\\server\share\a.xlsx"))));
+        Assert.Empty(opener.Requests);
+    }
+
+    [Fact]
+    public async Task Reply_with_attachments_finds_an_opener_made_after_the_server()
+    {
+        // At start-up the Focus server is made before Outlook sync: the opener must be read per request.
+        var clock = new FixedClock(new DateTimeOffset(2026, 12, 18, 10, 0, 0, TimeSpan.Zero));
+        var (_, core, task) = CreateStoreWithTask(clock);
+        SpyReplyOpener? opener = null;
+        using var file = new TempFile();
+        using (var server = new FocusPipeServer(UniquePipe(), core, clock, f => Task.FromResult(f()), _ => false, () => false, _ => { },
+                   mailReplyOpenerProvider: () => opener))
+        {
+            Assert.Equal("""{"v":1,"ok":false,"error":"unavailable"}""", await SendReplyAsync(server, ReplyJson(task.Id, JsonPaths(file.Path))));
+
+            opener = new SpyReplyOpener(MailOpenResult.Opened);
+            Assert.Equal("""{"v":1,"ok":true,"attached":1}""", await SendReplyAsync(server, ReplyJson(task.Id, JsonPaths(file.Path))));
+        }
+        Assert.Equal([file.Path], Assert.Single(opener.Requests).FilePaths);
+    }
+
+    [Theory]
+    [InlineData("[]")]
+    [InlineData("\"C:\\\\a.txt\"")]
+    [InlineData("[1]")]
+    [InlineData("[\"\"]")]
+    [InlineData("[\"relative.txt\"]")]
+    [InlineData("[\"\\\\\\\\server\\\\share\\\\a.txt\"]")]
+    [InlineData("[\"C:a.txt\"]")]
+    [InlineData("[\"C:\\\\1\",\"C:\\\\2\",\"C:\\\\3\",\"C:\\\\4\",\"C:\\\\5\",\"C:\\\\6\",\"C:\\\\7\",\"C:\\\\8\",\"C:\\\\9\",\"C:\\\\10\",\"C:\\\\11\"]")]
+    public async Task Reply_with_attachments_answers_bad_request_to_malformed_paths(string paths)
+    {
+        var opener = new SpyReplyOpener(MailOpenResult.Opened);
+        var (server, _, task) = ReplyServer(opener);
+        using (server)
+            Assert.Equal(BadRequest, await SendReplyAsync(server, ReplyJson(task.Id, paths)));
+        Assert.Empty(opener.Requests);
+    }
+
+    [Fact]
+    public async Task Reply_with_attachments_rejects_a_bad_replyAll_extra_property_missing_or_nested_paths()
+    {
+        var opener = new SpyReplyOpener(MailOpenResult.Opened);
+        var (server, _, task) = ReplyServer(opener);
+        using var file = new TempFile();
+        using (server)
+        {
+            Assert.Equal(BadRequest, await SendReplyAsync(server, ReplyJson(task.Id, JsonPaths(file.Path), "\"yes\"")));
+            Assert.Equal(BadRequest, await SendReplyAsync(server, $$$"""{"v":1,"op":"reply-with-attachments","task":"{{{task.Id:N}}}"}"""));
+            // Too deep for the reader (MaxDepth 2): unparseable, so no answer, like any malformed request.
+            Assert.Null(await SendReplyAsync(server, ReplyJson(task.Id, "[[\"C:\\\\a.txt\"]]")));
+            Assert.Null(await SendReplyAsync(server, $$$"""{"v":1,"op":"reply-with-attachments","task":"{{{task.Id:N}}}","paths":{{{JsonPaths(file.Path)}}},"send":true}"""));
+            Assert.Null(await SendReplyAsync(server, $$$"""{"v":1,"op":"reply-with-attachments","task":"nope","paths":{{{JsonPaths(file.Path)}}}}"""));
+        }
+        Assert.Empty(opener.Requests);
+    }
+
+    [Fact]
+    public async Task Reply_with_attachments_answers_not_found_no_mail_and_no_files()
+    {
+        var opener = new SpyReplyOpener(MailOpenResult.Opened);
+        var (server, core, task) = ReplyServer(opener);
+        using var file = new TempFile();
+        using (server)
+        {
+            Assert.Equal("""{"v":1,"ok":false,"error":"not-found"}""",
+                await SendReplyAsync(server, ReplyJson(Guid.NewGuid(), JsonPaths(file.Path))));
+
+            var capture = core.Service.CreateFromFocus("Call the venue", null).Task;
+            Assert.Equal("""{"v":1,"ok":false,"error":"no-mail"}""",
+                await SendReplyAsync(server, ReplyJson(capture.Id, JsonPaths(file.Path))));
+
+            var missing = Path.Combine(Path.GetTempPath(), "taskapp-missing-" + Guid.NewGuid().ToString("N") + ".xlsx");
+            Assert.Equal("""{"v":1,"ok":false,"error":"no-files"}""",
+                await SendReplyAsync(server, ReplyJson(task.Id, JsonPaths(missing))));
+        }
+        Assert.Empty(opener.Requests);
+    }
+
+    [Fact]
+    public async Task Reply_with_attachments_forwards_the_mail_replyAll_and_existing_paths()
+    {
+        var opener = new SpyReplyOpener(MailOpenResult.Opened);
+        var (server, _, task) = ReplyServer(opener);
+        using var a = new TempFile();
+        using var b = new TempFile();
+        var missing = Path.Combine(Path.GetTempPath(), "taskapp-missing-" + Guid.NewGuid().ToString("N") + ".docx");
+        using (server)
+        {
+            Assert.Equal("""{"v":1,"ok":true,"attached":2}""",
+                await SendReplyAsync(server, ReplyJson(task.Id, JsonPaths(a.Path, missing, b.Path, a.Path))));
+            Assert.Equal("""{"v":1,"ok":true,"attached":1}""",
+                await SendReplyAsync(server, ReplyJson(task.Id, JsonPaths(b.Path), "false")));
+        }
+
+        Assert.Equal(2, opener.Requests.Count);
+        Assert.Equal(TaskMail.IdOf(task), opener.Requests[0].MailEntryId);
+        Assert.True(opener.Requests[0].ReplyAll); // omitted means reply all
+        Assert.Equal([a.Path, b.Path], opener.Requests[0].FilePaths);
+        Assert.False(opener.Requests[1].ReplyAll);
+        Assert.Equal([b.Path], opener.Requests[1].FilePaths);
+    }
+
+    [Theory]
+    [InlineData(MailOpenResult.NotRunning, "outlook-not-running")]
+    [InlineData(MailOpenResult.NotFound, "mail-not-found")]
+    [InlineData(MailOpenResult.Unavailable, "unavailable")]
+    public async Task Reply_with_attachments_maps_each_outlook_miss(MailOpenResult status, string error)
+    {
+        var (server, _, task) = ReplyServer(new SpyReplyOpener(status));
+        using var file = new TempFile();
+        using (server)
+            Assert.Equal($$"""{"v":1,"ok":false,"error":"{{error}}"}""", await SendReplyAsync(server, ReplyJson(task.Id, JsonPaths(file.Path))));
+    }
+
+    [Fact]
+    public async Task Reply_with_attachments_without_an_opener_or_while_quitting_does_nothing()
+    {
+        using var file = new TempFile();
+        var (noOpener, _, task) = ReplyServer(null);
+        using (noOpener)
+            Assert.Equal("""{"v":1,"ok":false,"error":"unavailable"}""", await SendReplyAsync(noOpener, ReplyJson(task.Id, JsonPaths(file.Path))));
+
+        var spy = new SpyReplyOpener(MailOpenResult.Opened);
+        var (quitting, _, task2) = ReplyServer(spy, quitting: true);
+        using (quitting)
+            Assert.Equal("""{"v":1,"ok":false,"error":"quitting"}""", await SendReplyAsync(quitting, ReplyJson(task2.Id, JsonPaths(file.Path))));
+        Assert.Empty(spy.Requests);
+    }
+
+    [Fact]
+    public void Reply_paths_must_be_local_and_fully_qualified()
+    {
+        Assert.True(FocusPipeServer.IsLocalFullPath(@"C:\Work\Q3 numbers.xlsx"));
+        Assert.False(FocusPipeServer.IsLocalFullPath(@"\\server\share\a.xlsx"));
+        Assert.False(FocusPipeServer.IsLocalFullPath(@"\\?\C:\a.xlsx"));
+        Assert.False(FocusPipeServer.IsLocalFullPath(@"\/server\share\a.xlsx"));
+        Assert.False(FocusPipeServer.IsLocalFullPath(@"/\server\share\a.xlsx"));
+        Assert.False(FocusPipeServer.IsLocalFullPath(@"\?\C:\a.xlsx"));
+        Assert.False(FocusPipeServer.IsLocalFullPath(@"/?\C:\a.xlsx"));
+        Assert.False(FocusPipeServer.IsLocalFullPath("//server/share/a.xlsx"));
+        Assert.False(FocusPipeServer.IsLocalFullPath(@"\Work\a.xlsx"));
+        Assert.False(FocusPipeServer.IsLocalFullPath("a.xlsx"));
+    }
+
+    private sealed class TempFile : IDisposable
+    {
+        public string Path { get; } = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "taskapp-reply-" + Guid.NewGuid().ToString("N") + ".txt");
+        public TempFile() => File.WriteAllText(Path, "fictional test attachment");
+        public void Dispose() { try { File.Delete(Path); } catch (IOException) { } }
+    }
+
+    private sealed class SpyReplyOpener(MailOpenResult status) : IMailReplyOpener
+    {
+        public List<MailReplyRequest> Requests { get; } = [];
+        public Task<MailReplyResult> OpenReplyWithAttachmentsAsync(MailReplyRequest request, CancellationToken cancellationToken)
+        {
+            Requests.Add(request);
+            return Task.FromResult(new MailReplyResult(status, status == MailOpenResult.Opened ? request.FilePaths.Count : 0));
+        }
+    }
+
     private sealed class StubViewNameSuggester(Func<IReadOnlyList<string>, bool, CancellationToken, Task<ViewNameSuggestion>> handler) : IViewNameSuggester
     {
         public Task<ViewNameSuggestion> SuggestAsync(IReadOnlyList<string> titles, bool auto, CancellationToken cancellationToken) =>

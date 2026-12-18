@@ -16,7 +16,7 @@ namespace TaskApp.Outlook.Com;
 /// Windows keeps a background process from raising its windows, and Outlook is one when the owner clicks in Task, so
 /// Task first lets any process take the foreground (it has it at the click), then Outlook raises the window itself.
 /// </summary>
-public sealed class OutlookMailOpener : IMailOpener
+public sealed partial class OutlookMailOpener : IMailOpener
 {
     /// <summary>A click must not leave the owner waiting: Outlook busy or on a dialog gives up after this.</summary>
     public static readonly TimeSpan DefaultTimeout = TimeSpan.FromSeconds(10);
@@ -217,40 +217,52 @@ public sealed class OutlookMailOpener : IMailOpener
             }
             if (item is null) return MailOpenResult.NotFound;
 
-            var target = item;
-            LatestMatch latest;
-            using (var searchCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken))
-            {
-                searchCts.CancelAfter(LatestSearchBudget);
-                try
-                {
-                    latest = FindLatestEntryId(ns!, item, searchCts.Token);
-                    // The last COM call may have outlasted the budget and returned empty without a checkpoint.
-                    if (!cancellationToken.IsCancellationRequested) searchCts.Token.ThrowIfCancellationRequested();
-                }
-                // Only the search ran out: open the task's own mail. The open's own timeout or cancel goes on to the caller.
-                catch (OperationCanceledException) when (searchCts.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
-                {
-                    Log("outlook open latest: search over budget fallback=True");
-                    return ShowItem(item, cancellationToken);
-                }
-            }
-            var fellBack = false;
-            if (!string.IsNullOrEmpty(latest.EntryId) && !string.Equals(latest.EntryId, entryId, StringComparison.OrdinalIgnoreCase))
-            {
-                latestItem = TryGetItem(ns!, latest.EntryId, latest.StoreId);
-                if (latestItem is not null) target = latestItem;
-                else fellBack = true;
-            }
-            else if (string.IsNullOrEmpty(latest.EntryId))
-            {
-                fellBack = true;
-            }
-
-            Log($"outlook open latest: rows={latest.RowCount} switched={target != item} fallback={fellBack}");
+            var target = ResolveLatest(ns!, item, entryId, "outlook open latest", cancellationToken, out latestItem);
             return ShowItem(target, cancellationToken);
         }
         finally { Com.Release(latestItem); Com.Release(item); Com.Release(ns); }
+    }
+
+    /// <summary>
+    /// STA thread only: the newest mail of <paramref name="item"/>'s thread, or <paramref name="item"/> itself when the
+    /// search finds none, fails or runs past <see cref="LatestSearchBudget"/>. A newer item found is handed back in
+    /// <paramref name="latestItem"/> for the caller to release. The caller's own timeout or cancel goes on to the caller.
+    /// </summary>
+    private object ResolveLatest(object ns, object item, string entryId, string label, CancellationToken cancellationToken, out object? latestItem)
+    {
+        latestItem = null;
+        LatestMatch latest;
+        using (var searchCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken))
+        {
+            searchCts.CancelAfter(LatestSearchBudget);
+            try
+            {
+                latest = FindLatestEntryId(ns, item, searchCts.Token);
+                // The last COM call may have outlasted the budget and returned empty without a checkpoint.
+                if (!cancellationToken.IsCancellationRequested) searchCts.Token.ThrowIfCancellationRequested();
+            }
+            // Only the search ran out: use the task's own mail.
+            catch (OperationCanceledException) when (searchCts.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
+            {
+                Log($"{label}: search over budget fallback=True");
+                return item;
+            }
+        }
+        var target = item;
+        var fellBack = false;
+        if (!string.IsNullOrEmpty(latest.EntryId) && !string.Equals(latest.EntryId, entryId, StringComparison.OrdinalIgnoreCase))
+        {
+            latestItem = TryGetItem(ns, latest.EntryId, latest.StoreId);
+            if (latestItem is not null) target = latestItem;
+            else fellBack = true;
+        }
+        else if (string.IsNullOrEmpty(latest.EntryId))
+        {
+            fellBack = true;
+        }
+
+        Log($"{label}: rows={latest.RowCount} switched={target != item} fallback={fellBack}");
+        return target;
     }
 
     /// <summary>
