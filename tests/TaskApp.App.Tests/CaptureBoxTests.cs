@@ -67,7 +67,9 @@ public class CaptureBoxTests
             var placed = box.Hints.Parent is Border host ? (FrameworkElement)host : box.Hints;
             Assert.IsType<DockPanel>(placed.Parent);
             Assert.Equal((Dock.Right, VerticalAlignment.Center), (DockPanel.GetDock(placed), placed.VerticalAlignment));
-            Assert.Equal(["Enter", "Shift+Enter", "Esc"], box.Hints.Children.Cast<DockPanel>()
+            // Quick capture's row leaves Shift+Enter out (it still adds a line); the other two boxes show it.
+            string[] keys = box.Window is QuickCaptureWindow ? ["Enter", "Esc"] : ["Enter", "Shift+Enter", "Esc"];
+            Assert.Equal(keys, box.Hints.Children.Cast<DockPanel>()
                 .Select(p => ((TextBlock)((Border)p.Children[0]).Child).Text));
         }
     });

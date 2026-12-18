@@ -32,7 +32,9 @@ public class WideNowTests
         Assert.Equal(t.Window.ActualWidth - WideLayout.Sidebar, sheet.ActualWidth, 1);
 
         var column = t.Find<FrameworkElement>(null, "ContentColumn");
-        Assert.Equal(Math.Min(WideLayout.NowCanvas, sheet.ActualWidth), column.ActualWidth, 0.5);
+        // The column's side margins come out of the canvas once the window is too narrow for the full width.
+        var room = sheet.ActualWidth - column.Margin.Left - column.Margin.Right;
+        Assert.Equal(Math.Min(WideLayout.NowCanvas, room), column.ActualWidth, 0.5);
 
         // Clean top bar: no redundant "Now" heading; quiet Triage button in header before Refresh and Menu when triage is empty.
         Assert.Null(t.Window.NowView.FindName("NowHeading"));
