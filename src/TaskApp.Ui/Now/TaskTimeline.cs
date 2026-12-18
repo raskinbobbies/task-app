@@ -15,6 +15,13 @@ public sealed record TimelineLine(
     bool IsFirst = false, bool IsLast = false, bool IsHighlight = false)
 {
     public bool HasWhen => When.Length > 0;
+
+    /// <summary>A second, quieter line under a system line: the model's gist of the mail a task was created from.</summary>
+    public string? Detail { get; init; }
+    public bool HasDetail => !string.IsNullOrWhiteSpace(Detail);
+
+    /// <summary>The "Created from mail" line of the task itself (its <see cref="Detail"/> is the mail gist).</summary>
+    public bool IsCreatedFromMail { get; init; }
     public bool HasMail => MailId is not null;
 
     /// <summary>A system line with its time: "Follow-up from Sam · Tue 10:02" (also what a screen reader reads).</summary>
@@ -177,14 +184,17 @@ public static class TaskTimeline
         var at = byMail ? e.SourceAt ?? e.At : e.At;
         var mail = canOpenMail && task.SourceKind == SourceKind.Email && e.Kind is TaskEventKind.Created or TaskEventKind.SourceAdded or TaskEventKind.Replied
             ? e.SourceId?.Split('#')[0] : null;
+        var fromMail = e.Kind == TaskEventKind.Created && task.SourceKind == SourceKind.Email;
         return new TimelineLine(e.Seq, text, undated ? string.Empty : TaskText.When(at, clock),
             MailId: mail is { Length: > 0 } ? mail : null, ReadOnly: readOnly, IsHighlight: e.Kind == TaskEventKind.Replied)
-        { At = undated ? null : at };
+        { At = undated ? null : at, IsCreatedFromMail = fromMail, Detail = fromMail ? GistOf(task.MailGist) : null };
     }
 
     private static string Text(TaskItem task, TaskEvent e, TimeProvider clock, bool wasSentBack) => e.Kind switch
     {
-        TaskEventKind.Created => Created(task.SourceKind),
+        TaskEventKind.Created => task.SourceKind == SourceKind.Email && !string.IsNullOrWhiteSpace(task.Requester)
+            ? $"{Created(task.SourceKind)} · {task.Requester.Trim()}"
+            : Created(task.SourceKind),
         TaskEventKind.SourceAdded => FollowUp(task.SourceKind),
         TaskEventKind.Reopened => e.Old is { Length: > 0 } was ? $"Reopened by a new flag (was {State(was).ToLowerInvariant()})" : "Reopened by a new flag",
         // Triage's Keep: the task was never inactive. A Copilot task goes from new to active as it is added, with no triage,
@@ -246,6 +256,9 @@ public static class TaskTimeline
         SourceKind.Copilot => "Created from Copilot",
         _ => "Created",
     };
+
+    /// <summary>A gist as the timeline shows it: one line, never longer than the store keeps. Null when blank.</summary>
+    public static string? GistOf(string? gist) => TaskStore.CleanMailGist(gist);
 
     private static string FollowUp(SourceKind kind) => kind switch
     {

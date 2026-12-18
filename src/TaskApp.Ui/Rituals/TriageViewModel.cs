@@ -48,7 +48,7 @@ public sealed class TriageViewModel : Observable, IDisposable
     {
         _core = core;
         _clock = clock ?? core.Service.Clock;
-        _mail = new MailPreviewViewModel("triage", _clock);
+        _mail = new MailPreviewViewModel("triage", _clock, (id, summary) => MailGists.Keep(_core, id, summary, "triage"));
         _mail.PropertyChanged += (_, e) => Raise(e.PropertyName); // the same names, gated on the card below
         // One shared gate: K then S before Core answers must not apply two decisions to one task.
         KeepCommand = new AsyncCommand(() => Gated(() => Decide(TriageDecision.Keep)), () => !_busy && HasCurrent);

@@ -81,7 +81,7 @@ public sealed class TaskDetailViewModel : Observable
     {
         _core = core;
         _clock = clock;
-        Preview = new MailPreviewViewModel("detail", clock);
+        Preview = new MailPreviewViewModel("detail", clock, OnMailSummarized);
         DoneForNow = new DoneForNowViewModel("detail", SubmitDoneForNowAsync, () => !_acting && CanDoneForNow);
         AddCommentCommand = new AsyncCommand(AddComment, () => !_acting && HasComment);
         DeleteCommentCommand = new AsyncCommand(p => DeleteComment(p as TimelineLine), () => !_acting);
@@ -177,6 +177,17 @@ public sealed class TaskDetailViewModel : Observable
     /// <summary>Wires the live mail preview (the task's mail, or the ask a waiting task sent). Null (a fake-mail run) shows none.
     /// Set before <see cref="OpenAsync"/>.</summary>
     public void UsePreview(IMailPreview? previewer) => Preview.UsePreview(previewer);
+
+    /// <summary>The model summarised the task's original mail: keep it as the task's gist and show it under
+    /// "Created from mail" at once (the next load reads it back from the store).</summary>
+    private void OnMailSummarized(Guid taskId, string summary)
+    {
+        MailGists.Keep(_core, taskId, summary, "detail");
+        if (_task?.Id != taskId || TaskTimeline.GistOf(summary) is not { } gist) return;
+        _task = _task with { MailGist = gist };
+        for (var i = 0; i < Lines.Count; i++)
+            if (Lines[i] is { IsCreatedFromMail: true } line && line.Detail != gist) Lines[i] = line with { Detail = gist };
+    }
 
     /// <summary>Wires the optional local AI summarizer for the task page's live mail preview.</summary>
     public void UseSummarizer(IMailSummarizer? summarizer, Func<string, string?>? subjectOf = null) =>

@@ -863,6 +863,9 @@ public sealed partial class TaskService(TaskStore store, CoreOptions options, Ti
     public TaskCategory RenameCategory(Guid id, string newName) => store.RenameCategory(id, newName);
     public bool DeleteCategory(Guid id) => store.DeleteCategory(id);
     public TaskItem SetCategory(Guid taskId, Guid? categoryId) => store.SetCategory(taskId, categoryId, UtcNow);
+
+    /// <summary>Caches the model's gist of the task's first mail (<see cref="TaskStore.SetMailGist"/>); no owner action.</summary>
+    public bool SetMailGist(Guid taskId, string gist) => store.SetMailGist(taskId, gist);
     public IReadOnlyList<CategorizedTaskExample> RecentCategorizedExamples(int limit = 12) => store.RecentCategorizedExamples(limit);
 
     /// <summary>

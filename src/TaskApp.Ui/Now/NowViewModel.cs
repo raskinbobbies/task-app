@@ -120,7 +120,7 @@ public sealed class NowViewModel : Observable
     {
         _core = core;
         _clock = clock;
-        Preview = new MailPreviewViewModel("now", clock);
+        Preview = new MailPreviewViewModel("now", clock, (id, summary) => MailGists.Keep(_core, id, summary, "now"));
         DoneForNow = new DoneForNowViewModel("now", SubmitDoneForNowAsync, () => !_acting && ShowCard && !IsWaiting);
         DoneForNow.PropertyChanged += OnDoneForNowChanged;
         StartFocusCommand = new AsyncCommand(() => StartFocus(openWorkspace: true), () => !_acting && ShowCard && !IsWaiting);

@@ -90,15 +90,27 @@ public sealed partial class OutlookMailOpener : IMailReplyOpener
             }
             if (item is null) return MailOpenResult.NotFound;
 
-            var target = ResolveLatest(ns!, item, request.MailEntryId, "outlook reply", cancellationToken, out latestItem);
+            object target;
+            try { target = ResolveLatest(ns!, item, request.MailEntryId, "outlook reply", cancellationToken, out latestItem); }
+            catch (Exception e) when (!Com.IsFatal(e) && e is not OperationCanceledException)
+            {
+                // The task's own mail is the one "Open in Outlook" already shows.
+                Log($"outlook reply: resolve latest failed ({e.GetType().Name} 0x{e.HResult:X8}), falling back to task mail");
+                target = item;
+            }
             cancellationToken.ThrowIfCancellationRequested();
-            reply = request.ReplyAll ? ((dynamic)target).ReplyAll() : ((dynamic)target).Reply();
-            if (reply is null) return MailOpenResult.Unavailable;
 
             // Until the draft is shown, any failure discards it: no half-made draft is left behind.
-            var step = "attachments";
+            var step = "reply";
             try
             {
+                reply = request.ReplyAll ? ((dynamic)target).ReplyAll() : ((dynamic)target).Reply();
+                if (reply is null)
+                {
+                    Log("outlook reply: reply returned null");
+                    return MailOpenResult.Unavailable;
+                }
+                step = "attachments";
                 attachments = ((dynamic)reply).Attachments;
                 step = "attach";
                 foreach (var path in request.FilePaths)
@@ -121,14 +133,14 @@ public sealed partial class OutlookMailOpener : IMailReplyOpener
             }
             catch (OperationCanceledException)
             {
-                Discard(reply);
+                if (reply is not null) Discard(reply);
                 throw;
             }
             catch (Exception e) when (!Com.IsFatal(e))
             {
                 // A file too big or blocked, or a draft Outlook won't show.
                 Log($"outlook reply: {step} failed ({e.GetType().Name} 0x{e.HResult:X8})");
-                Discard(reply);
+                if (reply is not null) Discard(reply);
                 return MailOpenResult.Unavailable;
             }
             try

@@ -133,7 +133,7 @@ public class TaskDetailThreadTests : IDisposable
 
         await vm.OpenAsync(task.Id);
 
-        Assert.Equal(["Created from mail"], vm.Lines.Select(l => l.Text)); // not held up by the read
+        Assert.Equal(["Created from mail · Sam Rivers"], vm.Lines.Select(l => l.Text)); // not held up by the read
         opener.Reads["m1"].SetResult(
         [
             new ThreadEmail("before", "store-1", "Alex Rivera", "Deck", Local(7, 9), false),
@@ -142,7 +142,7 @@ public class TaskDetailThreadTests : IDisposable
         ]);
         await vm.ThreadMailsTask;
 
-        Assert.Equal(["You (Sent): Re: Deck", "Created from mail", "Alex Rivera: Deck"], vm.Lines.Select(l => l.Text));
+        Assert.Equal(["You (Sent): Re: Deck", "Created from mail · Sam Rivers", "Alex Rivera: Deck"], vm.Lines.Select(l => l.Text));
         Assert.True(vm.Lines[0].IsFirst);
         Assert.True(vm.Lines[^1].IsLast);
         Assert.False(vm.IsEmpty);
@@ -196,7 +196,7 @@ public class TaskDetailThreadTests : IDisposable
         opener.Reads["m1"].SetException(new InvalidOperationException("Test: Outlook went away"));
         await vm.ThreadMailsTask;
 
-        Assert.Equal(["Created from mail"], vm.Lines.Select(l => l.Text));
+        Assert.Equal(["Created from mail · Sam Rivers"], vm.Lines.Select(l => l.Text));
         Assert.Null(vm.Error);
         Assert.False(vm.HasNote);
     }

@@ -47,10 +47,15 @@ public sealed class MailPreviewViewModel : Observable, IDisposable
     private CancellationTokenSource? _summaryLimit;
     internal TimeSpan? OnDemandLimitOverride { get; set; } // tests only
     private bool _disposed;
+    private readonly Action<Guid, string>? _onSummaryGenerated;
 
-    public MailPreviewViewModel(string what, TimeProvider? clock = null)
+    /// <param name="onSummaryGenerated">Called on the UI thread with a task and the model's fresh summary of its mail,
+    /// only when the mail shown is the task's original one (not a later mail of the thread): the caller caches it as the
+    /// task's mail gist. Not called for a summary taken from the in-memory cache.</param>
+    public MailPreviewViewModel(string what, TimeProvider? clock = null, Action<Guid, string>? onSummaryGenerated = null)
     {
         _what = what;
+        _onSummaryGenerated = onSummaryGenerated;
         _clock = clock ?? TimeProvider.System;
         RetryCommand = new AsyncCommand(() => { Retry(); return Task.CompletedTask; }, () => CanRetry);
         SummarizeCommand = new AsyncCommand(() => { SummarizeOnDemand(); return Task.CompletedTask; }, () => ShowSummarizeButton);
@@ -263,6 +268,11 @@ public sealed class MailPreviewViewModel : Observable, IDisposable
                 {
                     var clean = raw.Trim();
                     CacheSummary(mailId, clean);
+                    if (!_isLatest)
+                    {
+                        try { _onSummaryGenerated?.Invoke(taskId, clean); }
+                        catch (Exception ex) { UiLog.Info($"{_what} preview summary: gist not kept ({ex.GetType().Name})"); }
+                    }
                     _summary = clean;
                     _summaryNote = null;
                     RaiseSummary();

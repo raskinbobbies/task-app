@@ -154,6 +154,13 @@ public sealed record TaskItem
     /// <summary>True when the owner explicitly set or cleared <see cref="CategoryId"/>; auto-categorization skips these tasks.</summary>
     public bool CategoryManual { get; init; }
 
+    /// <summary>
+    /// A 1–2 sentence gist of the task's first mail, cached when the model summarised it for the mail preview (at most
+    /// <see cref="TaskStore.MaxMailGistLength"/> characters, never the mail body). Null: none yet. A passive cache: setting
+    /// it is no owner action and writes no history; <see cref="TaskStore.Save"/> never clears it.
+    /// </summary>
+    public string? MailGist { get; init; }
+
     public bool IsOpen => State is TaskState.New or TaskState.Active or TaskState.Snoozed;
 
     /// <summary>

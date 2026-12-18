@@ -130,6 +130,7 @@ public sealed partial class OutlookMailOpener : IMailOpener
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
         catch (OutlookUnavailableException e)
         {
+            Log($"{label}: unavailable (status={e.Status}, inner={e.InnerException?.GetType().Name ?? "none"}, hr=0x{(e.InnerException?.HResult ?? e.HResult):X8})");
             return e.Status == OutlookStatus.NotRunning ? MailOpenResult.NotRunning : MailOpenResult.Unavailable;
         }
         catch (Exception e)

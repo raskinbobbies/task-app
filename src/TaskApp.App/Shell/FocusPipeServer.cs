@@ -637,7 +637,10 @@ public sealed class FocusPipeServer : IDisposable
             return Error("bad-request");
 
         if (_mailReplyOpener() is not { } opener)
+        {
+            _log("focus pipe server: reply-with-attachments unavailable (no opener)");
             return Error("unavailable");
+        }
 
         var task = await _core.RunAsync(s => s.Get(taskId)).WaitAsync(cancellationToken).ConfigureAwait(false);
         if (_isQuitting()) return Error("quitting");

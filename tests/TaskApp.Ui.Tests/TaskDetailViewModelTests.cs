@@ -381,7 +381,7 @@ public class TaskDetailViewModelTests : IDisposable
 
         Assert.Equal("Send the deck", vm.Summary);
         Assert.Equal("Sam Rivers · asked 1d ago", vm.Meta);
-        Assert.Equal(["Status: Waiting on someone", "Created from mail"], vm.Lines.Select(l => l.Text));
+        Assert.Equal(["Status: Waiting on someone", "Created from mail · Sam Rivers"], vm.Lines.Select(l => l.Text));
         Assert.False(vm.IsEmpty);
         Assert.Equal([TaskProgress.None, TaskProgress.InProgress, TaskProgress.Waiting], vm.StatusChoices.Select(c => c.Progress));
         Assert.Equal([TaskProgress.Waiting], vm.StatusChoices.Where(c => c.IsCurrent).Select(c => c.Progress));

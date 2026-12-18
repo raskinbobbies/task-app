@@ -64,14 +64,14 @@ public sealed class MailReplyOpenerTests : IDisposable
         public void Close(int saveMode) => ClosedWith = saveMode;
     }
 
-    public sealed class FakeMail(string id, FakeReply reply, Func<object?>? getConversation = null)
+    public sealed class FakeMail(string id, FakeReply reply, Func<object?>? getConversation = null, Exception? replyFail = null)
     {
         public string EntryID => id;
         public string? ConversationID => null;
         public object? GetConversation() => getConversation?.Invoke();
         public List<string> Calls { get; } = [];
-        public FakeReply Reply() { Calls.Add("Reply"); return reply; }
-        public FakeReply ReplyAll() { Calls.Add("ReplyAll"); return reply; }
+        public FakeReply Reply() { Calls.Add("Reply"); return replyFail is null ? reply : throw replyFail; }
+        public FakeReply ReplyAll() { Calls.Add("ReplyAll"); return replyFail is null ? reply : throw replyFail; }
     }
 
     public sealed class FakeNs(Dictionary<string, FakeMail> items)
@@ -135,6 +135,41 @@ public sealed class MailReplyOpenerTests : IDisposable
         Assert.Equal(["ReplyAll"], newest.Calls);
         Assert.True(newReply.Displayed);
         Assert.False(oldReply.Displayed);
+    }
+
+    [Theory]
+    [InlineData(true, "ReplyAll")]
+    [InlineData(false, "Reply")]
+    public async Task A_failed_latest_search_is_logged_and_replies_to_the_tasks_own_mail(bool replyAll, string call)
+    {
+        var reply = new FakeReply(new FakeAttachments());
+        var mail = new FakeMail("MAIL1", reply, () => throw new InvalidOperationException("search"));
+        var log = new List<string>();
+        var app = new FakeOutlook(new FakeNs(new() { ["MAIL1"] = mail }));
+        var opener = new OutlookMailOpener((work, ct, _) => Task.FromResult(work(app)), () => { }, log: log.Add);
+
+        var result = await opener.OpenReplyWithAttachmentsAsync(Request(replyAll, File("a.xlsx")), CancellationToken.None);
+
+        Assert.Equal(new MailReplyResult(MailOpenResult.Opened, 1), result);
+        Assert.Equal([call], mail.Calls);
+        Assert.True(reply.Displayed);
+        Assert.Contains("outlook reply: resolve latest failed (InvalidOperationException 0x80131509), falling back to task mail", log);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_failed_reply_call_is_logged_with_its_hresult(bool replyAll)
+    {
+        var mail = new FakeMail("MAIL1", new FakeReply(new FakeAttachments()), replyFail: new COMException("refused", unchecked((int)0x80004005)));
+        var log = new List<string>();
+        var app = new FakeOutlook(new FakeNs(new() { ["MAIL1"] = mail }));
+        var opener = new OutlookMailOpener((work, ct, _) => Task.FromResult(work(app)), () => { }, log: log.Add);
+
+        var result = await opener.OpenReplyWithAttachmentsAsync(Request(replyAll, File("a.xlsx")), CancellationToken.None);
+
+        Assert.Equal(new MailReplyResult(MailOpenResult.Unavailable, 0), result);
+        Assert.Contains("outlook reply: reply failed (COMException 0x80004005)", log);
     }
 
     [Fact]

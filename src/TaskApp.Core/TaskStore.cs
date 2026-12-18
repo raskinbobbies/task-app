@@ -319,6 +319,8 @@ public sealed partial class TaskStore : IDisposable
         """,
         // v20: owner's short personal memo on a contact (Contact.Memo), nullable.
         "ALTER TABLE contacts ADD COLUMN memo TEXT;",
+        // v21: the cached model gist of a task's first mail (TaskItem.MailGist), nullable.
+        "ALTER TABLE tasks ADD COLUMN mail_gist TEXT NULL;",
     ];
 
     public static int LatestVersion => Migrations.Length;
@@ -367,7 +369,7 @@ public sealed partial class TaskStore : IDisposable
         "id, summary, requester, source_kind, conversation_id, created_at, asked_at, due_at, effort, state, " +
         "snoozed_until, last_surfaced_at, last_touched_at, chased_at, closed_at, not_mine, notes, carried_over_to, flagged_at, " +
         "contact_id, requester_address, owner_snoozes, model_effort, newest_source_at, progress, replied_at, reply_id, " +
-        "direction, chase_at, chases, answered_at, follows_task_id, answered_id, category_id, category_manual";
+        "direction, chase_at, chases, answered_at, follows_task_id, answered_id, category_id, category_manual, mail_gist";
 
     private readonly SqliteConnection _db;
     private readonly object _gate = new();
@@ -717,7 +719,7 @@ public sealed partial class TaskStore : IDisposable
                 $due, $effort, $state, $snoozed, $surfaced, $touched, $chased, $closed, $notMine, $notes, $carried, $flagged,
                 (SELECT id FROM contacts WHERE id = $contact), $address, $snoozes, $modelEffort, $newest, $progress, $repliedAt, $replyId,
                 $direction, $chaseAt, $chases, $answeredAt, (SELECT id FROM tasks WHERE id = $follows), $answeredId,
-                (SELECT id FROM task_categories WHERE id = $category), $categoryManual)
+                (SELECT id FROM task_categories WHERE id = $category), $categoryManual, $gist)
             ON CONFLICT(id) DO UPDATE SET summary = $summary, requester = $requester, source_kind = $kind,
                 conversation_id = $conv, created_at = $created, asked_at = $asked, due_at = $due,
                 effort = $effort, state = $state, snoozed_until = $snoozed, last_surfaced_at = $surfaced,
@@ -727,7 +729,8 @@ public sealed partial class TaskStore : IDisposable
                 model_effort = $modelEffort, newest_source_at = $newest, progress = $progress,
                 replied_at = $repliedAt, reply_id = $replyId, direction = $direction, chase_at = $chaseAt,
                 chases = $chases, answered_at = $answeredAt, follows_task_id = excluded.follows_task_id,
-                answered_id = $answeredId, category_id = excluded.category_id, category_manual = $categoryManual;
+                answered_id = $answeredId, category_id = excluded.category_id, category_manual = $categoryManual,
+                mail_gist = COALESCE($gist, mail_gist);
             """,
             ("$id", task.Id.ToString()),
             ("$summary", task.Summary),
@@ -763,7 +766,8 @@ public sealed partial class TaskStore : IDisposable
             ("$follows", (object?)task.FollowsTaskId?.ToString() ?? DBNull.Value),
             ("$answeredId", (object?)task.AnsweredId ?? DBNull.Value),
             ("$category", (object?)task.CategoryId?.ToString() ?? DBNull.Value),
-            ("$categoryManual", task.CategoryManual ? 1 : 0));
+            ("$categoryManual", task.CategoryManual ? 1 : 0),
+            ("$gist", (object?)task.MailGist ?? DBNull.Value));
 
         Exec("DELETE FROM task_sources WHERE task_id = $id;", ("$id", task.Id.ToString()));
         for (var i = 0; i < task.SourceIds.Count; i++)
@@ -1108,6 +1112,31 @@ public sealed partial class TaskStore : IDisposable
         return updated;
     });
 
+    /// <summary>The longest <see cref="TaskItem.MailGist"/> kept: a sentence or two, never a mail body.</summary>
+    public const int MaxMailGistLength = 300;
+
+    /// <summary>
+    /// Caches the model's gist of the task's first mail (<see cref="TaskItem.MailGist"/>): line breaks and runs of space
+    /// collapsed, cut to <see cref="MaxMailGistLength"/>. Through <see cref="Save"/> with the stored row otherwise
+    /// unchanged, so it writes no history and leaves <see cref="TaskItem.LastTouchedAt"/> alone. False: blank text, no
+    /// such task, or the same gist already kept.
+    /// </summary>
+    public bool SetMailGist(Guid id, string gist) => Atomic(() =>
+    {
+        var clean = CleanMailGist(gist);
+        if (clean is null || Get(id) is not { } task || task.MailGist == clean) return false;
+        Save(task with { MailGist = clean }, TaskEventCause.Mail, DateTimeOffset.UtcNow);
+        return true;
+    });
+
+    public static string? CleanMailGist(string? gist)
+    {
+        if (string.IsNullOrWhiteSpace(gist)) return null;
+        var one = Regex.Replace(gist, @"[\s\p{Cc}]+", " ").Trim();
+        if (one.Length == 0) return null;
+        return one.Length <= MaxMailGistLength ? one : one[..(MaxMailGistLength - 1)].TrimEnd() + "…";
+    }
+
     /// <summary>Up to <paramref name="limit"/> recent manually categorized tasks (excluding "not mine") for few-shot classification.</summary>
     public IReadOnlyList<CategorizedTaskExample> RecentCategorizedExamples(int limit = 12)
     {
@@ -1216,6 +1245,7 @@ public sealed partial class TaskStore : IDisposable
                         AnsweredId = r.IsDBNull(32) ? null : r.GetString(32),
                         CategoryId = r.IsDBNull(33) ? null : Guid.Parse(r.GetString(33)),
                         CategoryManual = r.GetInt32(34) != 0,
+                        MailGist = r.IsDBNull(35) ? null : r.GetString(35),
                     });
                 }
             }
