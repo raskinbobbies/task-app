@@ -68,22 +68,31 @@ public class FocusAfterActionsTests
     });
 
     [SkippableFact]
-    public void Closing_the_Ask_Copilot_panel_or_discarding_gives_focus_to_its_button() => Run(async t =>
+    public void Ask_Copilot_on_the_task_page_copies_in_one_click_and_opens_no_panel() => Run(async t =>
     {
         var task = t.Add("Send the deck");
         await t.Window.ShowDetail(task.Id);
         await t.Settle();
         await t.Press("Detail.Ask");
-        await t.Focus("Detail.Ask.Prompt");
-        await t.Key(Key.Escape);
-        await t.Until(() => t.FocusedId == "Detail.Ask");
+        await t.Until(() => t.Detail.Note == TaskHelpPrompt.CopiedText);
 
-        await t.Press("Detail.Ask");
-        t.Host.Clipboard = "nothing Task can read";
-        await t.Press("Detail.Ask.Paste");
-        await t.Until(() => t.FocusedId == "Detail.Ask.Paste");
-        await t.Press("Detail.Ask.DiscardAll");
-        await t.Until(() => t.FocusedId == "Detail.Ask");
+        Assert.StartsWith("Help me complete this task: \"Send the deck\"", t.Host.Copied);
+        Assert.Equal(TaskHelpPrompt.CopiedText, t.Find<TextBlock>("Detail.Note").Text);
+        Assert.DoesNotContain(t.Shown<FrameworkElement>(), e => AutomationProperties.GetAutomationId(e).StartsWith("Detail.Ask.", StringComparison.Ordinal));
+        Assert.Equal(Screen.Detail, t.Window.Screen);
+    });
+
+    [SkippableFact]
+    public void Ask_Copilot_on_Now_copies_in_one_click_and_stays_on_Now() => Run(async t =>
+    {
+        t.Add("Send the deck");
+        await t.Open(Screen.Now);
+        await t.Press("Now.AskCopilot");
+        await t.Until(() => t.Now.FocusMessage == TaskHelpPrompt.CopiedText);
+
+        Assert.StartsWith("Help me complete this task: \"Send the deck\"", t.Host.Copied);
+        Assert.Equal(TaskHelpPrompt.CopiedText, t.Find<TextBlock>("Now.FocusStatus").Text);
+        Assert.Equal(Screen.Now, t.Window.Screen);
     });
 
     [SkippableFact]
@@ -655,7 +664,8 @@ public class FocusAfterActionsTests
     {
         public string? Clipboard { get; set; }
         public string? ReadClipboardText() => Clipboard;
-        public bool CopyToClipboard(string text) => true;
+        public string? Copied { get; private set; }
+        public bool CopyToClipboard(string text) { Copied = text; return true; }
         public bool OpenInBrowser(Uri uri) => true;
         public IReadOnlyList<string> TenantHosts => [];
         public void ConfirmTenantHost(string host) { }
@@ -679,6 +689,7 @@ public class FocusAfterActionsTests
             Service = new TaskService(Store, new CoreOptions(), _clock);
             var core = Core = new CoreGateway(Service);
             Now = new NowViewModel(core, _clock);
+            Now.UseAskCopilot(Host);
             Now.UseReplyPanel(Host, _ => new ReplyMail("Q1 numbers for the budget review", _clock.GetUtcNow().AddDays(-1)));
             var start = _clock.GetUtcNow().AddHours(2);
             Plan = new PlanViewModel(core, _ => Task.FromResult<IReadOnlyList<CalendarMeeting>>(

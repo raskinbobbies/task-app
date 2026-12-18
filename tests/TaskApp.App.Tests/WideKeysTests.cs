@@ -139,18 +139,15 @@ public class WideKeysTests
     public void Esc_takes_one_step_at_a_time_from_the_task_to_Now() => Wide(async (t, _) =>
     {
         t.AllTasks.Closed += async () => await t.Window.SwitchTo(Screen.Now); // as App.xaml.cs
-        await t.Press("Detail.Ask");
         await t.Focus("Detail.Comment");
         t.Find<TextBox>("Detail.Comment").Text = "Half a sentence";
         await t.AllTasks.SetSearchAsync("the");
         await t.Settle();
 
         await t.Key(Key.Escape);
-        Assert.Equal(("", true, "Detail.Comment"), (t.Detail.CommentText, t.Detail.Ask!.IsOpen, t.FocusedId));
+        Assert.Equal(("", "Detail.Comment"), (t.Detail.CommentText, t.FocusedId));
         await t.Key(Key.Escape, repeat: true); // held
-        Assert.True(t.Detail.Ask.IsOpen);
-        await t.Key(Key.Escape);
-        Assert.Equal((false, "Detail.Comment"), (t.Detail.Ask.IsOpen, t.FocusedId));
+        Assert.Equal("Detail.Comment", t.FocusedId);
         await t.Key(Key.Escape);
         Assert.Same(Row(t, 0), Keyboard.FocusedElement);
         Assert.Equal((Screen.AllTasks, "the"), (t.Window.Screen, t.AllTasks.SearchText));

@@ -30,11 +30,9 @@ public class NamesTests
         Assert.Equal("Start", One(t, "Detail.Start").Content);
         Assert.Equal("Start", AutomationProperties.GetName(One(t, "Detail.Start")));
         Assert.Null(One(t, "Detail.Ask").Content);
-        Assert.Equal("Ask Copilot about this", One(t, "Detail.Ask").ToolTip);
+        Assert.Equal(("Copy prompt for Copilot", "Ask Copilot about this"), (One(t, "Detail.Ask").ToolTip, AutomationProperties.GetName(One(t, "Detail.Ask"))));
         Assert.Null(One(t, "Detail.More").Content);
         Assert.Equal("More actions", AutomationProperties.GetName(One(t, "Detail.More")));
-        Assert.Equal(("Copy", "Copy for Copilot"), (One(t, "Detail.Ask.Copy").Content, AutomationProperties.GetName(One(t, "Detail.Ask.Copy"))));
-        Assert.Equal(("Paste", "Paste from Copilot"), (One(t, "Detail.Ask.Paste").Content, AutomationProperties.GetName(One(t, "Detail.Ask.Paste"))));
         Assert.Equal("Not for me", One(t, "Copilot.Card.Dismiss").Content);
         Assert.Equal("Keep anyway", One(t, "Copilot.Card.AddAnyway").Content);
         Assert.Equal("Skip the rest", One(t, "Copilot.DismissRest").Content);
@@ -45,7 +43,7 @@ public class NamesTests
             ("Now.OpenInOutlook", "Open in Outlook", "Open in Outlook"),
             ("Now.OpenLatest", "Open the latest email in this thread in Outlook", "Latest in thread"),
             ("Now.Details", "Details", "Details"),
-            ("Now.AskCopilot", "Ask Copilot about this", "Ask Copilot about this"),
+            ("Now.AskCopilot", "Ask Copilot about this", "Copy prompt for Copilot"),
             ("Now.Waiting.OpenLatest", "Open the latest email in this thread in Outlook", "Latest in thread"),
             ("Now.Reply.Close", "Close", "Close (Esc)"),
             ("Detail.OpenTaskMail", "Open this task's mail in Outlook", "Open in Outlook"),
@@ -118,24 +116,6 @@ public class NamesTests
             return item;
         }, Nothing, Nothing, Nothing, Nothing, Nothing, Nothing);
         Assert.Equal("Add a task", tray.OfType<MenuItem>().Single(i => AutomationProperties.GetAutomationId(i) == "QuickCapture").Header);
-    });
-
-    /// <summary>Copilot's "this task is done" offer stands on the page with its Done: two buttons, two names.</summary>
-    [SkippableTheory]
-    [InlineData(Wide)]
-    public void Copilots_done_offer_has_its_own_name(double width) => FocusAfterActionsTests.Run(async t =>
-    {
-        var task = t.Add("Send the deck");
-        await At(t, width);
-        await t.Window.ShowDetail(task.Id);
-        await t.Settle();
-        await t.Press("Detail.Ask");
-        t.Host.Clipboard = "STATUS | done";
-        await t.Press("Detail.Ask.Paste");
-        await t.Until(() => t.Shown<Button>().Any(b => AutomationProperties.GetAutomationId(b) == "Detail.Ask.MarkDone"));
-
-        Assert.Equal(("Mark this task done", "Yes, it's done"),
-            (Spoken(t.Find<Button>("Detail.Done")), Spoken(t.Find<Button>("Detail.Ask.MarkDone"))));
     });
 
     private static string Spoken(Button button) => UIElementAutomationPeer.CreatePeerForElement(button).GetName();

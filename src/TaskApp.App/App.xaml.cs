@@ -293,6 +293,7 @@ public partial class App : Application
         triage.UseMail(subjectOf, mailOpener);
         triage.UseMailReadMarker(mailReadMarker, markReadEnabled);
         _now.UseMailReadMarker(mailReadMarker, markReadEnabled);
+        _now.UseAskCopilot(copilotHost); // Ask Copilot about this: one click copies a prompt; Task never calls Copilot
         _now.UseReplyPanel(copilotHost, id => _sync?.Session.Host?.MailOf(id)); // Draft a reply: a prompt to copy into Copilot; Task writes no draft
         _now.UseMorningCopilot(
             copilotHost,
@@ -326,13 +327,13 @@ public partial class App : Application
         detail.ManageCategoriesRequested += () => { ShowSettings(); _settings?.ShowCategories(); };
         detail.UseWorkspaceOpener(settings.OpenFocusOnStart ? _focusOpener : null);
         detail.UseMailOpener(mailOpener);
+        detail.UseMeetingScheduler(_sync.CanOpenMail ? _sync : null); // Schedule meeting…: an unsent invite, never sent by Task
         detail.UseMailReadMarker(mailReadMarker, markReadEnabled);
         detail.UsePreview(_sync.CanOpenMail ? _sync : null);
         detail.UseSummarizer(_sync.CanOpenMail ? _sync.MailSummarizer : null, subjectOf);
-        detail.UseCopilot(copilotHost); // Ask Copilot about this: Copy and Paste by the owner's click; Task never calls Copilot
+        detail.UseCopilot(copilotHost); // Ask Copilot about this: one click copies a prompt; Task never calls Copilot
         _main.SetDetail(detail);
         _now.DetailRequested += id => _ = _main.ShowDetail(id);
-        _now.AskCopilotRequested += id => _ = _main.ShowDetail(id, openAsk: true);
         allTasks.DetailRequested += id => _ = _main.ShowDetail(id);
         week.DetailRequested += id => _ = _main.ShowDetail(id);
         // Today (unified Plan my day + End of day): reads the calendar, ranking, and done/carry-over state.

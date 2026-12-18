@@ -178,7 +178,7 @@ public class WideNowTests
     });
 
     [Fact]
-    public void Now_Details_and_Ask_Copilot_open_task_detail_and_Back_returns_to_Now() => Run(async t =>
+    public void Now_Details_opens_task_detail_Back_returns_and_Ask_Copilot_copies_in_place() => Run(async t =>
     {
         t.Add(2);
         await t.Show(1280, 800);
@@ -187,15 +187,36 @@ public class WideNowTests
         t.Find<Button>("Now.Details").Command!.Execute(null);
         await t.Until(() => t.Window.Screen == Screen.Detail);
         Assert.Equal(top, t.Detail.OpenId);
-        Assert.False(t.Detail.Ask?.IsOpen == true);
 
         await t.Detail.CloseCommand.ExecuteAsync(null);
         await t.Until(() => t.Window.Screen == Screen.Now);
 
+        // Ask Copilot copies a prompt in one click and stays on Now.
         t.Find<Button>("Now.AskCopilot").Command!.Execute(null);
-        await t.Until(() => t.Window.Screen == Screen.Detail);
-        Assert.Equal(top, t.Detail.OpenId);
-        Assert.True(t.Detail.Ask?.IsOpen);
+        await t.Until(() => t.Vm.FocusMessage == TaskApp.Ui.Copilot.TaskHelpPrompt.CopiedText);
+        Assert.Equal(Screen.Now, t.Window.Screen);
+    });
+
+    [Theory]
+    [InlineData(440)]
+    [InlineData(1280)]
+    public void Utility_icons_stay_usable_while_a_task_is_started(int width) => Run(async t =>
+    {
+        var at = DateTimeOffset.UtcNow.AddDays(-5);
+        t.Store.Save(new TaskItem
+        {
+            Id = Guid.NewGuid(), Summary = "Send the Q3 numbers", Requester = "Sam Rivers", SourceKind = SourceKind.Email,
+            SourceIds = ["AAA1"], CreatedAt = at, AskedAt = at, LastTouchedAt = at, State = TaskState.Active,
+        }, TaskEventCause.Owner, at);
+        t.Vm.UseMailOpener(new OpensMail());
+        await t.Show(width, 800);
+
+        await t.Vm.StartFocusCommand.ExecuteAsync(null);
+        await t.Settle();
+
+        Assert.True(t.Vm.IsRunning);
+        foreach (var id in new[] { "Now.OpenInOutlook", "Now.OpenLatest", "Now.AskCopilot", "Now.Details" })
+            Assert.True(t.Find<Button>(id).IsEnabled, id); // Find only returns visible elements
     });
 
     [Theory]
@@ -319,6 +340,12 @@ public class WideNowTests
         }
     }
 
+    private sealed class OpensMail : IMailOpener
+    {
+        public Task<MailOpenResult> OpenAsync(string entryId, CancellationToken cancellationToken) => Task.FromResult(MailOpenResult.Opened);
+        public Task<MailOpenResult> OpenLatestInThreadAsync(string entryId, CancellationToken cancellationToken) => Task.FromResult(MailOpenResult.Opened);
+    }
+
     private sealed class NoHandle : IDisposable { public void Dispose() { } }
 
     /// <summary>The app's Copilot host, as far as Now's reply panel needs one: nothing is copied anywhere.</summary>
@@ -352,6 +379,7 @@ public class WideNowTests
             _service = new TaskService(Store, new CoreOptions(), TimeProvider.System);
             Core = new CoreGateway(_service);
             Vm = new NowViewModel(Core, TimeProvider.System);
+            Vm.UseAskCopilot(new NoCopilot());
             Vm.UseReplyPanel(new NoCopilot(), _ => null); // as the app does: the closed panel takes no Tab stops
             Detail = new TaskDetailViewModel(Core, TimeProvider.System);
             Detail.UseCopilot(new NoCopilot());
@@ -395,7 +423,6 @@ public class WideNowTests
             };
             Window.SetDetail(Detail);
             Vm.DetailRequested += id => _ = Window.ShowDetail(id);
-            Vm.AskCopilotRequested += id => _ = Window.ShowDetail(id, openAsk: true);
             Window.Show();
             (Window.Width, Window.Height) = (width, height);
             await Window.SwitchTo(Screen.Now);

@@ -84,16 +84,11 @@ public class UtilityIconButtonsTests
     [Fact]
     public void Compact_text_buttons_and_history_row_keep_icons_names_and_row_affordance()
     {
-        var detail = Load("Now/TaskDetailView.xaml");
-        var copy = FindById(detail, "Detail.Ask.Copy");
-        Assert.Equal("Copy", (string?)copy.Attribute("Content"));
-        Assert.Equal("{StaticResource Icon.Copy}", (string?)copy.Attribute(ButtonIconData));
-        Assert.Equal("Copy for Copilot", (string?)copy.Attribute(AutomationName));
-
-        var paste = FindById(detail, "Detail.Ask.Paste");
-        Assert.Equal("Paste", (string?)paste.Attribute("Content"));
-        Assert.Equal("{StaticResource Icon.ClipboardPaste}", (string?)paste.Attribute(ButtonIconData));
-        Assert.Equal("Paste from Copilot", (string?)paste.Attribute(AutomationName));
+        // Ask Copilot copies in one click: the page has no prompt panel with its own Copy and Paste.
+        var ask = FindById(Load("Now/TaskDetailView.xaml"), "Detail.Ask");
+        Assert.Equal("Copy prompt for Copilot", (string?)ask.Attribute("ToolTip"));
+        Assert.Equal("Ask Copilot about this", (string?)ask.Attribute(AutomationName));
+        Assert.DoesNotContain("Detail.Ask.", File.ReadAllText(Path.Combine(AppDir(), "Now", "TaskDetailView.xaml")));
 
         var planCopy = FindById(Load("Plan/PlanView.xaml"), "Plan.Copilot.Copy");
         Assert.Equal("Copy day plan", (string?)planCopy.Attribute("Content"));

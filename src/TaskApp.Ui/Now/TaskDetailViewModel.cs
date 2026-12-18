@@ -31,6 +31,7 @@ public sealed class TaskDetailViewModel : Observable
     private readonly CoreGateway _core;
     private readonly TimeProvider _clock;
     private IMailOpener? _opener;
+    private IMeetingScheduler? _scheduler;
     private IMailReadMarker? _readMarker;
     private Func<bool>? _markReadEnabled;
     private IWorkspaceOpener? _workspaceOpener;
@@ -115,6 +116,8 @@ public sealed class TaskDetailViewModel : Observable
         DropCommand = OnRow(list => list.DropWaitingCommand, closes: true);
         CloseCommand = new AsyncCommand(GoBack);
         RetryCommand = new AsyncCommand(() => RefreshAsync(), () => CanRetry);
+        AskCopilotCommand = new AsyncCommand(CopyTaskHelpPrompt, () => HasAsk);
+        ScheduleMeetingCommand = new AsyncCommand(ScheduleMeeting, () => CanScheduleMeeting);
     }
 
     /// <summary>"Back": the view returns to where it came from.</summary>
@@ -128,6 +131,19 @@ public sealed class TaskDetailViewModel : Observable
 
     /// <summary>Wires "Open in Outlook" on mail lines (null: no buttons). Set before <see cref="OpenAsync"/>.</summary>
     public void UseMailOpener(IMailOpener? opener) => _opener = opener;
+
+    /// <summary>Wires "Schedule meeting…" in the ⋯ menu (null: no item). Set before <see cref="OpenAsync"/>.</summary>
+    public void UseMeetingScheduler(IMeetingScheduler? scheduler) => _scheduler = scheduler;
+
+    public const string MeetingOpenedText = "Meeting invite opened in Outlook.";
+
+    /// <summary>
+    /// "Schedule meeting…": an unsent Outlook invite with the task's summary as subject, the task mail's people (else the
+    /// requester) as attendees and the owner's own comments as notes. Task never sends it; nothing is written to the
+    /// timeline, since the owner may close the invite unsent.
+    /// </summary>
+    public AsyncCommand ScheduleMeetingCommand { get; }
+    public bool CanScheduleMeeting => HasTask && _scheduler is not null;
 
     /// <summary>Wires the opt-in Outlook mark-as-read action fired after a task action succeeds.</summary>
     public void UseMailReadMarker(IMailReadMarker? marker, Func<bool>? isEnabled = null)
@@ -169,15 +185,21 @@ public sealed class TaskDetailViewModel : Observable
     /// <summary>The shown task's mail preview, held in memory while that task shows: another task, Back or Clear drops it.</summary>
     public MailPreviewViewModel Preview { get; }
 
-    /// <summary>Wires "Ask Copilot about this" (null: no button). Set before <see cref="OpenAsync"/>. The panel reads the
-    /// clipboard only when the owner presses Paste, and never contacts Copilot.</summary>
-    public void UseCopilot(ICopilotHost? host) =>
-        Ask = host is null ? null : new AskCopilotViewModel(_core, host, _clock, () => RefreshAsync());
+    /// <summary>Wires "Ask Copilot about this" (null: no button): one click copies <see cref="TaskHelpPrompt"/> for the
+    /// shown task and says so in the page's quiet line. Task never contacts Copilot.</summary>
+    public void UseCopilot(ICopilotHost? host)
+    {
+        _copilotHost = host;
+        Raise(nameof(HasAsk));
+        AskCopilotCommand.RaiseCanExecuteChanged();
+    }
 
-    /// <summary>The "Ask Copilot about this" panel (<c>docs/COPILOT.md</c>, F12); null when the app has no clipboard.</summary>
-    public AskCopilotViewModel? Ask { get; private set; }
+    private ICopilotHost? _copilotHost;
 
-    public bool HasAsk => Ask is not null && _task is not null;
+    /// <summary>The header's "Ask Copilot about this": copies the task-help prompt; opens nothing.</summary>
+    public AsyncCommand AskCopilotCommand { get; }
+
+    public bool HasAsk => _copilotHost is not null && _task is not null;
 
     public AsyncCommand AddCommentCommand { get; }
 
@@ -284,7 +306,7 @@ public sealed class TaskDetailViewModel : Observable
     public bool CanNotForMe => _task is { IsOpen: true, Direction: TaskDirection.Owed };
     public bool CanSnooze => _task is { IsOpen: true, Direction: TaskDirection.Owed };
     public bool CanFold => _task is { IsOpen: true, Direction: TaskDirection.Owed };
-    public bool CanMore => CanFold || CanSnooze;
+    public bool CanMore => CanFold || CanSnooze || CanScheduleMeeting;
     public bool FoldPickerOpen => _foldPickerOpen;
     public ObservableCollection<FoldCandidate> FoldCandidates { get; } = [];
     public bool HasFoldCandidates => FoldCandidates.Count > 0;
@@ -495,7 +517,6 @@ public sealed class TaskDetailViewModel : Observable
         Preview.Clear();
         SetDeleted(null);
         EndEditComment();
-        Ask?.Clear();
         CommentText = _drafts.GetValueOrDefault(id, string.Empty); // _openId is this task by now
         ResetThread();
         Lines.Clear();
@@ -540,7 +561,6 @@ public sealed class TaskDetailViewModel : Observable
         SetDeleted(null);
         EndEditComment();
         Preview.Clear();
-        Ask?.Clear();
         CommentText = string.Empty;
         ResetThread();
         Lines.Clear();
@@ -659,7 +679,6 @@ public sealed class TaskDetailViewModel : Observable
                 (_task, _earlier, _requester, _earlierExpanded, _note) = (null, null, null, false, GoneText); // a quiet, polite line (not an error): the task was deleted or never existed
                 ResetThread();
                 Preview.Clear();
-                Ask?.Clear();
                 Lines.Clear();
                 EarlierLines.Clear();
             }
@@ -684,7 +703,6 @@ public sealed class TaskDetailViewModel : Observable
                 // A row a search has dropped is only remembered here, so nothing else ends its reply offer.
                 if (!offered && _row is { HasReply: true } row && row.Id == id && _list?.OpenRow(id) is null)
                     _row = row with { ReplyLine = null, ReplyId = null };
-                Ask?.Show(task);
                 Preview.Load(task.Id, TaskMail.PreviewIdOf(task), task.Summary, requester,
                     isLatest: task.SourceIds.Count > 1, isSent: task.Direction == TaskDirection.Waiting);
                 if (!lines.SequenceEqual(Lines))
@@ -1199,6 +1217,47 @@ public sealed class TaskDetailViewModel : Observable
         if (_openId == task) SetNote(message); // never on the next task's page
     }
 
+    private async Task ScheduleMeeting()
+    {
+        if (_scheduler is not { } scheduler || _task is not { } task || _openId is not { } id) return;
+        SetNote(null);
+        MailOpenResult result;
+        try
+        {
+            var request = await _core.RunAsync(s => MeetingRequest(s, task));
+            result = await scheduler.OpenMeetingDraftAsync(request, CancellationToken.None);
+        }
+        catch (Exception ex)
+        {
+            UiLog.Error("task detail schedule meeting", ex);
+            result = MailOpenResult.Unavailable;
+        }
+        if (_openId == id) SetNote(result == MailOpenResult.Opened ? MeetingOpenedText : TaskMail.Message(result));
+    }
+
+    /// <summary>Core's thread: what the invite holds (see <see cref="ScheduleMeetingCommand"/>).</summary>
+    internal static MeetingDraftRequest MeetingRequest(TaskService s, TaskItem task)
+    {
+        var contacts = s.ContactsWithKeys();
+        static IEnumerable<string> Addresses(ContactWithKeys? c) =>
+            c?.Keys.Where(k => k.Kind == ContactKeyKind.Address).Select(k => k.Value) ?? [];
+        var requester = task.ContactId is { } cid
+            ? contacts.FirstOrDefault(c => c.Contact.Id == cid && !c.Contact.Shared && !c.Contact.IsOwner) : null;
+        var owner = s.Options.OwnerAddresses.Concat(s.Options.LastOwnerAddresses)
+            .Concat(Addresses(contacts.FirstOrDefault(c => c.Contact.IsOwner)))
+            .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        var comments = s.History(task.Id)
+            .Where(e => e.Kind == TaskEventKind.Comment && e.Cause == TaskEventCause.Owner && !string.IsNullOrWhiteSpace(e.Text))
+            .OrderBy(e => e.At).ThenBy(e => e.Seq)
+            .Select(e => e.Text!.Trim()).ToList();
+        return new MeetingDraftRequest(
+            task.Summary,
+            TaskMail.IdOf(task) ?? TaskMail.SentIdOf(task),
+            Addresses(requester).FirstOrDefault(),
+            comments.Count == 0 ? null : string.Join(Environment.NewLine, comments),
+            owner);
+    }
+
     private async Task OpenLatestInThread()
     {
         if (_opener is not { } opener || _task is null || TaskMail.IdOf(_task) is not { } id || _openId is not { } task) return;
@@ -1276,6 +1335,22 @@ public sealed class TaskDetailViewModel : Observable
         Raise(nameof(IsEmpty));
     }
 
+    private async Task CopyTaskHelpPrompt()
+    {
+        if (_copilotHost is not { } host || _task is not { } task) return;
+        var mailId = TaskMail.IdOf(task);
+        var subject = (_threadEmails.FirstOrDefault(m => m.EntryId == mailId) ?? _threadEmails.FirstOrDefault(m => !m.IsSent))?.Subject;
+        string? prompt;
+        try { prompt = await _core.RunAsync(s => TaskHelpPrompt.Build(s, s.Get(task.Id) ?? task, subject, _clock.LocalTimeZone)); }
+        catch (Exception ex)
+        {
+            UiLog.Error("detail ask copilot prompt", ex);
+            prompt = null;
+        }
+        if (!IsShowing(task.Id)) return;
+        SetNote(prompt is null ? TaskHelpPrompt.CopyFailedText : TaskHelpPrompt.Copy(host, prompt, "detail ask copilot copy"));
+    }
+
     /// <summary>The page still shows this task: a save or delete that finished late must not touch another's page.</summary>
     private bool IsShowing(Guid id) => _task?.Id == id;
 
@@ -1306,6 +1381,7 @@ public sealed class TaskDetailViewModel : Observable
         AddCategoryCommand.RaiseCanExecuteChanged();
         AddCommentCommand.RaiseCanExecuteChanged();
         RetryCommand.RaiseCanExecuteChanged();
+        AskCopilotCommand.RaiseCanExecuteChanged();
         StartCommand.RaiseCanExecuteChanged();
         DoneCommand.RaiseCanExecuteChanged();
         DismissCommand.RaiseCanExecuteChanged();
@@ -1320,5 +1396,6 @@ public sealed class TaskDetailViewModel : Observable
         RestoreCommentCommand.RaiseCanExecuteChanged();
         OpenEarlierCommand.RaiseCanExecuteChanged();
         OpenLatestInThreadCommand.RaiseCanExecuteChanged();
+        ScheduleMeetingCommand.RaiseCanExecuteChanged();
     }
 }

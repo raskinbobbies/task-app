@@ -330,8 +330,7 @@
                     <StackPanel>
                     <!-- Unified task header top strip: signal pill on the left (only when present), utility icon cluster on the right. -->
                     <DockPanel Margin="0,0,0,8">
-                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="8,0,0,0"
-                                    Visibility="{Binding IsIdle, Converter={StaticResource Show}}">
+                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="8,0,0,0">
                             <Button Style="{StaticResource Button.Icon}" AutomationProperties.AutomationId="Now.OpenInOutlook"
                                     ui:ButtonIcon.Data="{StaticResource Icon.ExternalLink}" Margin="0,0,4,0"
                                     Command="{Binding OpenInOutlookCommand}" Click="OnOpenInOutlookClick"
@@ -345,7 +344,7 @@
                                     AutomationProperties.Name="Open the latest email in this thread in Outlook"/>
                             <Button Style="{StaticResource Button.Icon}" AutomationProperties.AutomationId="Now.AskCopilot"
                                     ui:ButtonIcon.Data="{StaticResource Icon.Sparkles}" Margin="0,0,4,0"
-                                    Command="{Binding OpenAskCopilotCommand}" ToolTip="Ask Copilot about this"
+                                    Command="{Binding OpenAskCopilotCommand}" ToolTip="Copy prompt for Copilot"
                                     AutomationProperties.Name="Ask Copilot about this"/>
                             <Button Style="{StaticResource Button.Icon}" AutomationProperties.AutomationId="Now.Details"
                                     ui:ButtonIcon.Data="{StaticResource Icon.Info}"
@@ -527,15 +526,16 @@
                             </StackPanel>
                             <Button Style="{StaticResource Button.Ghost}" Content="Stop timer" AutomationProperties.AutomationId="Now.StopTimer" Command="{Binding StopFocusCommand}" Margin="0,0,6,6"/>
                         </WrapPanel>
-                        <TextBlock Style="{StaticResource Text.Hint}" Text="{Binding FocusMessage}" Margin="0,12,0,0" TextWrapping="Wrap"
-                                   AutomationProperties.LiveSetting="Polite" AutomationProperties.AutomationId="Now.FocusStatus"
-                                   Visibility="{Binding HasFocusMessage, Converter={StaticResource Show}}"/>
+                        <TextBlock Style="{StaticResource Text.Hint}" Text="{Binding OpenMessage}" Margin="0,8,0,0" TextWrapping="Wrap"
+                                   AutomationProperties.LiveSetting="Polite" Visibility="{Binding HasOpenMessage, Converter={StaticResource Show}}"/>
                     </StackPanel>
 
                     <!-- Ended: keep going? -->
                     <StackPanel Visibility="{Binding IsEnded, Converter={StaticResource Show}}">
                         <TextBlock Style="{StaticResource Text.Muted}" Text="Ten minutes done. Keep going?" Margin="0,8,0,0"
                                    AutomationProperties.LiveSetting="Polite" ui:LiveRegion.When="{Binding IsEnded}"/>
+                        <TextBlock Style="{StaticResource Text.Hint}" Text="{Binding OpenMessage}" Margin="0,8,0,0" TextWrapping="Wrap"
+                                   AutomationProperties.LiveSetting="Polite" Visibility="{Binding HasOpenMessage, Converter={StaticResource Show}}"/>
                         <WrapPanel Margin="0,20,0,-6">
                             <Button x:Name="KeepGoing" AutomationProperties.AutomationId="Now.KeepGoing" Style="{StaticResource Button.Primary}" Content="Keep going" ui:ButtonIcon.Data="{StaticResource Icon.Play}" ToolTip="Keep going (F or Enter)"
                                     Command="{Binding KeepGoingCommand}" IsDefault="{Binding KeepGoingIsDefault}" Margin="0,0,6,6"/>
@@ -553,6 +553,11 @@
                                     AutomationProperties.Name="More actions"/>
                         </WrapPanel>
                     </StackPanel>
+
+                    <!-- Quiet line in any state: Focus didn't open, or Ask Copilot copied its prompt. -->
+                    <TextBlock Style="{StaticResource Text.Hint}" Text="{Binding FocusMessage}" Margin="0,12,0,0" TextWrapping="Wrap"
+                               AutomationProperties.LiveSetting="Polite" AutomationProperties.AutomationId="Now.FocusStatus"
+                               Visibility="{Binding HasFocusMessage, Converter={StaticResource Show}}"/>
 
                     <!-- Inline "Done for now" strip for idle, running, and ended owed cards. -->
                     <local:DoneForNowStrip x:Name="DoneForNowStrip" DataContext="{Binding DoneForNow}" Margin="0,16,0,0"

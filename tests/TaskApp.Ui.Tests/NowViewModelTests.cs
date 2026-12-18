@@ -1,5 +1,6 @@
 using TaskApp.Core;
 using TaskApp.Ui.Now;
+using TaskApp.Ui.Copilot;
 
 namespace TaskApp.Ui.Tests;
 
@@ -677,7 +678,7 @@ public class NowViewModelTests : IDisposable
     }
 
     [Fact]
-    public async Task Triage_button_is_always_available_and_Ask_Copilot_raises_for_top_task()
+    public async Task Triage_button_is_always_available_and_Ask_Copilot_copies_the_top_task_prompt_in_place()
     {
         var task = _h.Add("Send the staffing numbers");
         var vm = Vm();
@@ -689,10 +690,23 @@ public class NowViewModelTests : IDisposable
         Assert.Equal("Open triage", vm.TriageSpoken);
         Assert.Equal(NowKey.Triage, vm.MapKey('t', true, false));
 
-        Guid? askId = null;
-        vm.AskCopilotRequested += id => askId = id;
+        Assert.False(vm.OpenAskCopilotCommand.CanExecute(null)); // no clipboard wired: nothing to copy with
+        var host = new FakeCopilotHost();
+        vm.UseAskCopilot(host);
+        _h.Service.AddComment(task.Id, "Sam wants the regional split too");
+        var detailAsked = 0;
+        vm.DetailRequested += _ => detailAsked++;
+
         await vm.OpenAskCopilotCommand.ExecuteAsync();
-        Assert.Equal(task.Id, askId);
+
+        Assert.StartsWith("Help me complete this task: \"Send the staffing numbers\"", host.Copied);
+        Assert.Contains("- Asked by: \"Sam Rivers\"", host.Copied);
+        Assert.Contains("  - Sam wants the regional split too", host.Copied);
+        Assert.Equal((TaskHelpPrompt.CopiedText, 0, task.Id), (vm.FocusMessage, detailAsked, vm.TopId));
+
+        host.CopyWorks = false;
+        await vm.OpenAskCopilotCommand.ExecuteAsync();
+        Assert.Equal(TaskHelpPrompt.CopyFailedText, vm.FocusMessage);
     }
 
     [Fact]

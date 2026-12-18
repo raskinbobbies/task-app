@@ -3,7 +3,6 @@ using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
-using TaskApp.Ui.Copilot;
 using TaskApp.Ui.Now;
 
 namespace TaskApp.App.Now;
@@ -92,26 +91,6 @@ public partial class TaskDetailView : UserControl
         });
     }
 
-    private void OnAskChanged(object sender, DependencyPropertyChangedEventArgs e)
-    {
-        if (e.OldValue is AskCopilotViewModel old) old.PropertyChanged -= OnAskPropertyChanged;
-        if (e.NewValue is AskCopilotViewModel ask) ask.PropertyChanged += OnAskPropertyChanged;
-    }
-
-    /// <summary>Discard, or Esc closing the panel, hides what had focus, and Esc and Ctrl+Enter work only from inside the page:
-    /// focus goes to "Ask Copilot about this". A button only disabled while it ran (Paste) gets it back.</summary>
-    private void OnAskPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
-    {
-        if (e.PropertyName is not ("" or nameof(AskCopilotViewModel.IsOpen))) return;
-        Shell.DeferredFocus.RepairIfLost(this, () =>
-        {
-            // Only its own: a page refresh raises this too, and Done's or a comment delete's lost focus goes to their Undo.
-            if (!ReferenceEquals(_focused, AskButton) && !(_focused is { } last && AskPanel.IsAncestorOf(last))) return null;
-            if (Vm is not { HasAsk: true, Ask: { } ask } || !ask.PasteCommand.CanExecute(null)) return null; // busy: raised again at the end
-            return Shell.DeferredFocus.CanReturnTo(_focused, this) ? _focused : AskButton;
-        });
-    }
-
     private void UpdateBackButton() =>
         BackButton.Visibility = !Side || Vm is { CanGoBack: true } ? Visibility.Visible : Visibility.Collapsed;
 
@@ -153,22 +132,19 @@ public partial class TaskDetailView : UserControl
         if (Vm is not { } vm) return;
         if (e.Key == Key.Enter && Keyboard.Modifiers == ModifierKeys.Control)
         {
-            // In the Copilot proposal's box Ctrl+Enter adds that update; anywhere else it adds the page's own.
-            // In a comment's inline edit box it saves that edit.
+            // Ctrl+Enter adds the page's update; in a comment's inline edit box it saves that edit.
             if (vm.IsEditingComment && IsEditBox(e.OriginalSource))
             {
                 vm.SaveEditCommentCommand.Execute(null);
                 Shell.DeferredFocus.InActiveWindow(this, CommentBox);
             }
-            else if (e.OriginalSource is DependencyObject source && AskProposal.IsAncestorOf(source) || ReferenceEquals(e.OriginalSource, AskProposal))
-                vm.Ask?.AddCommand.Execute(null);
             else vm.AddCommentCommand.Execute(null);
             e.Handled = true;
         }
         else if (e.Key == Key.Escape && Keyboard.Modifiers == ModifierKeys.None)
         {
             // The first Esc closes an open menu, a comment's edit box, the fold picker, or Done for now strip, then empties a
-            // draft, then closes Copilot, then goes back.
+            // draft, then goes back.
             if (_doneMenu?.IsOpen == true) _doneMenu.IsOpen = false;
             else if (_moreMenu?.IsOpen == true) _moreMenu.IsOpen = false;
             else if (_categoryMenu?.IsOpen == true) _categoryMenu.IsOpen = false;
@@ -181,7 +157,6 @@ public partial class TaskDetailView : UserControl
             else if (vm.FoldPickerOpen) vm.CancelFoldPickerCommand.Execute(null);
             else if (vm.DoneForNow.IsOpen) vm.DoneForNow.Close();
             else if (vm.HasComment) vm.CommentText = string.Empty;
-            else if (vm.Ask is { IsOpen: true } ask) ask.IsOpen = false;
             else if (vm.CanGoBack) vm.CloseCommand.Execute(null);
             else if (Side) ListRequested?.Invoke(); // not Close, which ends "Comment deleted · Undo"
             else vm.CloseCommand.Execute(null);
@@ -286,6 +261,13 @@ public partial class TaskDetailView : UserControl
             var fold = new MenuItem { Header = "Fold into…", Command = vm.OpenFoldPickerCommand, ToolTip = "Fold this task into another open task" };
             AutomationProperties.SetAutomationId(fold, "Detail.FoldInto");
             menu.Items.Add(fold);
+        }
+        if (vm.CanScheduleMeeting)
+        {
+            var meeting = new MenuItem { Header = "Schedule meeting…", Command = vm.ScheduleMeetingCommand,
+                ToolTip = "Open a meeting invite in Outlook with this task's people (you send it)" };
+            AutomationProperties.SetAutomationId(meeting, "Detail.ScheduleMeeting");
+            menu.Items.Add(meeting);
         }
         if (vm.CanSnooze)
         {

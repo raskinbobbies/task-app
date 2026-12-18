@@ -7,6 +7,22 @@ namespace TaskApp.Core.Copilot;
 public enum ReplyStance { Acknowledge, Yes, No, Ask }
 
 /// <summary>
+/// What "Ask Copilot about this" knows about a task (<see cref="CopilotPrompts.TaskHelp"/>). Dates are local days.
+/// <paramref name="Source"/> is a label (Outlook, Teams, Meeting, Note, Voice, Screen); <paramref name="Notes"/> are the
+/// owner's own comments, oldest first.
+/// </summary>
+public sealed record TaskHelpRequest(
+    string Summary,
+    string? Requester,
+    string? RequesterEmail,
+    string? Source,
+    string? MailSubject,
+    DateOnly AskedAt,
+    DateOnly? DueAt,
+    string? Category,
+    IReadOnlyList<string>? Notes);
+
+/// <summary>
 /// The texts the owner copies into Copilot. Each must equal its "(exact text)" block in <c>docs/COPILOT.md</c>
 /// (<c>CopilotPromptsTests</c> checks), so change both together.
 /// </summary>
@@ -207,6 +223,72 @@ public static partial class CopilotPrompts
             ["\"{REQUESTER}\""] = Quote(requester, NameChars),
         });
     }
+
+    /// <summary>The closing ask of <see cref="TaskHelp"/>: what Copilot should look at and give back.</summary>
+    public const string TaskHelpAsk =
+        "Search my emails, Teams chats, meetings, and SharePoint/OneDrive files for all relevant context, background, and latest updates. " +
+        "Give me the key facts, decisions, or links I need to finish it, call out anything blocking me or waiting on someone else, " +
+        "and suggest or draft the concrete next step so I can get it done right now.";
+
+    /// <summary>The owner's notes in <see cref="TaskHelp"/> stop at this many characters in all, newest dropped first.</summary>
+    public const int TaskHelpNotesChars = 1500;
+
+    /// <summary>One note in <see cref="TaskHelp"/> is cut to this many characters.</summary>
+    public const int TaskHelpNoteChars = 400;
+
+    /// <summary>
+    /// "Ask Copilot about this": a prompt asking Copilot to help finish the task, with every detail Task has. A blank
+    /// or null detail leaves its line out. Text from mail is quoted and cut (<see cref="Quote"/>); notes are flattened,
+    /// each cut to <see cref="TaskHelpNoteChars"/>, and kept oldest first until <see cref="TaskHelpNotesChars"/>.
+    /// </summary>
+    public static string TaskHelp(TaskHelpRequest r)
+    {
+        var lines = new List<string> { $"Help me complete this task: {Quote(r.Summary, SubjectChars)}", "", "Task details:" };
+        if (!string.IsNullOrWhiteSpace(r.Requester))
+        {
+            var email = string.IsNullOrWhiteSpace(r.RequesterEmail) ? "" : $" <{Flat(r.RequesterEmail, NameChars)}>";
+            lines.Add($"- Asked by: {Quote(r.Requester, NameChars)}{email}");
+        }
+        if (!string.IsNullOrWhiteSpace(r.Source))
+            lines.Add($"- Source: {r.Source.Trim()}" +
+                (string.IsNullOrWhiteSpace(r.MailSubject) ? "" : $" (Subject: {Quote(r.MailSubject, SubjectChars)})"));
+        var when = "- Asked: " + Iso(r.AskedAt) + (r.DueAt is { } due ? " | Due: " + Iso(due) : "");
+        lines.Add(when);
+        if (!string.IsNullOrWhiteSpace(r.Category)) lines.Add($"- Category: {Flat(r.Category, NameChars)}");
+        var notes = BoundNotes(r.Notes);
+        if (notes.Count > 0)
+        {
+            lines.Add("- My notes:");
+            lines.AddRange(notes.Select(n => "  - " + n));
+        }
+        lines.Add("");
+        lines.Add(TaskHelpAsk);
+        return string.Join('\n', lines);
+    }
+
+    private static List<string> BoundNotes(IReadOnlyList<string>? notes)
+    {
+        var kept = new List<string>();
+        var total = 0;
+        foreach (var note in notes ?? [])
+        {
+            var flat = Flat(note, TaskHelpNoteChars);
+            if (flat.Length == 0) continue;
+            if (total + flat.Length > TaskHelpNotesChars)
+            {
+                kept.Add("(more notes left out)");
+                break;
+            }
+            kept.Add(flat);
+            total += flat.Length;
+        }
+        return kept;
+    }
+
+    // Quote without the quotes: one line, runs of spaces as one, cut to max.
+    private static string Flat(string? text, int max) => Quote(text, max)[1..^1];
+
+    private static string Iso(DateOnly day) => day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
 
     /// <summary>One pass over the template, so text put in for one field is never read as another field's name.</summary>
     private static string Fill(string template, Dictionary<string, string> values) =>

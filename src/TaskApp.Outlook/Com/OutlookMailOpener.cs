@@ -698,7 +698,7 @@ public sealed class OutlookMailOpener : IMailOpener
         GoneProof.IsNoSuchMail(hresult) ? MailOpenResult.NotFound : MailOpenResult.Unavailable;
 
     /// <summary>Lets any process set the foreground window (the click gave Task the right to).</summary>
-    private static void AllowForeground()
+    internal static void AllowForeground()
     {
         try { AllowSetForegroundWindow(AsfwAny); }
         catch (Exception e) when (e is DllNotFoundException or EntryPointNotFoundException) { }

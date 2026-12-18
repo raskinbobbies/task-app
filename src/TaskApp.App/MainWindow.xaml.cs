@@ -317,14 +317,13 @@ public partial class MainWindow : Window
     }
 
     /// <summary>Opens a task's page (from Now's card/menu or an All tasks row) and remembers where Back goes.</summary>
-    public async Task ShowDetail(Guid id, bool openAsk = false)
+    public async Task ShowDetail(Guid id)
     {
         if (_detail is null) return;
         if (Screen != Screen.Detail) _detailFrom = Screen;
         var nav = _navigations;
         await _detail.OpenAsync(id);
         if (nav != _navigations) return; // they went somewhere else while it loaded: don't pull them back
-        if (openAsk && _detail.Ask is { } ask) ask.IsOpen = true;
         if (_side) // the window got wide while it loaded
         {
             _allTasks.SelectShown(id);

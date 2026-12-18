@@ -27,7 +27,21 @@ public class AskCopilotViewModelTests : IDisposable
         var detail = new TaskDetailViewModel(_h.Core, _h.Clock);
         detail.UseCopilot(_host);
         await detail.OpenAsync(task.Id);
-        return (detail, detail.Ask!, task);
+        return (detail, AskFor(task.Id, detail), task);
+    }
+
+    // The task page now copies a prompt in one click and has no panel; these drive the panel's view model as its page did.
+    private AskCopilotViewModel AskFor(Guid id, TaskDetailViewModel? page = null)
+    {
+        AskCopilotViewModel? ask = null;
+        ask = new AskCopilotViewModel(_h.Core, _host, _h.Clock, async () =>
+        {
+            if (page is not null) await page.RefreshAsync();
+            if (_h.Service.Get(id) is { } t) ask!.Show(t);
+            else ask!.Clear();
+        });
+        ask.Show(_h.Service.Get(id)!);
+        return ask;
     }
 
     private int Events(Guid id) => _h.Service.History(id).Count;
@@ -212,18 +226,16 @@ public class AskCopilotViewModelTests : IDisposable
     {
         var (_, ask, task) = await Open();
         _h.Service.SetProgress(task.Id, TaskProgress.Waiting);
-        var detail = new TaskDetailViewModel(_h.Core, _h.Clock);
-        detail.UseCopilot(_host);
-        await detail.OpenAsync(task.Id);
-        await Paste(detail.Ask!, Waiting + "\nNEXT | x");
-        Assert.False(detail.Ask!.OfferWaiting);
-        Assert.True(detail.Ask.HasComment);
+        var waiting = AskFor(task.Id);
+        await Paste(waiting, Waiting + "\nNEXT | x");
+        Assert.False(waiting.OfferWaiting);
+        Assert.True(waiting.HasComment);
 
         _h.Service.Done(task.Id);
-        await detail.RefreshAsync();
-        await Paste(detail.Ask, "STATUS | done\nNEXT | x");
-        Assert.False(detail.Ask.OfferDone);
-        Assert.True(detail.Ask.HasComment); // a closed task still takes a comment
+        waiting.Show(_h.Service.Get(task.Id)!);
+        await Paste(waiting, "STATUS | done\nNEXT | x");
+        Assert.False(waiting.OfferDone);
+        Assert.True(waiting.HasComment); // a closed task still takes a comment
     }
 
     [Fact]
@@ -231,14 +243,12 @@ public class AskCopilotViewModelTests : IDisposable
     {
         var (_, ask, task) = await Open();
         _h.Store.Save(_h.Service.Get(task.Id)! with { Direction = TaskDirection.Waiting }, TaskEventCause.Owner, task.CreatedAt);
-        var detail = new TaskDetailViewModel(_h.Core, _h.Clock);
-        detail.UseCopilot(_host);
-        await detail.OpenAsync(task.Id);
+        var sent = AskFor(task.Id);
 
-        await Paste(detail.Ask!, Waiting);
+        await Paste(sent, Waiting);
 
-        Assert.False(detail.Ask!.OfferWaiting);
-        Assert.False(detail.Ask.SetWaitingCommand.CanExecute(null));
+        Assert.False(sent.OfferWaiting);
+        Assert.False(sent.SetWaitingCommand.CanExecute(null));
     }
 
     [Theory]
@@ -330,12 +340,12 @@ public class AskCopilotViewModelTests : IDisposable
     [Fact]
     public async Task Another_task_starts_with_a_closed_empty_panel_and_its_own_prompt()
     {
-        var (detail, ask, _) = await Open();
+        var (_, ask, _) = await Open();
         await ask.ToggleCommand.ExecuteAsync();
         await Paste(ask, Waiting);
         var other = _h.Add("Book the budget room", requester: "Robin Hale");
 
-        await detail.OpenAsync(other.Id);
+        ask.Show(other);
 
         Assert.False(ask.IsOpen);
         Assert.False(ask.HasProposal);
@@ -346,12 +356,12 @@ public class AskCopilotViewModelTests : IDisposable
     [Fact]
     public async Task A_refresh_of_the_same_task_keeps_the_proposal()
     {
-        var (detail, ask, _) = await Open();
+        var (_, ask, task) = await Open();
         await ask.ToggleCommand.ExecuteAsync();
         await Paste(ask, Waiting);
         ask.ProposalText = "My edit";
 
-        await detail.RefreshAsync();
+        ask.Show(_h.Service.Get(task.Id)!);
 
         Assert.True(ask.IsOpen);
         Assert.Equal("My edit", ask.ProposalText);
@@ -407,12 +417,40 @@ public class AskCopilotViewModelTests : IDisposable
     }
 
     [Fact]
+    public async Task The_page_button_copies_the_rich_prompt_in_one_click_and_says_so()
+    {
+        var task = _h.Add("Send Sam the Q1 numbers", requester: "Sam Rivers", daysAgo: 2);
+        var category = _h.Service.AddCategory("Finance");
+        _h.Service.SetCategory(task.Id, category.Id);
+        _h.Service.AddComment(task.Id, "Asked Robin for the split");
+        var detail = new TaskDetailViewModel(_h.Core, _h.Clock);
+        detail.UseCopilot(_host);
+        await detail.OpenAsync(task.Id);
+
+        await detail.AskCopilotCommand.ExecuteAsync();
+
+        Assert.Equal(TaskHelpPrompt.CopiedText, detail.Note);
+        Assert.Equal(0, _host.Reads);
+        var lines = _host.Copied!.Split('\n');
+        Assert.Equal("Help me complete this task: \"Send Sam the Q1 numbers\"", lines[0]);
+        Assert.Contains("- Asked by: \"Sam Rivers\"", lines);
+        Assert.Contains("- Source: Outlook", lines);
+        Assert.Contains("- Asked: 2025-12-08", lines);
+        Assert.Contains("- Category: Finance", lines);
+        Assert.Contains("  - Asked Robin for the split", lines);
+        Assert.Equal(CopilotPrompts.TaskHelpAsk, lines[^1]);
+
+        _host.CopyWorks = false;
+        await detail.AskCopilotCommand.ExecuteAsync();
+        Assert.Equal(TaskHelpPrompt.CopyFailedText, detail.Note);
+    }
+
+    [Fact]
     public async Task Without_a_clipboard_the_page_has_no_ask_button()
     {
         var task = _h.Add("Send the deck");
         var detail = new TaskDetailViewModel(_h.Core, _h.Clock);
         await detail.OpenAsync(task.Id);
-        Assert.Null(detail.Ask);
         Assert.False(detail.HasAsk);
     }
 

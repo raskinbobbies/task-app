@@ -22,7 +22,7 @@ namespace TaskApp.App.Sync;
 /// the status lines (open Outlook, Try again, pick a model file). With <c>--fake-mail</c> or <c>--fake-model</c>
 /// (<see cref="TestSeams"/>) the fixture source or the rule-based extractor takes the place of Outlook or the model.
 /// </summary>
-internal sealed class AppSync : IStatusActions, IMailOpener, IMailPreview, IMailReadMarker, IContactOrgEnricher, IAsyncDisposable
+internal sealed class AppSync : IStatusActions, IMailOpener, IMeetingScheduler, IMailPreview, IMailReadMarker, IContactOrgEnricher, IAsyncDisposable
 {
     private readonly CoreGateway _core;
     private readonly OwnerPreFilter _filter;
@@ -218,6 +218,13 @@ internal sealed class AppSync : IStatusActions, IMailOpener, IMailPreview, IMail
     {
         if (Volatile.Read(ref _outlook) is { } outlook) return new OutlookMailOpener(outlook, log: AppLog.Write).GetThreadEmailsAsync(entryId, cancellationToken);
         return Task.FromResult<IReadOnlyList<ThreadEmail>>([]);
+    }
+
+    /// <summary>"Schedule meeting…": a pre-filled, unsent Outlook invite, with the same fallback as <see cref="OpenAsync(string, CancellationToken)"/>.</summary>
+    public Task<MailOpenResult> OpenMeetingDraftAsync(MeetingDraftRequest request, CancellationToken cancellationToken)
+    {
+        if (Volatile.Read(ref _outlook) is { } outlook) return new OutlookMeetingScheduler(outlook, log: AppLog.Write).OpenMeetingDraftAsync(request, cancellationToken);
+        return CheckOutlookBeforeOpen();
     }
 
     private static Task<MailOpenResult> CheckOutlookBeforeOpen()

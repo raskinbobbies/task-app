@@ -369,8 +369,11 @@ Copilot's draft into Outlook, and the "Check every fact before you send." line s
 
 ### Task status (exact text)
 
-On the task detail page, a Ghost **Ask Copilot about this** opens a small panel with the prompt, Copy for Copilot and
-Paste from Copilot.
+**Ask Copilot about this** (the sparkles icon on Now's card and on the task page) no longer opens this panel: one click
+copies `CopilotPrompts.TaskHelp` (summary, requester and address, source and mail subject, asked and due days,
+category, and the owner's own updates, oldest first and cut to about 1,500 characters) and says "Copied prompt for
+Copilot." The prompt below and its paste-back parser (`AskCopilotViewModel`, `CopilotStatusAnswer`) stay for now but
+have no button.
 
 ```text
 Find everything about this task in my email, Teams chats and meetings since {ASKED}: "{SUMMARY}", asked by "{REQUESTER}".

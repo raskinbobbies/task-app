@@ -89,7 +89,7 @@ public class NowOpenInOutlookTests : IDisposable
     }
 
     [Fact]
-    public async Task The_button_is_hidden_while_a_focus_runs()
+    public async Task The_button_stays_while_a_focus_runs_and_after_it_ends()
     {
         _h.Add("Send the Q3 numbers", sourceId: "AAA1");
         var vm = Vm();
@@ -97,7 +97,18 @@ public class NowOpenInOutlookTests : IDisposable
 
         await vm.StartFocusCommand.ExecuteAsync();
 
-        Assert.False(vm.CanOpenInOutlook);
+        Assert.True(vm.IsRunning);
+        Assert.True(vm.CanOpenInOutlook);
+        await vm.OpenInOutlookCommand.ExecuteAsync();
+
+        _h.Clock.Advance(TimeSpan.FromMinutes(11));
+        vm.Tick();
+
+        Assert.True(vm.IsEnded);
+        Assert.True(vm.CanOpenInOutlook);
+        await vm.OpenLatestInThreadCommand.ExecuteAsync();
+        Assert.Equal(["AAA1"], _opener.Opened);
+        Assert.Equal(["AAA1"], _opener.OpenedLatest);
     }
 
     [Theory]

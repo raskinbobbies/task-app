@@ -154,11 +154,7 @@ public sealed class NowViewModel : Observable
             if (TopId is { } id) DetailRequested?.Invoke(id);
             return Task.CompletedTask;
         }, () => ShowCard);
-        OpenAskCopilotCommand = new AsyncCommand(() =>
-        {
-            if (TopId is { } id) AskCopilotRequested?.Invoke(id);
-            return Task.CompletedTask;
-        }, () => ShowCard);
+        OpenAskCopilotCommand = new AsyncCommand(CopyTaskHelpPrompt, () => ShowCard && AskCopilotHost is not null);
         OpenReplyPanelCommand = new AsyncCommand(() =>
         {
             // Offered and opened on the same current item: CanDraftReply judges _top.Item, and so does Open.
@@ -203,6 +199,7 @@ public sealed class NowViewModel : Observable
         _morningCopilotCopiedOn = null;
         _morningCopilotDismissedLocal = null;
         CopyMorningCopilotPromptCommand.RaiseCanExecuteChanged();
+        OpenAskCopilotCommand.RaiseCanExecuteChanged();
         RefreshMorningCopilot();
     }
 
@@ -267,6 +264,34 @@ public sealed class NowViewModel : Observable
             RefreshMorningCopilot();
         }
         return Task.CompletedTask;
+    }
+
+    private ICopilotHost? _askCopilotHost;
+
+    // Ask Copilot uses its own host when wired, else the morning check-in's: both are the same clipboard in the app.
+    private ICopilotHost? AskCopilotHost => _askCopilotHost ?? _morningCopilotHost;
+
+    /// <summary>Wires the card's "Ask Copilot about this" (null: falls back to the Morning Copilot host, or no copy).</summary>
+    public void UseAskCopilot(ICopilotHost? host)
+    {
+        _askCopilotHost = host;
+        OpenAskCopilotCommand.RaiseCanExecuteChanged();
+    }
+
+    // One click: the rich task-help prompt goes on the clipboard and a quiet line says so. Now stays where it is.
+    private async Task CopyTaskHelpPrompt()
+    {
+        if (AskCopilotHost is not { } host || _top?.Item is not { } item) return;
+        var subject = _replyMail is { } m && m.TaskId == item.Id ? m.Mail.Subject : null;
+        string? prompt;
+        try { prompt = await _core.RunAsync(s => TaskHelpPrompt.Build(s, s.Get(item.Id) ?? item, subject, _clock.LocalTimeZone)); }
+        catch (Exception ex)
+        {
+            UiLog.Error("now ask copilot prompt", ex);
+            prompt = null;
+        }
+        if (TopId != item.Id) return;
+        FocusMessage = prompt is null ? TaskHelpPrompt.CopyFailedText : TaskHelpPrompt.Copy(host, prompt, "now ask copilot copy");
     }
 
     private Task DismissMorningCopilot()
@@ -388,9 +413,6 @@ public sealed class NowViewModel : Observable
 
     /// <summary>The card's "Add update…" and "Details": show this task's page (the view opens it).</summary>
     public event Action<Guid>? DetailRequested;
-
-    /// <summary>The card's "Ask Copilot about this": show this task's page with Ask Copilot expanded.</summary>
-    public event Action<Guid>? AskCopilotRequested;
 
     public AsyncCommand OpenDetailCommand { get; }
     public AsyncCommand OpenAskCopilotCommand { get; }
@@ -586,13 +608,13 @@ public sealed class NowViewModel : Observable
 
     /// <summary>The Now task came from an Outlook mail and Outlook can be asked to show it. Hidden while focusing, like
     /// the rest of the chrome.</summary>
-    public bool CanOpenInOutlook => _opener is not null && IsIdle && TaskMail.IdOf(_top?.Item) is not null;
+    public bool CanOpenInOutlook => _opener is not null && ShowCard && TaskMail.IdOf(_top?.Item) is not null;
 
     /// <summary>A quiet line when the mail couldn't be opened; empty otherwise. Cleared when the Now task changes.</summary>
     public string? OpenMessage { get => _openMessage; private set { if (Set(ref _openMessage, value)) Raise(nameof(HasOpenMessage)); } }
     public bool HasOpenMessage => !string.IsNullOrEmpty(_openMessage);
 
-    /// <summary>A quiet line on the running focus card when Focus didn't open; empty otherwise.</summary>
+    /// <summary>A quiet line on the card in any state: Focus didn't open, or Ask Copilot copied its prompt; empty otherwise.</summary>
     public string? FocusMessage { get => _focusMessage; private set { if (Set(ref _focusMessage, value)) Raise(nameof(HasFocusMessage)); } }
     public bool HasFocusMessage => !string.IsNullOrEmpty(_focusMessage);
 
