@@ -15,7 +15,7 @@ Or download `TaskSetup-0.1.0.exe` / `Task-win-x64.zip` from [Releases](https://g
 ## How it works
 
 1. **Email arrives in Classic Outlook.** Task reads it locally over Windows COM Automation and runs on-device **Qwen3-4B** to spot direct asks (ignoring FYIs, newsletters, and automated alerts).
-2. **Triage one at a time.** Open **Triage** from the sidebar to see each suggested task beside a live Outlook preview. Click **Keep**, **Tomorrow**, **Done**, **Dismiss**, or **Not for me** (which teaches the local filter to skip similar asks).
+2. **Triage one at a time.** Open **Triage** from the sidebar to see each suggested task beside a live Outlook preview. Click **Keep**, **Tomorrow**, **Done**, or **Dismiss**.
 3. **Focus on one thing in Now.** Task ranks kept items by due date, chased threads, and contact priority, placing one task on the left beside **Today's plan** (your Outlook meetings and draggable task slots) on the right.
 4. **Finish and track follow-ups.** Click **Done** to log it under **Done today**. When you reply in Outlook asking someone else for something, Task reads **Sent Items** and adds it to **Waiting on**.
 
@@ -25,31 +25,41 @@ Actions in Task leave your Outlook inbox untouched by default. Task never sends,
 
 ### Now & Today's plan
 
-Your current task sits on the left with a live in-memory email preview, an optional 1–2 sentence local Qwen summary, and quick actions (**Launch in Focus**, **Done**, **Done for now**, **Tomorrow**, **Not for me**). **Today's plan** sits on the right with Outlook meetings and draggable task slots.
+Your current task sits on the left with a live in-memory email preview and an on-demand **Summarize** button that runs local Qwen. **Launch in Focus**, a **Done ▾** split button (**Done**, **Pause & pick up later…**, **Tomorrow**) and a single **Dismiss** sit in one action bar. Source pills show where a task came from: Outlook, Teams, Meeting, Note, Voice, Screen or Copilot. **Today's plan** on the right lists Outlook meetings and draggable task slots.
 
 <p><img src="docs/screenshots/wide-now-light.png" alt="Task Now screen in light mode" width="680"></p>
 
 ### Triage
 
-Sort incoming Outlook asks one at a time beside the live email preview. Chased threads appear first with an **Asked again** badge; press `F5` anytime for an immediate scan.
+Triage is a compact card with an inline `1 of N` counter and a `↻` rescan button, next to the live email preview. Buttons: **Keep**, **Tomorrow**, **Done**, **Dismiss**. Chased threads come first with an **Asked again** badge. `F5` scans immediately. When the queue is empty you see a centered **All sorted** or **All caught up** state.
 
 <p><img src="docs/screenshots/wide-triage-light.png" alt="Task Triage screen in light mode" width="680"></p>
 
 ### All tasks, Waiting on, Contacts & This week
 
-- **All tasks:** Search, filter by person or **Asked again**, assign categories from the header pill (local Qwen learns to auto-assign them from your past picks), merge duplicates with **Fold into…**, and inspect the per-task timeline.
-- **Waiting on:** Tracks things you asked others for from **Sent Items**, with live sent-email previews and follow-up nudges.
-- **Contacts:** Groups people by email domain or Outlook team in a list view (with personal memos and `Low`/`Normal`/`High`/`Top` priority) and a zoomable org chart.
-- **This week & quick capture:** Reviews completed, slipped, and owed items by week. Press `Ctrl+Alt+Space` to add a task, `Ctrl+Alt+V` to capture from clipboard, or use the post-meeting popup (with optional local Whisper voice-to-text).
+The sidebar has three groups: **Now / Triage / Waiting on**, **All tasks / This week**, and **Contacts / Ask Copilot**. Task Detail uses one action bar (**Launch in Focus**, **Done ▾**, **Dismiss**) and shows task titles in full.
+
+- **All tasks:** Search, filter by person or **Asked again**, pick a category from the header pill (or add one with **+ New category…**; local Qwen learns from your picks), merge duplicates with **Fold into…**, and read the per-task timeline. Your own timeline notes have an inline **Edit**.
+- **Waiting on:** Things you asked others for, read from **Sent Items**, with live sent-email previews and follow-up nudges.
+- **Contacts:** People grouped by email domain or Outlook team, with personal memos, `Low`/`Normal`/`High`/`Top` priority and a zoomable org chart.
+- **This week:** Completed, slipped and owed items by week.
 
 <p><img src="docs/screenshots/wide-alltasks-light.png" alt="Task All tasks screen in light mode" width="680"></p>
 <p><img src="docs/screenshots/wide-waiting-light.png" alt="Task Waiting on screen in light mode" width="680"></p>
 <p><img src="docs/screenshots/wide-contacts-light.png" alt="Task Contacts screen in light mode" width="680"></p>
 <p><img src="docs/screenshots/wide-week-light.png" alt="Task This week screen in light mode" width="680"></p>
 
+### Quick capture and Your work
+
+- `Ctrl+Alt+Space` opens quick capture. Hold `Space` or the mic for local **Whisper** push-to-talk.
+- **Smart Clipboard Capture** (`Ctrl+Alt+V`): local Qwen pulls a clean title, due date and requester from the copied text and attaches the full text as a note.
+- `Win+Shift+A` captures a screen region and reads it with OCR.
+- The post-meeting popup closes with the `✕` at top right.
+- **Settings → You:** set **My role**, **Usually mine** and **Usually not mine** inline. They feed local Qwen3-4B only and are never sent anywhere. **Draft from my recent emails** fills them in for you, and background learning is opt-in.
+
 ### Ask Copilot (optional, manual clipboard bridge)
 
-Teams chats and meeting transcripts are not exposed over local Outlook COM. **Ask Copilot** in the sidebar gives you a prompt to copy into your organization's Microsoft 365 Copilot window, then paste the reply back to review proposed tasks one by one. Task never connects to Copilot or Microsoft Graph. See [docs/COPILOT.md](docs/COPILOT.md).
+Teams chats and meeting transcripts are not exposed over local Outlook COM. **Ask Copilot** in the sidebar gives you a prompt to copy into your organization's Microsoft 365 Copilot window, then paste the reply back to review proposed tasks one by one. Review cards have **Done** (`D`), and the morning Copilot banner on **Now** lets you paste the reply from the clipboard in one click. Task never connects to Copilot or Microsoft Graph. See [docs/COPILOT.md](docs/COPILOT.md).
 
 <p><img src="docs/screenshots/wide-copilot-light.png" alt="Task Ask Copilot screen in light mode" width="680"></p>
 
