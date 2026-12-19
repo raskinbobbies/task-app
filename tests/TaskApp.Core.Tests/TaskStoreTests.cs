@@ -10,7 +10,7 @@ public class TaskStoreTests
     public void New_store_is_at_latest_schema_version()
     {
         using var store = TaskStore.InMemory();
-        Assert.Equal(21, TaskStore.LatestVersion);
+        Assert.Equal(22, TaskStore.LatestVersion);
         Assert.Equal(TaskStore.LatestVersion, store.SchemaVersion);
     }
 

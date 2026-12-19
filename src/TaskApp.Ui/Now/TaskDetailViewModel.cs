@@ -81,7 +81,7 @@ public sealed class TaskDetailViewModel : Observable
     {
         _core = core;
         _clock = clock;
-        Preview = new MailPreviewViewModel("detail", clock, OnMailSummarized);
+        Preview = new MailPreviewViewModel("detail", clock, OnMailSummarized, new CoreMailSummaryCache(_core));
         DoneForNow = new DoneForNowViewModel("detail", SubmitDoneForNowAsync, () => !_acting && CanDoneForNow);
         AddCommentCommand = new AsyncCommand(AddComment, () => !_acting && HasComment);
         DeleteCommentCommand = new AsyncCommand(p => DeleteComment(p as TimelineLine), () => !_acting);

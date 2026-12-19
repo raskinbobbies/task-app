@@ -34,8 +34,8 @@ public class MailGistTests : IDisposable
 
             using (var store = TaskStore.Open(path))
             {
-                Assert.Equal(21, store.SchemaVersion);
-                Assert.StartsWith("schema v20 -> v21 in ", store.MigrationNote);
+                Assert.Equal(TaskStore.LatestVersion, store.SchemaVersion);
+                Assert.StartsWith($"schema v20 -> v{TaskStore.LatestVersion} in ", store.MigrationNote);
             }
 
             using var check = new SqliteConnection($"Data Source={path};Pooling=False");

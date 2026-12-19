@@ -321,6 +321,14 @@ public sealed partial class TaskStore : IDisposable
         "ALTER TABLE contacts ADD COLUMN memo TEXT;",
         // v21: the cached model gist of a task's first mail (TaskItem.MailGist), nullable.
         "ALTER TABLE tasks ADD COLUMN mail_gist TEXT NULL;",
+        // v22: the model's one-sentence summary of a mail, keyed by mail id (never the mail body), bounded in size.
+        """
+        CREATE TABLE IF NOT EXISTS mail_summaries (
+            mail_id    TEXT PRIMARY KEY,
+            summary    TEXT NOT NULL,
+            created_at TEXT NOT NULL
+        );
+        """,
     ];
 
     public static int LatestVersion => Migrations.Length;
@@ -1135,6 +1143,45 @@ public sealed partial class TaskStore : IDisposable
         var one = Regex.Replace(gist, @"[\s\p{Cc}]+", " ").Trim();
         if (one.Length == 0) return null;
         return one.Length <= MaxMailGistLength ? one : one[..(MaxMailGistLength - 1)].TrimEnd() + "…";
+    }
+
+    /// <summary>The most mail summaries kept in <c>mail_summaries</c>; the oldest go first.</summary>
+    public const int MaxMailSummaries = 1000;
+
+    /// <summary>The kept model summary of a mail (<see cref="SetMailSummary"/>), or null: blank id or none kept.</summary>
+    public string? GetMailSummary(string mailId)
+    {
+        if (string.IsNullOrWhiteSpace(mailId)) return null;
+        return Atomic(() =>
+        {
+            using var cmd = Command("SELECT summary FROM mail_summaries WHERE mail_id = $id;", ("$id", mailId));
+            return cmd.ExecuteScalar() as string;
+        });
+    }
+
+    /// <summary>
+    /// Keeps the model's short summary of a mail (cleaned like <see cref="CleanMailGist"/>), so it is made once per mail.
+    /// Never the mail body. Overwrites and re-dates an existing row; keeps at most <see cref="MaxMailSummaries"/> rows,
+    /// dropping the oldest. Does nothing for a blank id or summary.
+    /// </summary>
+    public void SetMailSummary(string mailId, string summary, DateTimeOffset at)
+    {
+        if (string.IsNullOrWhiteSpace(mailId)) return;
+        var clean = CleanMailGist(summary);
+        if (string.IsNullOrEmpty(clean)) return;
+        Atomic(() =>
+        {
+            Exec("""
+                INSERT INTO mail_summaries (mail_id, summary, created_at) VALUES ($id, $summary, $at)
+                ON CONFLICT(mail_id) DO UPDATE SET summary = excluded.summary, created_at = excluded.created_at;
+                """, ("$id", mailId), ("$summary", clean), ("$at", Write(at)));
+            Exec("""
+                DELETE FROM mail_summaries WHERE mail_id IN (
+                    SELECT mail_id FROM mail_summaries ORDER BY created_at ASC, mail_id ASC
+                    LIMIT MAX(0, (SELECT COUNT(*) FROM mail_summaries) - $max));
+                """, ("$max", MaxMailSummaries));
+            return 0;
+        });
     }
 
     /// <summary>Up to <paramref name="limit"/> recent manually categorized tasks (excluding "not mine") for few-shot classification.</summary>

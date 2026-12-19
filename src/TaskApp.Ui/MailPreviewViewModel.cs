@@ -7,9 +7,11 @@ namespace TaskApp.Ui;
 /// <summary>
 /// The live mail preview under a task (Triage, Now, the task page): sender, time and first lines of the task's mail, read
 /// from Outlook when the task shows, with an optional short local AI summary above the body. The raw mail body is held in
-/// memory only and never persisted (no database, log or settings); the optional one-sentence local AI summary may be
-/// cached on the task as its mail gist. Another task, or <see cref="Clear"/>, drops the displayed preview
-/// and cancels any read or summary still on its way; <see cref="Dispose"/> clears the bounded in-memory summary cache too.
+/// memory only and never persisted (no database, log or settings). The one-sentence local AI summary is made once per
+/// mail: it is kept in a bounded in-memory cache, in SQLite by mail id (<c>mail_summaries</c>, through
+/// <see cref="IMailSummaryCache"/>) so it shows at once after a restart, even while Outlook is closed, and on the task
+/// as its mail gist. Another task, or <see cref="Clear"/>, drops the displayed preview and cancels any read or summary
+/// still on its way; <see cref="Dispose"/> and <see cref="ClearSummaryCache"/> clear only the in-memory cache.
 /// </summary>
 public sealed class MailPreviewViewModel : Observable, IDisposable
 {
@@ -49,14 +51,19 @@ public sealed class MailPreviewViewModel : Observable, IDisposable
     internal TimeSpan? OnDemandLimitOverride { get; set; } // tests only
     private bool _disposed;
     private readonly Action<Guid, string>? _onSummaryGenerated;
+    private readonly IMailSummaryCache? _summaryCacheStore;
 
     /// <param name="onSummaryGenerated">Called on the UI thread with a task and the model's summary of its mail, fresh or
-    /// from the in-memory cache (so each task of a multi-ask mail gets it), only when the mail shown is the task's original
+    /// from a cache (so each task of a multi-ask mail gets it), only when the mail shown is the task's original
     /// received one (not a later mail of the thread, not a sent ask): the caller caches it as the task's mail gist.</param>
-    public MailPreviewViewModel(string what, TimeProvider? clock = null, Action<Guid, string>? onSummaryGenerated = null)
+    /// <param name="summaryCache">Where summaries outlive this view model (SQLite <c>mail_summaries</c>): read before a
+    /// summary is made, written after one is. Null keeps them in memory only.</param>
+    public MailPreviewViewModel(string what, TimeProvider? clock = null, Action<Guid, string>? onSummaryGenerated = null,
+        IMailSummaryCache? summaryCache = null)
     {
         _what = what;
         _onSummaryGenerated = onSummaryGenerated;
+        _summaryCacheStore = summaryCache;
         _clock = clock ?? TimeProvider.System;
         RetryCommand = new AsyncCommand(() => { Retry(); return Task.CompletedTask; }, () => CanRetry);
         SummarizeCommand = new AsyncCommand(() => { SummarizeOnDemand(); return Task.CompletedTask; }, () => ShowSummarizeButton);
@@ -143,7 +150,7 @@ public sealed class MailPreviewViewModel : Observable, IDisposable
     /// <summary>Quiet line when the mail couldn't be read from Outlook (not running, moved, busy, slow); never an error dialog.</summary>
     public string PreviewNote => _missed && _for is not null ? "Couldn't show this mail here" : string.Empty;
     public bool HasPreviewNote => PreviewNote.Length > 0;
-    public bool IsShown => HasPreview || HasPreviewNote;
+    public bool IsShown => HasPreview || HasPreviewNote || HasSummary;
 
     /// <summary>
     /// Reads <paramref name="mailId"/> for <paramref name="taskId"/>, once: asking again for the same task and mail does
@@ -180,6 +187,8 @@ public sealed class MailPreviewViewModel : Observable, IDisposable
         (_for, _mailId, _subject, _requester, _isLatest, _isSent) = (taskId, mailId, subject, requester, isLatest, isSent);
         var limit = _limit = new CancellationTokenSource(Limit);
         var token = limit.Token; // taken now: the source is disposed when the read ends
+        var inMemory = TryGetCachedSummary(mailId, out var cached) ? cached : null;
+        var persisted = inMemory is null ? ReadPersisted(mailId, token) : Task.FromResult<string?>(null); // beside the Outlook read
         _ = Fetch();
 
         async Task Fetch()
@@ -188,19 +197,21 @@ public sealed class MailPreviewViewModel : Observable, IDisposable
             try { got = await Task.Run(() => previewer.GetAsync(mailId, token), token); }
             catch (OperationCanceledException) { } // the task moved on, or the limit passed: not a failure to log
             catch (Exception ex) { UiLog.Info($"{_what} preview: failed ({ex.GetType().Name})"); }
-            finally { limit.Dispose(); }
+            var known = inMemory ?? await persisted; // never throws: ReadPersisted logs and gives null
+            limit.Dispose();
             if (_disposed || !ReferenceEquals(_limit, limit) || _for != taskId || _mailId != mailId) return;
             _preview = got;
             _missed = got is null;
 
             var body = PreviewText;
             var summarizer = _summarizer;
-            if (got is not null && summarizer is not null && TryGetCachedSummary(mailId, out var cached))
+            if (known is not null)
             {
-                KeepGist(taskId, cached);
-                _summary = cached;
+                if (inMemory is null) CacheSummary(mailId, known);
+                KeepGist(taskId, known);
+                _summary = known;
                 RaiseAll();
-                return;
+                return; // made once per mail: never summarize it again
             }
             RaiseAll(); // live preview renders immediately; never waits for AI
             if (got is not null && summarizer is not null && body.Length >= MinSummaryBodyChars)
@@ -240,21 +251,30 @@ public sealed class MailPreviewViewModel : Observable, IDisposable
         async Task FetchSummary()
         {
             string? raw = null;
+            var fromDisk = false;
             var timedOut = false;
             try
             {
-                var task = Task.Run(async () =>
+                if (loadModelIfNeeded)
                 {
-                    var resolved = subjectOf?.Invoke(mailId);
-                    var subj = string.IsNullOrWhiteSpace(resolved) ? subject ?? string.Empty : resolved;
-                    return await summarizer.SummarizeAsync(subj, sender, body, summaryToken, loadModelIfNeeded).ConfigureAwait(false);
-                }, summaryToken);
-                _ = task.ContinueWith(
-                    t => _ = t.Exception,
-                    CancellationToken.None,
-                    TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
-                    TaskScheduler.Default);
-                raw = await task.WaitAsync(summaryToken); // bounds the whole wait even if a cold model load ignores the token
+                    raw = await ReadPersisted(mailId, summaryToken);
+                    fromDisk = raw is not null;
+                }
+                if (raw is null)
+                {
+                    var task = Task.Run(async () =>
+                    {
+                        var resolved = subjectOf?.Invoke(mailId);
+                        var subj = string.IsNullOrWhiteSpace(resolved) ? subject ?? string.Empty : resolved;
+                        return await summarizer.SummarizeAsync(subj, sender, body, summaryToken, loadModelIfNeeded).ConfigureAwait(false);
+                    }, summaryToken);
+                    _ = task.ContinueWith(
+                        t => _ = t.Exception,
+                        CancellationToken.None,
+                        TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
+                        TaskScheduler.Default);
+                    raw = await task.WaitAsync(summaryToken); // bounds the whole wait even if a cold model load ignores the token
+                }
             }
             catch (OperationCanceledException) { }
             catch (Exception ex) { UiLog.Info($"{_what} preview summary: failed ({ex.GetType().Name})"); }
@@ -271,6 +291,7 @@ public sealed class MailPreviewViewModel : Observable, IDisposable
                 {
                     var clean = raw.Trim();
                     CacheSummary(mailId, clean);
+                    if (!fromDisk) Persist(mailId, clean);
                     KeepGist(taskId, clean);
                     _summary = clean;
                     _summaryNote = null;
@@ -285,6 +306,41 @@ public sealed class MailPreviewViewModel : Observable, IDisposable
             }
             finally { IsSummarizing = false; }
         }
+    }
+
+    /// <summary>The summary kept in <see cref="IMailSummaryCache"/>, or null: none wired, none kept, cancelled or failed.</summary>
+    private async Task<string?> ReadPersisted(string mailId, CancellationToken token)
+    {
+        if (_summaryCacheStore is not { } store) return null;
+        try
+        {
+            var got = await store.GetAsync(mailId, token).ConfigureAwait(false);
+            return string.IsNullOrWhiteSpace(got) ? null : got.Trim();
+        }
+        catch (OperationCanceledException) { return null; }
+        catch (Exception ex)
+        {
+            UiLog.Info($"{_what} preview summary: kept summary not read ({ex.GetType().Name} 0x{ex.HResult:X8})");
+            return null;
+        }
+    }
+
+    /// <summary>Fire and forget: a failed write is logged (type and HRESULT only) and changes nothing on screen.</summary>
+    private void Persist(string mailId, string summary)
+    {
+        if (_summaryCacheStore is not { } store) return;
+        Task write;
+        try { write = store.SetAsync(mailId, summary); }
+        catch (Exception ex) { write = Task.FromException(ex); }
+        _ = write.ContinueWith(
+            t =>
+            {
+                var ex = t.Exception!.GetBaseException();
+                UiLog.Info($"{_what} preview summary: not kept ({ex.GetType().Name} 0x{ex.HResult:X8})");
+            },
+            CancellationToken.None,
+            TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
+            TaskScheduler.Default);
     }
 
     private void KeepGist(Guid taskId, string summary)
@@ -362,6 +418,7 @@ public sealed class MailPreviewViewModel : Observable, IDisposable
         }
     }
 
+    /// <summary>Clears the in-memory summaries only; the ones kept in SQLite (<c>mail_summaries</c>) stay.</summary>
     public void ClearSummaryCache() { lock (_cacheGate) { _summaryCache.Clear(); _summaryOrder.Clear(); } }
 
     private void RaiseSummary()

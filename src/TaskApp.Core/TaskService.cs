@@ -866,6 +866,12 @@ public sealed partial class TaskService(TaskStore store, CoreOptions options, Ti
 
     /// <summary>Caches the model's gist of the task's first mail (<see cref="TaskStore.SetMailGist"/>); no owner action.</summary>
     public bool SetMailGist(Guid taskId, string gist) => store.SetMailGist(taskId, gist);
+
+    /// <summary>The kept model summary of a mail (<see cref="TaskStore.GetMailSummary"/>), or null.</summary>
+    public string? GetMailSummary(string mailId) => store.GetMailSummary(mailId);
+
+    /// <summary>Keeps the model's short summary of a mail, dated now (<see cref="TaskStore.SetMailSummary"/>).</summary>
+    public void SetMailSummary(string mailId, string summary) => store.SetMailSummary(mailId, summary, clock.GetUtcNow());
     public IReadOnlyList<CategorizedTaskExample> RecentCategorizedExamples(int limit = 12) => store.RecentCategorizedExamples(limit);
 
     /// <summary>
