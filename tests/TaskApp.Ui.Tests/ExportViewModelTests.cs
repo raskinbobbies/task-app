@@ -1,4 +1,5 @@
 using TaskApp.Core;
+using TaskApp.Core.Copilot;
 using TaskApp.Ui.Export;
 
 namespace TaskApp.Ui.Tests;
@@ -258,5 +259,266 @@ public class ExportViewModelTests : IDisposable
         Assert.Equal(2, lines.Count);
         Assert.All(lines, l => Assert.DoesNotContain("History starts", l.Text));
         Assert.Equal("2025-12-10 00:32", lines[0].When);
+    }
+
+    // Clock: Wed 10 December 2025 10:00 at UTC+1; the tests' zone is UTC, so today is 2025-12-10.
+    private TaskItem DoneTask(string summary, int closedDaysAgo, bool noClosedAt = false, Guid? category = null)
+    {
+        var at = Harness.Wed10am.AddDays(-closedDaysAgo);
+        var t = _h.Add(summary, TaskState.Done, daysAgo: 400) with
+        {
+            ClosedAt = noClosedAt ? null : at,
+            LastTouchedAt = at,
+            CategoryId = category,
+        };
+        _h.Store.Save(t);
+        return t;
+    }
+
+    private ExportViewModel CopilotVm(Func<string, bool>? copy)
+    {
+        var vm = new ExportViewModel(_h.Core, _files, _h.Clock, TimeZoneInfo.Utc, copy);
+        vm.ApplyCopilotDonePreset();
+        return vm;
+    }
+
+    [Theory]
+    [InlineData(ExportPeriod.LastMonth, new[] { "Today", "29 days ago" })]
+    [InlineData(ExportPeriod.LastQuarter, new[] { "Today", "29 days ago", "89 days ago" })]
+    [InlineData(ExportPeriod.LastYear, new[] { "Today", "29 days ago", "89 days ago", "364 days ago" })]
+    [InlineData(ExportPeriod.AllTime, new[] { "Today", "29 days ago", "89 days ago", "364 days ago", "Two years ago" })]
+    public void Done_keeps_the_done_tasks_closed_in_the_period_both_ends_included(ExportPeriod period, string[] expected)
+    {
+        var tasks = new[]
+        {
+            DoneTask("Today", 0), DoneTask("29 days ago", 29), DoneTask("89 days ago", 89),
+            DoneTask("364 days ago", 364), DoneTask("Two years ago", 730),
+            DoneTask("Just outside a month", 30),
+            _h.Add("Still open"), _h.Add("Dropped", TaskState.Dropped),
+        };
+
+        var picked = ExportViewModel.Select(tasks, ExportScope.Done, period, Harness.Wed10am, TimeZoneInfo.Utc)
+            .Select(t => t.Summary).Where(s => s != "Just outside a month").ToHashSet();
+
+        Assert.Equal(expected.ToHashSet(), picked);
+        Assert.Equal(period != ExportPeriod.LastMonth,
+            ExportViewModel.Select(tasks, ExportScope.Done, period, Harness.Wed10am, TimeZoneInfo.Utc).Any(t => t.Summary == "Just outside a month"));
+    }
+
+    [Fact]
+    public void Done_falls_back_to_the_last_touch_when_a_task_has_no_close_time()
+    {
+        var recent = DoneTask("Recent, no close time", 5, noClosedAt: true);
+        var old = DoneTask("Old, no close time", 50, noClosedAt: true);
+
+        var picked = ExportViewModel.Select([recent, old], ExportScope.Done, ExportPeriod.LastMonth, Harness.Wed10am, TimeZoneInfo.Utc);
+
+        Assert.Equal(["Recent, no close time"], picked.Select(t => t.Summary));
+        Assert.Equal(2, ExportViewModel.Select([recent, old], ExportScope.Done).Count); // the 2-argument form is all time
+    }
+
+    [Fact]
+    public void The_suggested_name_for_done_tasks_has_the_period()
+    {
+        var vm = Vm();
+        vm.Scope = ExportScope.Done;
+        Assert.Equal("tasks-done-month-2025-12-10.csv", vm.SuggestedName);
+        vm.Period = ExportPeriod.LastQuarter;
+        vm.Format = ExportFormat.Markdown;
+        Assert.Equal("tasks-done-quarter-2025-12-10.md", vm.SuggestedName);
+        vm.Period = ExportPeriod.LastYear;
+        Assert.Equal("tasks-done-year-2025-12-10.md", vm.SuggestedName);
+        vm.Period = ExportPeriod.AllTime;
+        Assert.Equal("tasks-done-all-2025-12-10.md", vm.SuggestedName);
+        vm.Scope = ExportScope.Everything;
+        Assert.Equal("tasks-2025-12-10.md", vm.SuggestedName);
+    }
+
+    [Fact]
+    public async Task A_Markdown_export_of_done_tasks_writes_only_the_period()
+    {
+        DoneTask("Shipped the deck", 3);
+        DoneTask("Shipped last spring", 200);
+        _h.Add("Open task");
+        var vm = Vm();
+        vm.Scope = ExportScope.Done;
+        vm.Format = ExportFormat.Markdown;
+
+        Assert.True(await vm.ExportAsync());
+
+        Assert.Equal("tasks-done-month-2025-12-10.md", _files.Suggested);
+        Assert.Contains("Shipped the deck", _files.Text);
+        Assert.DoesNotContain("Shipped last spring", _files.Text);
+        Assert.DoesNotContain("Open task", _files.Text);
+    }
+
+    [Fact]
+    public void The_Copilot_preset_picks_done_last_month_and_the_prompt_format()
+    {
+        var vm = Vm();
+        vm.Scope = ExportScope.Everything;
+        vm.Period = ExportPeriod.AllTime;
+
+        vm.ApplyCopilotDonePreset();
+
+        Assert.Equal((ExportScope.Done, ExportPeriod.LastMonth, ExportFormat.CopilotPrompt), (vm.Scope, vm.Period, vm.Format));
+        Assert.True(vm.PeriodApplies);
+        Assert.True(vm.IsCopilotFormat);
+        Assert.True(vm.UpdatesApply);
+        Assert.Equal("Copy prompt", vm.PrimaryActionText);
+        Assert.Null(vm.Error);
+        Assert.Null(vm.Notice);
+    }
+
+    [Fact]
+    public void The_prompt_format_goes_with_done_tasks_only()
+    {
+        var vm = Vm();
+        Assert.False(vm.PeriodApplies);
+        Assert.Equal("Export…", vm.PrimaryActionText);
+
+        vm.Format = ExportFormat.CopilotPrompt;
+        Assert.Equal(ExportScope.Done, vm.Scope);
+
+        vm.Scope = ExportScope.Open;
+        Assert.Equal(ExportFormat.Markdown, vm.Format);
+        Assert.False(vm.PeriodApplies);
+        Assert.Equal("Export…", vm.PrimaryActionText);
+    }
+
+    [Fact]
+    public async Task Copy_prompt_puts_the_done_tasks_on_the_clipboard_and_says_how_many()
+    {
+        var category = _h.Service.AddCategory("Finance");
+        DoneTask("Sent the budget review", 2, category: category.Id);
+        DoneTask("Fixed the onboarding checklist", 10);
+        DoneTask("Too old for last month", 60);
+        _h.Add("Open task");
+        string? copied = null;
+        var vm = CopilotVm(text => { copied = text; return true; });
+        var saved = false;
+        vm.Saved += _ => saved = true;
+
+        Assert.True(await vm.ExportAsync());
+
+        Assert.NotNull(copied);
+        Assert.StartsWith("Summarize the work I completed in this period: Last month (2025-11-11 to 2025-12-10).", copied);
+        Assert.Contains("- 2025-11-30 | Fixed the onboarding checklist | for Sam Rivers | medium effort", copied);
+        Assert.Contains("- 2025-12-08 | Sent the budget review | for Sam Rivers | Finance | medium effort", copied);
+        Assert.True(copied!.IndexOf("Fixed the onboarding") < copied.IndexOf("Sent the budget"));
+        Assert.DoesNotContain("Too old", copied);
+        Assert.DoesNotContain("Open task", copied);
+        Assert.Equal("Copied prompt for 2 done tasks — paste it into Copilot.", vm.Notice);
+        Assert.Null(vm.Error);
+        Assert.Equal(0, _files.Writes);
+        Assert.Null(_files.Suggested); // no Save dialog
+        Assert.False(saved); // the window stays open to show the notice
+    }
+
+    [Fact]
+    public async Task Copy_prompt_carries_the_updates_unless_the_box_is_off()
+    {
+        var task = DoneTask("Sent the budget review", 2);
+        _h.Service.AddComment(task.Id, "Avery signed it off");
+        string? copied = null;
+        var vm = CopilotVm(text => { copied = text; return true; });
+
+        Assert.True(await vm.ExportAsync());
+        Assert.Contains("  - Update: 2025-12-10: Avery signed it off", copied);
+
+        vm.IncludeUpdates = false;
+        Assert.True(await vm.ExportAsync());
+        Assert.DoesNotContain("Avery signed it off", copied);
+    }
+
+    [Fact]
+    public async Task Copy_prompt_with_no_done_tasks_says_so_and_copies_nothing()
+    {
+        DoneTask("Too old", 60);
+        var copies = 0;
+        var vm = CopilotVm(_ => { copies++; return true; });
+
+        Assert.False(await vm.ExportAsync());
+
+        Assert.Equal(0, copies);
+        Assert.Equal(ExportViewModel.NoDoneTasks, vm.Notice);
+        Assert.Null(vm.Error);
+
+        vm.Period = ExportPeriod.LastQuarter; // a new choice clears the old notice
+        Assert.Null(vm.Notice);
+        Assert.True(await vm.ExportAsync());
+        Assert.Equal(1, copies);
+    }
+
+    [Fact]
+    public async Task The_other_button_says_Close_after_a_copy_and_Cancel_after_a_new_choice()
+    {
+        DoneTask("Shipped", 1);
+        var vm = CopilotVm(_ => true);
+        var raised = new List<string?>();
+        vm.PropertyChanged += (_, e) => raised.Add(e.PropertyName);
+        Assert.Equal("Cancel", vm.SecondaryActionText);
+
+        Assert.True(await vm.ExportAsync());
+
+        Assert.Equal("Close", vm.SecondaryActionText);
+        Assert.True(vm.NotBusy);
+        Assert.Contains(nameof(ExportViewModel.NotBusy), raised);
+        Assert.Contains(nameof(ExportViewModel.SecondaryActionText), raised);
+        vm.Period = ExportPeriod.LastYear;
+        Assert.Equal("Cancel", vm.SecondaryActionText);
+    }
+
+    [Theory]
+    [InlineData(nameof(ExportViewModel.Scope))]
+    [InlineData(nameof(ExportViewModel.Period))]
+    [InlineData(nameof(ExportViewModel.Format))]
+    [InlineData(nameof(ExportViewModel.IncludeUpdates))]
+    public async Task A_new_choice_clears_the_error(string choice)
+    {
+        DoneTask("Shipped", 1);
+        var vm = CopilotVm(_ => false);
+        Assert.False(await vm.ExportAsync());
+        Assert.NotNull(vm.Error);
+
+        if (choice == nameof(ExportViewModel.Scope)) vm.Scope = ExportScope.Open;
+        else if (choice == nameof(ExportViewModel.Period)) vm.Period = ExportPeriod.LastYear;
+        else if (choice == nameof(ExportViewModel.Format)) vm.Format = ExportFormat.Csv;
+        else vm.IncludeUpdates = false;
+
+        Assert.Null(vm.Error);
+    }
+
+    [Fact]
+    public async Task A_failed_copy_shows_the_error_and_no_notice()
+    {
+        DoneTask("Shipped", 1);
+        var failing = CopilotVm(_ => false);
+        Assert.False(await failing.ExportAsync());
+        Assert.Equal(ExportViewModel.CopyFailed, failing.Error);
+        Assert.Null(failing.Notice);
+
+        var throwing = CopilotVm(_ => throw new InvalidOperationException("clipboard busy"));
+        Assert.False(await throwing.ExportAsync());
+        Assert.Equal(ExportViewModel.CopyFailed, throwing.Error);
+
+        var none = CopilotVm(null);
+        Assert.False(await none.ExportAsync());
+        Assert.Equal(ExportViewModel.CopyFailed, none.Error);
+    }
+
+    [Fact]
+    public async Task A_cut_prompt_says_how_many_of_the_done_tasks_went_in()
+    {
+        for (var i = 0; i < 400; i++)
+            DoneTask($"Finished piece of work number {i} " + new string('w', 80), i % 30);
+        string? copied = null;
+        var vm = CopilotVm(text => { copied = text; return true; });
+
+        Assert.True(await vm.ExportAsync());
+
+        Assert.True(copied!.Length <= CopilotPrompts.DoneSummaryChars);
+        Assert.Matches(@"^Copied prompt for \d+ of 400 done tasks \(cut to fit\) — paste it into Copilot, or export Markdown for all 400\.$", vm.Notice);
+        Assert.Contains("more completed tasks omitted to fit prompt size", copied);
     }
 }

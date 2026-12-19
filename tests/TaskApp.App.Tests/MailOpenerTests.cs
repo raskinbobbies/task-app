@@ -339,6 +339,19 @@ public class OpenLatestInThreadTests
     }
 
     [Fact]
+    public async Task Falls_back_to_the_tasks_own_mail_when_the_latest_search_throws_a_non_fatal_COM_error()
+    {
+        // E_ACCESSDENIED from GetConversation escapes the search's own COMException catch.
+        var orig = new FakeItem("ORIG", () => throw System.Runtime.InteropServices.Marshal.GetExceptionForHR(unchecked((int)0x80070005), new IntPtr(-1))!);
+        var log = new List<string>();
+        var opener = OpenerFor(new FakeApp(new FakeNamespace(new() { ["ORIG"] = orig })), log.Add);
+
+        Assert.Equal(MailOpenResult.Opened, await opener.OpenLatestInThreadAsync("ORIG", CancellationToken.None));
+        Assert.True(orig.Displayed);
+        Assert.Equal(["outlook open latest: resolve latest failed (UnauthorizedAccessException 0x80070005), falling back to task mail"], log);
+    }
+
+    [Fact]
     public async Task Falls_back_to_original_item_when_winning_entry_id_cannot_be_resolved()
     {
         var table = new FakeTable([

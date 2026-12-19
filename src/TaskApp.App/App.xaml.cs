@@ -234,6 +234,7 @@ public partial class App : Application
         }
         week.ContactRequested += contact => OpenAllTasks(() => allTasks.ChooseAsync(contact), "week contact");
         week.HistoryRequested += () => OpenAllTasks(() => allTasks.SetHistoryAsync(true), "week history");
+        week.SummarizeForCopilotRequested += () => ShowExport(forCopilotDone: true);
         // Captures and actions change tasks; the view refreshes on the UI thread. New asks join a running triage.
         core.Changed += () => Dispatcher.BeginInvoke(async () =>
         {
@@ -1341,7 +1342,7 @@ public partial class App : Application
                 _settings = new SettingsWindow(vm, _settingsBroken);
                 _settings.ContactsRequested += () => ShowContacts(_settings);
                 _settings.MemoryRequested += ShowMemory;
-                _settings.ExportRequested += ShowExport;
+                _settings.ExportRequested += () => ShowExport(opener: _settings);
                 _settings.OnboardingRequested += () =>
                 {
                     _settings?.Close();
@@ -1399,18 +1400,28 @@ public partial class App : Application
 
     private ExportWindow? _export;
 
-    private void ShowExport()
+    private ExportViewModel? _exportVm;
+
+    /// <summary>
+    /// Opens the export window, or brings it back. <paramref name="forCopilotDone"/> (Week's "Summarize for Copilot…")
+    /// sets it to done tasks of the last month as a Copilot prompt, also when it was already open.
+    /// </summary>
+    private void ShowExport(bool forCopilotDone = false, Window? opener = null)
     {
         if (_core is null || _store is null) return;
         if (_export is null)
         {
             var files = new ExportFiles();
-            var window = new ExportWindow(new ExportViewModel(_core, files), files);
-            if (_settings is not null) window.Owner = _settings;
-            window.Closed += (_, _) => _export = null;
+            var vm = new ExportViewModel(_core, files, copyToClipboard: TaskApp.App.Copilot.PrivateClipboard.SetText);
+            if (forCopilotDone) vm.ApplyCopilotDonePreset();
+            var window = new ExportWindow(vm, files);
+            if (opener is not null) window.Owner = opener;
+            window.Closed += (_, _) => { _export = null; _exportVm = null; };
             window.Show();
             _export = window;
+            _exportVm = vm;
         }
+        else if (forCopilotDone) _exportVm?.ApplyCopilotDonePreset();
         if (_export.WindowState == WindowState.Minimized) _export.WindowState = WindowState.Normal;
         _export.Activate();
     }

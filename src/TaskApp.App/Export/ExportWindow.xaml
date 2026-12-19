@@ -6,10 +6,21 @@
         Title="Export tasks" Width="440" SizeToContent="Height" ResizeMode="NoResize"
         Style="{StaticResource Window.Panel}" WindowStartupLocation="CenterScreen" ShowInTaskbar="False">
     <Window.Resources>
+        <BooleanToVisibilityConverter x:Key="Show"/>
         <!-- An error line that takes no space when there is no error. -->
         <Style x:Key="Export.Error" TargetType="TextBlock" BasedOn="{StaticResource Text.Error}">
             <Setter Property="Margin" Value="0,12,0,0"/>
             <Setter Property="AutomationProperties.LiveSetting" Value="Assertive"/>
+            <Style.Triggers>
+                <Trigger Property="Text" Value="">
+                    <Setter Property="Visibility" Value="Collapsed"/>
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+        <!-- A calm confirmation line (after a copy), taking no space when empty. -->
+        <Style x:Key="Export.Notice" TargetType="TextBlock" BasedOn="{StaticResource Text.Muted}">
+            <Setter Property="Margin" Value="0,12,0,0"/>
+            <Setter Property="TextWrapping" Value="Wrap"/>
             <Style.Triggers>
                 <Trigger Property="Text" Value="">
                     <Setter Property="Visibility" Value="Collapsed"/>
@@ -21,36 +32,64 @@
     <StackPanel Margin="{StaticResource Pad.Window}">
         <TextBlock Style="{StaticResource Text.Subtitle}" Text="Export tasks"/>
         <TextBlock Style="{StaticResource Text.Muted}" Margin="0,4,0,0"
-                   Text="Writes one file where you choose. Nothing is sent anywhere."/>
+                   TextWrapping="Wrap"
+                   Text="Writes one file where you choose, or copies a prompt for Copilot. Nothing is sent anywhere."/>
 
-        <TextBlock Style="{StaticResource Text.Label}" Margin="0,20,0,6" Text="Which tasks"/>
-        <WrapPanel>
-            <RadioButton x:Name="OpenScope" GroupName="ExportScope" Content="Open tasks"
-                         AutomationProperties.Name="Open tasks" Margin="0,0,8,8" Checked="OnScopeChecked"/>
-            <RadioButton x:Name="EverythingScope" GroupName="ExportScope" Content="Everything, including done and dropped"
-                         AutomationProperties.Name="Everything, including done and dropped" Margin="0,0,8,8" Checked="OnScopeChecked"/>
-        </WrapPanel>
+        <StackPanel x:Name="Choices" IsEnabled="{Binding NotBusy}">
+            <TextBlock Style="{StaticResource Text.Label}" Margin="0,20,0,6" Text="Which tasks"/>
+            <WrapPanel>
+                <RadioButton x:Name="OpenScope" GroupName="ExportScope" Content="Open tasks"
+                             AutomationProperties.Name="Open tasks" Margin="0,0,8,8" Checked="OnScopeChecked"
+                             AutomationProperties.AutomationId="Export.Scope.Open"/>
+                <RadioButton x:Name="DoneScope" GroupName="ExportScope" Content="Done tasks"
+                             AutomationProperties.Name="Done tasks" Margin="0,0,8,8" Checked="OnScopeChecked"
+                             AutomationProperties.AutomationId="Export.Scope.Done"/>
+                <RadioButton x:Name="EverythingScope" GroupName="ExportScope" Content="Everything, including done and dropped"
+                             AutomationProperties.Name="Everything, including done and dropped" Margin="0,0,8,8" Checked="OnScopeChecked"
+                             AutomationProperties.AutomationId="Export.Scope.Everything"/>
+            </WrapPanel>
 
-        <TextBlock Style="{StaticResource Text.Label}" Margin="0,12,0,6" Text="Format"/>
-        <WrapPanel>
-            <RadioButton x:Name="CsvFormat" GroupName="ExportFormat" Content="CSV, for a spreadsheet"
-                         AutomationProperties.Name="CSV, for a spreadsheet" Margin="0,0,8,8" Checked="OnFormatChecked"/>
-            <RadioButton x:Name="MarkdownFormat" GroupName="ExportFormat" Content="Markdown, for notes"
-                         AutomationProperties.Name="Markdown, for notes" Margin="0,0,8,8" Checked="OnFormatChecked"/>
-        </WrapPanel>
-        <CheckBox x:Name="UpdatesBox" Content="Include updates (status changes and comments)" Margin="0,4,0,0"
-                  IsChecked="{Binding IncludeUpdates, Mode=TwoWay}" IsEnabled="{Binding UpdatesApply}"
-                  AutomationProperties.Name="Include updates" AutomationProperties.AutomationId="ExportIncludeUpdates"/>
+            <StackPanel x:Name="PeriodSection" Visibility="{Binding PeriodApplies, Converter={StaticResource Show}}">
+                <TextBlock Style="{StaticResource Text.Label}" Margin="0,12,0,6" Text="Time period"/>
+                <WrapPanel>
+                    <RadioButton x:Name="MonthPeriod" GroupName="ExportPeriod" Content="Last month" Margin="0,0,8,8" Checked="OnPeriodChecked"
+                                 AutomationProperties.Name="Last month" AutomationProperties.AutomationId="Export.Period.Month"/>
+                    <RadioButton x:Name="QuarterPeriod" GroupName="ExportPeriod" Content="Last quarter" Margin="0,0,8,8" Checked="OnPeriodChecked"
+                                 AutomationProperties.Name="Last quarter" AutomationProperties.AutomationId="Export.Period.Quarter"/>
+                    <RadioButton x:Name="YearPeriod" GroupName="ExportPeriod" Content="Last year" Margin="0,0,8,8" Checked="OnPeriodChecked"
+                                 AutomationProperties.Name="Last year" AutomationProperties.AutomationId="Export.Period.Year"/>
+                    <RadioButton x:Name="AllPeriod" GroupName="ExportPeriod" Content="All time" Margin="0,0,8,8" Checked="OnPeriodChecked"
+                                 AutomationProperties.Name="All time" AutomationProperties.AutomationId="Export.Period.All"/>
+                </WrapPanel>
+            </StackPanel>
+
+            <TextBlock Style="{StaticResource Text.Label}" Margin="0,12,0,6" Text="Format"/>
+            <WrapPanel>
+                <RadioButton x:Name="CsvFormat" GroupName="ExportFormat" Content="CSV, for a spreadsheet"
+                             AutomationProperties.Name="CSV, for a spreadsheet" Margin="0,0,8,8" Checked="OnFormatChecked"/>
+                <RadioButton x:Name="MarkdownFormat" GroupName="ExportFormat" Content="Markdown, for notes"
+                             AutomationProperties.Name="Markdown, for notes" Margin="0,0,8,8" Checked="OnFormatChecked"/>
+                <RadioButton x:Name="CopilotFormat" GroupName="ExportFormat" Content="Copilot summary prompt (copy to clipboard)"
+                             AutomationProperties.Name="Copilot summary prompt, copies to the clipboard" Margin="0,0,8,8" Checked="OnFormatChecked"
+                             AutomationProperties.AutomationId="Export.Format.Copilot"/>
+            </WrapPanel>
+            <CheckBox x:Name="UpdatesBox" Content="Include updates (status changes and comments)" Margin="0,4,0,0"
+                      IsChecked="{Binding IncludeUpdates, Mode=TwoWay}" IsEnabled="{Binding UpdatesApply}"
+                      AutomationProperties.Name="Include updates" AutomationProperties.AutomationId="ExportIncludeUpdates"/>
+        </StackPanel>
 
         <TextBlock Style="{StaticResource Export.Error}" Text="{Binding Error, TargetNullValue=''}"
                    ui:LiveRegion.Said="{Binding Error}"/>
+        <TextBlock Style="{StaticResource Export.Notice}" Text="{Binding Notice, TargetNullValue=''}"
+                   AutomationProperties.AutomationId="Export.Notice" AutomationProperties.LiveSetting="Polite"
+                   ui:LiveRegion.Said="{Binding Notice}"/>
 
         <Grid Margin="0,20,0,0">
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-                <Button Style="{StaticResource Button.Secondary}" Content="Cancel" IsCancel="True"
-                        Click="OnCancel" AutomationProperties.Name="Cancel" Margin="0,0,8,0"/>
-                <Button x:Name="ExportButton" Style="{StaticResource Button.Primary}" Content="Export…" IsDefault="True"
-                        Click="OnExport" AutomationProperties.Name="Export tasks"/>
+                <Button Style="{StaticResource Button.Secondary}" Content="{Binding SecondaryActionText}" IsCancel="True"
+                        Click="OnCancel" AutomationProperties.Name="{Binding SecondaryActionText}" Margin="0,0,8,0"/>
+                <Button x:Name="ExportButton" Style="{StaticResource Button.Primary}" Content="{Binding PrimaryActionText}" IsDefault="True"
+                        Click="OnExport" AutomationProperties.Name="{Binding PrimaryActionText}"/>
             </StackPanel>
         </Grid>
     </StackPanel>

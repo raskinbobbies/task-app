@@ -122,8 +122,16 @@
                     <!-- Done card -->
                     <Border x:Name="DoneSide" Style="{StaticResource SectionCard}" Margin="0,0,0,12">
                         <StackPanel>
-                            <TextBlock Style="{StaticResource Text.Section}" Text="Done" Margin="0,0,0,8" AutomationProperties.HeadingLevel="Level2"
-                                       AutomationProperties.AutomationId="Week.Done.Heading"/>
+                            <DockPanel Margin="0,0,0,8">
+                                <Button DockPanel.Dock="Right" Style="{StaticResource Button.Link}" Margin="0,0,-8,0" VerticalAlignment="Center"
+                                        Content="Summarize for Copilot…" ui:ButtonIcon.Data="{StaticResource Icon.Sparkles}"
+                                        Command="{Binding SummarizeForCopilotCommand}"
+                                        ToolTip="Choose a period and copy a prompt that asks Copilot to summarize your done tasks"
+                                        AutomationProperties.Name="Summarize for Copilot, opens export"
+                                        AutomationProperties.AutomationId="Week.Done.SummarizeForCopilot"/>
+                                <TextBlock Style="{StaticResource Text.Section}" Text="Done" Margin="0" AutomationProperties.HeadingLevel="Level2"
+                                           AutomationProperties.AutomationId="Week.Done.Heading" VerticalAlignment="Center"/>
+                            </DockPanel>
                             <StackPanel x:Name="DoneList">
                                 <TextBlock Style="{StaticResource Text.Muted}" Text="{x:Static vm:WeekViewModel.NoDoneText}" TextWrapping="Wrap"
                                            AutomationProperties.AutomationId="Week.Done.Empty"

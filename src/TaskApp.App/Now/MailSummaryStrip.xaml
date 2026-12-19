@@ -3,8 +3,8 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:ui="clr-namespace:TaskApp.App.Controls"
              Focusable="False">
-    <!-- The optional local AI summary of the task's mail (in memory only, never persisted): quiet loading row while in
-         flight, then the summary block, a note, or the Summarize button. DataContext: a MailPreviewViewModel. Takes no
+    <!-- The optional local AI summary of the task's mail (the short summary may be cached as the task's mail gist; raw
+         email text is never persisted): quiet loading row while in flight, then the summary block, a note, or the Summarize button. DataContext: a MailPreviewViewModel. Takes no
          space when there is none of them. -->
     <UserControl.Resources>
         <BooleanToVisibilityConverter x:Key="PreviewShow"/>
@@ -29,7 +29,7 @@
         </Style>
     </UserControl.Style>
     <StackPanel>
-        <!-- Optional local AI summary (in-memory only, never persisted): quiet loading row while in flight, then summary block. -->
+        <!-- Optional local AI summary (may be cached as the task's mail gist; raw email text never persisted): quiet loading row while in flight, then summary block. -->
         <Border x:Name="PreviewSummarizingBlock" Padding="8,5" CornerRadius="{StaticResource Radius.Small}"
                 Background="{DynamicResource Brush.Card}" BorderThickness="1" HorizontalAlignment="Left"
                 AutomationProperties.Name="Summarizing this email"

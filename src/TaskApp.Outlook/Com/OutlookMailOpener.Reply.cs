@@ -17,7 +17,11 @@ public sealed partial class OutlookMailOpener : IMailReplyOpener
     public async Task<MailReplyResult> OpenReplyWithAttachmentsAsync(MailReplyRequest request, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(request);
-        if (request.FilePaths.Count == 0) return new MailReplyResult(MailOpenResult.Unavailable, 0);
+        if (request.FilePaths.Count == 0)
+        {
+            Log("outlook reply: no file paths");
+            return new MailReplyResult(MailOpenResult.Unavailable, 0);
+        }
         var stageDir = Path.Combine(Path.GetTempPath(), "TaskApp-reply-" + Guid.NewGuid().ToString("N"));
         try
         {
@@ -90,14 +94,7 @@ public sealed partial class OutlookMailOpener : IMailReplyOpener
             }
             if (item is null) return MailOpenResult.NotFound;
 
-            object target;
-            try { target = ResolveLatest(ns!, item, request.MailEntryId, "outlook reply", cancellationToken, out latestItem); }
-            catch (Exception e) when (!Com.IsFatal(e) && e is not OperationCanceledException)
-            {
-                // The task's own mail is the one "Open in Outlook" already shows.
-                Log($"outlook reply: resolve latest failed ({e.GetType().Name} 0x{e.HResult:X8}), falling back to task mail");
-                target = item;
-            }
+            var target = ResolveLatest(ns!, item, request.MailEntryId, "outlook reply", cancellationToken, out latestItem);
             cancellationToken.ThrowIfCancellationRequested();
 
             // Until the draft is shown, any failure discards it: no half-made draft is left behind.

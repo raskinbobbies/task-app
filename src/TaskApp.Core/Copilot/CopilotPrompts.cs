@@ -23,6 +23,27 @@ public sealed record TaskHelpRequest(
     IReadOnlyList<string>? Notes);
 
 /// <summary>
+/// One done task in <see cref="CopilotPrompts.DoneSummary"/>. <paramref name="DoneOn"/> is the local day it was closed.
+/// <paramref name="Requester"/> is the shown name (<c>TaskExport.RequesterName</c>), never an address.
+/// <paramref name="Updates"/> are the task's status changes and comments, newest first.
+/// </summary>
+public sealed record DoneSummaryItem(
+    DateOnly DoneOn,
+    string Summary,
+    string? Requester,
+    string? Category,
+    Effort Effort,
+    string? Notes,
+    IReadOnlyList<string>? Updates);
+
+/// <summary>The "Summarize for Copilot" prompt and how many of the done tasks fit in it.</summary>
+public sealed record DoneSummaryResult(string Prompt, int IncludedCount, int TotalCount)
+{
+    /// <summary>True when some tasks were left out to keep the prompt under its size.</summary>
+    public bool Truncated => IncludedCount < TotalCount;
+}
+
+/// <summary>
 /// The texts the owner copies into Copilot. Each must equal its "(exact text)" block in <c>docs/COPILOT.md</c>
 /// (<c>CopilotPromptsTests</c> checks), so change both together.
 /// </summary>
@@ -284,6 +305,80 @@ public static partial class CopilotPrompts
         }
         return kept;
     }
+
+    /// <summary>The closing ask of <see cref="DoneSummary"/>.</summary>
+    public const string DoneSummaryAsk = """
+        Using only the tasks listed above, and without inventing any details:
+        - Group what I got done by theme, project or category.
+        - Highlight the key deliverables, outcomes and impact.
+        - Name the main people I worked with or delivered for.
+        - End with a concise, polished summary I can use in a status update or a performance review.
+        """;
+
+    /// <summary>The usual size cap of <see cref="DoneSummary"/>, in characters, so a long period still pastes into Copilot.</summary>
+    public const int DoneSummaryChars = 24000;
+
+    /// <summary>A note or an update under a done task is cut to this many characters.</summary>
+    public const int DoneSummaryNoteChars = 200;
+
+    /// <summary>At most this many updates (newest first) are listed under a done task.</summary>
+    public const int DoneSummaryUpdates = 3;
+
+    /// <summary>
+    /// "Summarize for Copilot": asks Copilot to summarize the owner's done tasks over a period. Tasks are listed oldest
+    /// first, one line each (<c>- YYYY-MM-DD | summary | for requester | category | effort</c>), with the owner's notes and
+    /// up to <see cref="DoneSummaryUpdates"/> updates under it. All task text is flattened and cut, and anything that looks
+    /// like an email address is replaced, so no address is copied out. When the next task would take the prompt past
+    /// <paramref name="maxChars"/>, the list stops there and says how many were left out.
+    /// </summary>
+    public static DoneSummaryResult DoneSummary(IReadOnlyList<DoneSummaryItem> items, string periodLabel, DateOnly? from,
+        DateOnly to, int maxChars = DoneSummaryChars)
+    {
+        var range = from is { } f ? $"{Iso(f)} to {Iso(to)}" : $"up to {Iso(to)}";
+        var head = $"Summarize the work I completed in this period: {Flat(periodLabel, NameChars)} ({range}).\n" +
+                   "These are my completed tasks, oldest first, one per line (date done | task | who it was for | category | effort):\n";
+        var ask = "\n" + DoneSummaryAsk;
+        var ordered = items.OrderBy(i => i.DoneOn).ToList();
+
+        var body = new System.Text.StringBuilder();
+        var included = 0;
+        foreach (var item in ordered)
+        {
+            var entry = DoneEntry(item);
+            var left = ordered.Count - included - 1;
+            var room = maxChars - head.Length - ask.Length - (left > 0 ? OmittedNote(left).Length : 0);
+            if (body.Length + entry.Length > room) break;
+            body.Append(entry);
+            included++;
+        }
+        if (included < ordered.Count) body.Append(OmittedNote(ordered.Count - included));
+        return new DoneSummaryResult(head + body + ask, included, ordered.Count);
+    }
+
+    private static string OmittedNote(int omitted) =>
+        $"(+{omitted} more completed {(omitted == 1 ? "task" : "tasks")} omitted to fit prompt size — export as Markdown to include every task.)\n";
+
+    private static string DoneEntry(DoneSummaryItem item)
+    {
+        var line = new System.Text.StringBuilder("- ").Append(Iso(item.DoneOn)).Append(" | ").Append(Clean(item.Summary, SubjectChars));
+        var requester = Clean(item.Requester, NameChars);
+        if (requester.Length > 0 && !item.Requester!.Contains('@')) line.Append(" | for ").Append(requester);
+        var category = Clean(item.Category, NameChars);
+        if (category.Length > 0) line.Append(" | ").Append(category);
+        if (item.Effort != Effort.Unknown) line.Append(" | ").Append(item.Effort.ToString().ToLowerInvariant()).Append(" effort");
+        line.Append('\n');
+        var notes = Clean(item.Notes, DoneSummaryNoteChars);
+        if (notes.Length > 0) line.Append("  - Note: ").Append(notes).Append('\n');
+        foreach (var update in (item.Updates ?? []).Select(u => Clean(u, DoneSummaryNoteChars)).Where(u => u.Length > 0).Take(DoneSummaryUpdates))
+            line.Append("  - Update: ").Append(update).Append('\n');
+        return line.ToString();
+    }
+
+    // Flat, with any email address taken out first: a done-work summary names people, never their addresses.
+    private static string Clean(string? text, int max) => Flat(Address().Replace(text ?? "", "[email]"), max);
+
+    [GeneratedRegex(@"[^\s@<>()""',;:]+@[^\s@<>()""',;:.]+(?:\.[^\s@<>()""',;:.]+)+")]
+    private static partial Regex Address();
 
     // Quote without the quotes: one line, runs of spaces as one, cut to max.
     private static string Flat(string? text, int max) => Quote(text, max)[1..^1];

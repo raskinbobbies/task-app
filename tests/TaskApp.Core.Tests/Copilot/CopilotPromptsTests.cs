@@ -361,4 +361,107 @@ public class CopilotPromptsTests
         Assert.DoesNotContain("Dienstag", prompt);
         Assert.DoesNotContain("Dezember", prompt);
     }
+
+    private static DoneSummaryItem Done(string day, string summary, string? requester = null, string? category = null,
+        Effort effort = Effort.Unknown, string? notes = null, IReadOnlyList<string>? updates = null) =>
+        new(DateOnly.Parse(day, CultureInfo.InvariantCulture), summary, requester, category, effort, notes, updates);
+
+    [Fact]
+    public void DoneSummary_lists_the_tasks_oldest_first_with_the_period_and_the_ask()
+    {
+        var result = CopilotPrompts.DoneSummary(
+        [
+            Done("2026-12-10", "Sent the budget review", "Avery Lane", "Finance", Effort.Medium),
+            Done("2026-11-25", "Fixed the onboarding checklist"),
+        ], "Last month", new DateOnly(2026, 11, 19), new DateOnly(2026, 12, 19));
+
+        Assert.Equal((2, 2, false), (result.IncludedCount, result.TotalCount, result.Truncated));
+        var lines = result.Prompt.Split('\n');
+        Assert.Equal("Summarize the work I completed in this period: Last month (2026-11-19 to 2026-12-19).", lines[0]);
+        Assert.Equal("- 2026-11-25 | Fixed the onboarding checklist", lines[2]);
+        Assert.Equal("- 2026-12-10 | Sent the budget review | for Avery Lane | Finance | medium effort", lines[3]);
+        Assert.EndsWith(CopilotPrompts.DoneSummaryAsk, result.Prompt);
+        Assert.Contains("without inventing any details", result.Prompt);
+        Assert.Contains("performance review", result.Prompt);
+    }
+
+    [Fact]
+    public void DoneSummary_for_all_time_says_up_to_today()
+    {
+        var result = CopilotPrompts.DoneSummary([Done("2025-01-02", "Old work")], "All time", null, new DateOnly(2026, 12, 19));
+        Assert.StartsWith("Summarize the work I completed in this period: All time (up to 2026-12-19).", result.Prompt);
+    }
+
+    [Fact]
+    public void DoneSummary_puts_notes_and_at_most_three_updates_under_a_task_flattened_and_cut()
+    {
+        var result = CopilotPrompts.DoneSummary(
+        [
+            Done("2026-12-01", "Ship the report", notes: "Line one\n\nline   two " + new string('x', 400),
+                updates: ["2026-12-03: Comment: \"sent\"", "2026-12-02: Waiting", "2026-12-01: Started", "2026-11-30: Older"]),
+        ], "Last month", new DateOnly(2026, 11, 19), new DateOnly(2026, 12, 19));
+
+        var note = result.Prompt.Split('\n').Single(l => l.StartsWith("  - Note: ", StringComparison.Ordinal));
+        Assert.StartsWith("  - Note: Line one line two x", note);
+        Assert.Equal("  - Note: ".Length + CopilotPrompts.DoneSummaryNoteChars, note.Length);
+        Assert.Contains("  - Update: 2026-12-03: Comment: 'sent'", result.Prompt);
+        Assert.Contains("  - Update: 2026-12-01: Started", result.Prompt);
+        Assert.DoesNotContain("Older", result.Prompt);
+    }
+
+    [Fact]
+    public void DoneSummary_copies_no_email_address()
+    {
+        var result = CopilotPrompts.DoneSummary(
+        [
+            Done("2026-12-01", "Reply to jo.park@example.com about invoices", requester: "jo.park@example.com",
+                notes: "cc avery@example.org", updates: ["Asked sam@example.net"]),
+        ], "Last month", new DateOnly(2026, 11, 19), new DateOnly(2026, 12, 19));
+
+        Assert.DoesNotContain("@", result.Prompt);
+        Assert.DoesNotContain("for ", result.Prompt.Split('\n')[2]);
+        Assert.Contains("Reply to [email] about invoices", result.Prompt);
+    }
+
+    [Fact]
+    public void DoneSummary_keeps_the_full_stop_after_an_email_address()
+    {
+        var result = CopilotPrompts.DoneSummary([Done("2026-01-02", "Reply to alice@corp.example.com.")],
+            "Last month", null, new DateOnly(2026, 12, 19));
+
+        Assert.Contains("| Reply to [email].\n", result.Prompt);
+    }
+
+    [Fact]
+    public void DoneSummary_stays_under_the_cap_when_only_the_last_task_does_not_fit()
+    {
+        var items = Enumerable.Range(1, 11).Select(i => Done($"2026-01-{i:00}", $"Task {i}"))
+            .Append(Done("2026-02-01", new string('x', 150))).ToList();
+        var to = new DateOnly(2026, 12, 19);
+        var whole = CopilotPrompts.DoneSummary(items, "All time", null, to, maxChars: int.MaxValue).Prompt.Length;
+        var none = CopilotPrompts.DoneSummary(items, "All time", null, to, maxChars: 0).Prompt.Length;
+
+        Assert.Equal(11, CopilotPrompts.DoneSummary(items, "All time", null, to, maxChars: whole - 1).IncludedCount);
+        for (var max = none; max <= whole; max++)
+            Assert.True(CopilotPrompts.DoneSummary(items, "All time", null, to, max).Prompt.Length <= max, $"over at {max}");
+    }
+
+    [Fact]
+    public void DoneSummary_stops_before_the_size_cap_and_says_how_many_were_left_out()
+    {
+        var items = Enumerable.Range(1, 50)
+            .Select(i => Done(new DateOnly(2026, 10, 1).AddDays(i).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), $"Task number {i} " + new string('w', 60)))
+            .ToList();
+
+        var result = CopilotPrompts.DoneSummary(items, "Last quarter", new DateOnly(2026, 9, 20), new DateOnly(2026, 12, 19), maxChars: 2000);
+
+        Assert.True(result.Truncated);
+        Assert.Equal(50, result.TotalCount);
+        Assert.InRange(result.IncludedCount, 1, 49);
+        Assert.True(result.Prompt.Length <= 2000, $"{result.Prompt.Length} chars");
+        Assert.Contains($"(+{50 - result.IncludedCount} more completed tasks omitted to fit prompt size — export as Markdown to include every task.)", result.Prompt);
+        Assert.Contains("Task number 1 ", result.Prompt); // oldest first are the ones kept
+        Assert.DoesNotContain("Task number 50 ", result.Prompt);
+        Assert.EndsWith(CopilotPrompts.DoneSummaryAsk, result.Prompt);
+    }
 }

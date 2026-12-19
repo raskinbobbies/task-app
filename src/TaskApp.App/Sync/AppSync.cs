@@ -233,8 +233,9 @@ internal sealed class AppSync : IStatusActions, IMailOpener, IMailReplyOpener, I
     {
         if (Volatile.Read(ref _outlook) is { } outlook)
             return await new OutlookMailOpener(outlook, log: AppLog.Write).OpenReplyWithAttachmentsAsync(request, cancellationToken).ConfigureAwait(false);
-        AppLog.Write("outlook reply: _outlook is null");
-        return new MailReplyResult(await CheckOutlookBeforeOpen().ConfigureAwait(false), 0);
+        var check = await CheckOutlookBeforeOpen().ConfigureAwait(false);
+        AppLog.Write($"outlook reply: _outlook is null (check={check})");
+        return new MailReplyResult(check, 0);
     }
 
     private static Task<MailOpenResult> CheckOutlookBeforeOpen()

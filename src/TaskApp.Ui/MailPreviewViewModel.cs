@@ -6,8 +6,9 @@ namespace TaskApp.Ui;
 
 /// <summary>
 /// The live mail preview under a task (Triage, Now, the task page): sender, time and first lines of the task's mail, read
-/// from Outlook when the task shows, with an optional short local AI summary above the body. Held in memory only: never
-/// stored, written to the database, a log or settings. Another task, or <see cref="Clear"/>, drops the displayed preview
+/// from Outlook when the task shows, with an optional short local AI summary above the body. The raw mail body is held in
+/// memory only and never persisted (no database, log or settings); the optional one-sentence local AI summary may be
+/// cached on the task as its mail gist. Another task, or <see cref="Clear"/>, drops the displayed preview
 /// and cancels any read or summary still on its way; <see cref="Dispose"/> clears the bounded in-memory summary cache too.
 /// </summary>
 public sealed class MailPreviewViewModel : Observable, IDisposable
@@ -49,9 +50,9 @@ public sealed class MailPreviewViewModel : Observable, IDisposable
     private bool _disposed;
     private readonly Action<Guid, string>? _onSummaryGenerated;
 
-    /// <param name="onSummaryGenerated">Called on the UI thread with a task and the model's fresh summary of its mail,
-    /// only when the mail shown is the task's original one (not a later mail of the thread): the caller caches it as the
-    /// task's mail gist. Not called for a summary taken from the in-memory cache.</param>
+    /// <param name="onSummaryGenerated">Called on the UI thread with a task and the model's summary of its mail, fresh or
+    /// from the in-memory cache (so each task of a multi-ask mail gets it), only when the mail shown is the task's original
+    /// received one (not a later mail of the thread, not a sent ask): the caller caches it as the task's mail gist.</param>
     public MailPreviewViewModel(string what, TimeProvider? clock = null, Action<Guid, string>? onSummaryGenerated = null)
     {
         _what = what;
@@ -196,6 +197,7 @@ public sealed class MailPreviewViewModel : Observable, IDisposable
             var summarizer = _summarizer;
             if (got is not null && summarizer is not null && TryGetCachedSummary(mailId, out var cached))
             {
+                KeepGist(taskId, cached);
                 _summary = cached;
                 RaiseAll();
                 return;
@@ -212,6 +214,7 @@ public sealed class MailPreviewViewModel : Observable, IDisposable
             return;
         if (TryGetCachedSummary(mailId, out var cached))
         {
+            KeepGist(taskId, cached);
             _summary = cached;
             _summaryNote = null;
             RaiseSummary();
@@ -268,11 +271,7 @@ public sealed class MailPreviewViewModel : Observable, IDisposable
                 {
                     var clean = raw.Trim();
                     CacheSummary(mailId, clean);
-                    if (!_isLatest)
-                    {
-                        try { _onSummaryGenerated?.Invoke(taskId, clean); }
-                        catch (Exception ex) { UiLog.Info($"{_what} preview summary: gist not kept ({ex.GetType().Name})"); }
-                    }
+                    KeepGist(taskId, clean);
                     _summary = clean;
                     _summaryNote = null;
                     RaiseSummary();
@@ -286,6 +285,13 @@ public sealed class MailPreviewViewModel : Observable, IDisposable
             }
             finally { IsSummarizing = false; }
         }
+    }
+
+    private void KeepGist(Guid taskId, string summary)
+    {
+        if (_isLatest || _isSent) return;
+        try { _onSummaryGenerated?.Invoke(taskId, summary); }
+        catch (Exception ex) { UiLog.Info($"{_what} preview summary: gist not kept ({ex.GetType().Name})"); }
     }
 
     /// <summary>Drops the preview held in memory and any read or summary still on its way.</summary>

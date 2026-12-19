@@ -647,9 +647,7 @@ public sealed class SettingsViewModel : Observable, IDisposable
 
     public const string OwnerNameLabel = "Your name";
     public const string OtherNamesLabel = "Other names people call you";
-    public const string OtherNamesPlaceholder = "e.g. Lex";
     public const string AddressesLabel = "Your mail addresses";
-    public const string AddressesPlaceholder = "e.g. alex.rivera@example.test";
 
     /// <summary>What the rule is, in the You tab's help line.</summary>
     public const string YouHelp = "Task skips mail where you're only on CC, unless it mentions you by name.";

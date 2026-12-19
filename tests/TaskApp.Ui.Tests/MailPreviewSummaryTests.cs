@@ -148,6 +148,47 @@ public sealed class MailPreviewSummaryTests : IDisposable
     }
 
     [Fact]
+    public async Task A_cached_summary_is_kept_as_the_gist_of_a_second_task_from_the_same_mail()
+    {
+        var summarizer = new FakeSummarizer((_, _, _, _) => Task.FromResult<string?>("Approve the vendor quote."));
+        _preview.Answers["MAIL1"] = Mail("Jordan Lee", LongBody);
+        var kept = new List<(Guid, string)>();
+
+        using var vm = new MailPreviewViewModel("test", _h.Clock, (id, summary) => kept.Add((id, summary)));
+        vm.UsePreview(_preview);
+        vm.UseSummarizer(summarizer);
+
+        var t1 = Guid.NewGuid();
+        var t2 = Guid.NewGuid();
+        vm.Load(t1, "MAIL1", "Vendor quote", isLatest: false);
+        await Until(() => vm.HasSummary);
+        vm.Load(t2, "MAIL1", "Vendor quote", isLatest: false);
+        await Until(() => vm.HasSummary);
+
+        Assert.Single(summarizer.Calls);
+        Assert.Equal([(t1, "Approve the vendor quote."), (t2, "Approve the vendor quote.")], kept);
+    }
+
+    [Fact]
+    public async Task A_sent_ask_never_keeps_a_gist()
+    {
+        var summarizer = new FakeSummarizer((_, _, _, _) => Task.FromResult<string?>("Asked for the vendor quote."));
+        _preview.Answers["MAIL1"] = Mail("Alex Rivera", LongBody);
+        var kept = new List<Guid>();
+
+        using var vm = new MailPreviewViewModel("test", _h.Clock, (id, _) => kept.Add(id));
+        vm.UsePreview(_preview);
+        vm.UseSummarizer(summarizer);
+
+        vm.Load(Guid.NewGuid(), "MAIL1", "Vendor quote", isLatest: false, isSent: true);
+        await Until(() => vm.HasSummary);
+        vm.Load(Guid.NewGuid(), "MAIL1", "Vendor quote", isLatest: false, isSent: true);
+        await Until(() => vm.HasSummary);
+
+        Assert.Empty(kept);
+    }
+
+    [Fact]
     public async Task TaskDetailViewModel_wires_summarizer_with_task_summary_fallback()
     {
         var task = _h.Add("Approve Q3 budget", sourceId: "MAIL1");

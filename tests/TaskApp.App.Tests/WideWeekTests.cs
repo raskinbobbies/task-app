@@ -145,9 +145,10 @@ public class WideWeekTests
         {
             ((UIElement)Keyboard.FocusedElement).MoveFocus(new TraversalRequest(FocusNavigationDirection.Next));
             var id = AutomationProperties.GetAutomationId((UIElement)Keyboard.FocusedElement);
-            order.Add(id.StartsWith("Week.Owed.") ? "owed" : id.StartsWith("Week.Done.") ? "done" : id);
+            order.Add(id == "Week.Done.SummarizeForCopilot" ? id : id.StartsWith("Week.Owed.") ? "owed" : id.StartsWith("Week.Done.") ? "done" : id);
         }
-        Assert.Equal(["done", "done", "done", "done", "done", "done", "Week.Day.20251209.More", "done", "owed", "owed", "owed", "Nav.Now", "Week.Earlier"], order);
+        // "Summarize for Copilot…" sits in the Done card's heading, before its days.
+        Assert.Equal(["Week.Done.SummarizeForCopilot", "done", "done", "done", "done", "done", "done", "Week.Day.20251209.More", "done", "owed", "owed", "owed", "Nav.Now", "Week.Earlier"], order);
 
         var more = t.Find<Button>("Week.Day.20251209.More");
         Assert.Equal("and 2 more, Tuesday 9 December", AutomationProperties.GetName(more));

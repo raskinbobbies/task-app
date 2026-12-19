@@ -122,6 +122,7 @@ public sealed class WeekViewModel : Observable
         EarlierCommand = new StepCommand(() => _ = StepAsync(1), () => CanGoEarlier);
         LaterCommand = new StepCommand(() => _ = StepAsync(-1), () => CanGoLater);
         HistoryCommand = new AsyncCommand(() => { HistoryRequested?.Invoke(); return Task.CompletedTask; });
+        SummarizeForCopilotCommand = new AsyncCommand(() => { SummarizeForCopilotRequested?.Invoke(); return Task.CompletedTask; });
         RetryCommand = new AsyncCommand(ReadAsync, () => HasStatus);
         CloseCommand = new AsyncCommand(() => { Closed?.Invoke(); return Task.CompletedTask; });
         OpenContactCommand = new AsyncCommand(p =>
@@ -148,9 +149,13 @@ public sealed class WeekViewModel : Observable
     /// <summary>"and N more" done tasks: the owner wants All tasks with done and dropped tasks shown.</summary>
     public event Action? HistoryRequested;
 
+    /// <summary>"Summarize for Copilot…" on the Done card: the App opens Export with done tasks of the last month as a Copilot prompt.</summary>
+    public event Action? SummarizeForCopilotRequested;
+
     public StepCommand EarlierCommand { get; }
     public StepCommand LaterCommand { get; }
     public AsyncCommand HistoryCommand { get; }
+    public AsyncCommand SummarizeForCopilotCommand { get; }
     public AsyncCommand RetryCommand { get; }
     public AsyncCommand CloseCommand { get; }
     public AsyncCommand OpenContactCommand { get; }

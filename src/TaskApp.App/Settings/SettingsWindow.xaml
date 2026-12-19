@@ -567,12 +567,12 @@
                     <TextBlock Style="{StaticResource Settings.Label}" Text="{x:Static vm:SettingsViewModel.OwnerNameLabel}"/>
                     <TextBox x:Name="OwnerNameBox" Text="{Binding OwnerName}" AutomationProperties.AutomationId="Settings.OwnerName" AutomationProperties.Name="Your name"/>
                     <TextBlock Style="{StaticResource Settings.Label}" Text="{x:Static vm:SettingsViewModel.OtherNamesLabel}"/>
-                    <ui:ChipBox x:Name="OtherNamesBox" DataContext="{Binding OtherNames}" Placeholder="{x:Static vm:SettingsViewModel.OtherNamesPlaceholder}"
+                    <ui:ChipBox x:Name="OtherNamesBox" DataContext="{Binding OtherNames}"
                                 AutomationProperties.AutomationId="Settings.OwnerAliases" AutomationProperties.Name="Other names people call you"/>
                     <TextBlock Style="{StaticResource Settings.Note}" Margin="0,6,0,0" Text="{Binding OtherNames.Notes}"
                                AutomationProperties.AutomationId="Settings.OwnerAliases.Note"/>
                     <TextBlock Style="{StaticResource Settings.Label}" Text="{x:Static vm:SettingsViewModel.AddressesLabel}"/>
-                    <ui:ChipBox x:Name="AddressesBox" DataContext="{Binding OwnAddresses}" Placeholder="{x:Static vm:SettingsViewModel.AddressesPlaceholder}"
+                    <ui:ChipBox x:Name="AddressesBox" DataContext="{Binding OwnAddresses}"
                                 AutomationProperties.AutomationId="Settings.OwnerAddresses" AutomationProperties.Name="Your mail addresses"/>
                     <TextBlock Style="{StaticResource Settings.Error}" Text="{Binding OwnAddresses.Problem, NotifyOnTargetUpdated=True}" Binding.TargetUpdated="OnAnnounce"
                                AutomationProperties.AutomationId="Settings.OwnerAddresses.Error"/>

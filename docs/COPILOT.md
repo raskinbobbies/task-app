@@ -462,6 +462,26 @@ The COM read gives the organiser and an attendee count, not the attendees' names
 Placement: the icon button ("Copy prep for Copilot", ToolTip "Prep for Copilot") sits at the right of the meeting row and opens
 the prompt under that row, read-only, with the Ghost **Copy for Copilot** below it; it copies nothing by itself. One row open at a time.
 
+### Summarize my done tasks
+
+**Summarize for Copilot…** on Week's Done card (or Settings > Export, Done tasks, format "Copilot summary prompt") copies
+a prompt that asks Copilot to summarize the owner's done tasks over a period: Last month (30 days), Last quarter (90),
+Last year (365) or All time, today included. `CopilotPrompts.DoneSummary` (Core) builds it; the text is not a fixed
+template, so it has no "(exact text)" block here.
+
+- One line per task, oldest first: `- YYYY-MM-DD | summary | for <requester> | <category> | <effort>`, the day being
+  when it was closed (or last touched, for old rows). Under it, the owner's notes and, with "Include updates", up to 3
+  updates (newest first), each cut to 200 characters.
+- The requester is the shown name (`TaskExport.RequesterName`), never an address; anything that looks like an email
+  address in task text becomes `[email]`.
+- The ask: group by theme, project or category; key deliverables, outcomes and impact; the main people; a concise
+  summary for a status update or review; use only the listed tasks and invent nothing.
+- Kept under 24,000 characters: past that the list stops and says how many tasks were left out, and the window says to
+  export Markdown for all of them. A period with no done tasks copies nothing.
+
+The window stays open after a copy, with a calm line saying how many tasks went in. As with every prompt here, Task only
+puts text on the clipboard; the owner pastes it into Copilot.
+
 ## PR plan
 
 | # | Branch | Scope | Model | Depends on |

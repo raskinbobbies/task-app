@@ -226,44 +226,53 @@ public sealed partial class OutlookMailOpener : IMailOpener
 
     /// <summary>
     /// STA thread only: the newest mail of <paramref name="item"/>'s thread, or <paramref name="item"/> itself when the
-    /// search finds none, fails or runs past <see cref="LatestSearchBudget"/>. A newer item found is handed back in
+    /// search finds none, fails (any non-fatal error) or runs past <see cref="LatestSearchBudget"/>. A newer item found is handed back in
     /// <paramref name="latestItem"/> for the caller to release. The caller's own timeout or cancel goes on to the caller.
     /// </summary>
     private object ResolveLatest(object ns, object item, string entryId, string label, CancellationToken cancellationToken, out object? latestItem)
     {
         latestItem = null;
-        LatestMatch latest;
-        using (var searchCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken))
+        try
         {
-            searchCts.CancelAfter(LatestSearchBudget);
-            try
+            LatestMatch latest;
+            using (var searchCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken))
             {
-                latest = FindLatestEntryId(ns, item, searchCts.Token);
-                // The last COM call may have outlasted the budget and returned empty without a checkpoint.
-                if (!cancellationToken.IsCancellationRequested) searchCts.Token.ThrowIfCancellationRequested();
+                searchCts.CancelAfter(LatestSearchBudget);
+                try
+                {
+                    latest = FindLatestEntryId(ns, item, searchCts.Token);
+                    // The last COM call may have outlasted the budget and returned empty without a checkpoint.
+                    if (!cancellationToken.IsCancellationRequested) searchCts.Token.ThrowIfCancellationRequested();
+                }
+                // Only the search ran out: use the task's own mail.
+                catch (OperationCanceledException) when (searchCts.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
+                {
+                    Log($"{label}: search over budget fallback=True");
+                    return item;
+                }
             }
-            // Only the search ran out: use the task's own mail.
-            catch (OperationCanceledException) when (searchCts.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
+            var target = item;
+            var fellBack = false;
+            if (!string.IsNullOrEmpty(latest.EntryId) && !string.Equals(latest.EntryId, entryId, StringComparison.OrdinalIgnoreCase))
             {
-                Log($"{label}: search over budget fallback=True");
-                return item;
+                latestItem = TryGetItem(ns, latest.EntryId, latest.StoreId);
+                if (latestItem is not null) target = latestItem;
+                else fellBack = true;
             }
-        }
-        var target = item;
-        var fellBack = false;
-        if (!string.IsNullOrEmpty(latest.EntryId) && !string.Equals(latest.EntryId, entryId, StringComparison.OrdinalIgnoreCase))
-        {
-            latestItem = TryGetItem(ns, latest.EntryId, latest.StoreId);
-            if (latestItem is not null) target = latestItem;
-            else fellBack = true;
-        }
-        else if (string.IsNullOrEmpty(latest.EntryId))
-        {
-            fellBack = true;
-        }
+            else if (string.IsNullOrEmpty(latest.EntryId))
+            {
+                fellBack = true;
+            }
 
-        Log($"{label}: rows={latest.RowCount} switched={target != item} fallback={fellBack}");
-        return target;
+            Log($"{label}: rows={latest.RowCount} switched={target != item} fallback={fellBack}");
+            return target;
+        }
+        // The task's own mail is the one "Open in Outlook" already shows.
+        catch (Exception e) when (!Com.IsFatal(e) && e is not OperationCanceledException)
+        {
+            Log($"{label}: resolve latest failed ({e.GetType().Name} 0x{e.HResult:X8}), falling back to task mail");
+            return item;
+        }
     }
 
     /// <summary>
