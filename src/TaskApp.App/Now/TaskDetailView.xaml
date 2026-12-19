@@ -394,6 +394,7 @@
                 <TextBlock Style="{StaticResource Text.Title}" Text="{Binding Summary}" AutomationProperties.HeadingLevel="Level1"
                            AutomationProperties.AutomationId="Detail.Summary" TextWrapping="Wrap" Margin="0,4,0,0"/>
                 <TextBlock Style="{StaticResource Text.Muted}" Text="{Binding Meta}" Margin="0,4,0,0" AutomationProperties.AutomationId="Detail.Meta"/>
+                <local:MailSummaryStrip x:Name="SummaryStrip" DataContext="{Binding Preview}" Margin="0,10,0,0"/>
 
                 <!-- Failed load: a plain line and Try again; the rest of the page has nothing to show. -->
                 <StackPanel Margin="0,12,0,0" Visibility="{Binding HasError, Converter={StaticResource Show}}">
@@ -533,7 +534,7 @@
                     </StackPanel>
 
                     <!-- The live start of the task's mail (or the ask a waiting task sent), in memory only. -->
-                    <local:MailPreviewCard x:Name="PreviewCard" DataContext="{Binding Preview}" Margin="0,16,0,0"/>
+                    <local:MailPreviewCard x:Name="PreviewCard" DataContext="{Binding Preview}" ShowSummary="False" Margin="0,16,0,0"/>
 
                     <!-- The comment box: the one place to write. Add stays cleanly aligned underneath (Ask Copilot lives on the action bar). -->
                     <TextBlock Style="{StaticResource Text.Section}" Text="Update" Margin="2,10,0,8" AutomationProperties.HeadingLevel="Level2"/>

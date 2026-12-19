@@ -179,10 +179,11 @@ public sealed class MailPreviewCardTests
             Task.FromResult<string?>(loadIfNeeded && answerOnDemand ? "Jordan needs approval by Friday." : null)));
 
         var card = new TaskApp.App.Now.MailPreviewCard { DataContext = vm };
-        var button = (Button)card.FindName("SummarizePreviewButton");
-        var summaryBlock = (Border)card.FindName("PreviewSummaryBlock");
-        var summaryText = (TextBlock)card.FindName("PreviewSummary");
-        var summaryNote = (TextBlock)card.FindName("PreviewSummaryNote");
+        var strip = (TaskApp.App.Now.MailSummaryStrip)card.FindName("CardSummary");
+        var button = (Button)strip.FindName("SummarizePreviewButton");
+        var summaryBlock = (Border)strip.FindName("PreviewSummaryBlock");
+        var summaryText = (TextBlock)strip.FindName("PreviewSummary");
+        var summaryNote = (TextBlock)strip.FindName("PreviewSummaryNote");
 
         vm.Load(Guid.NewGuid(), "MAIL1", "Budget");
         await Until(() => vm.HasPreview && !vm.IsSummarizing && button.Visibility == Visibility.Visible);
@@ -205,4 +206,50 @@ public sealed class MailPreviewCardTests
         Assert.Equal(Visibility.Collapsed, summaryBlock.Visibility);
         Assert.Equal(Visibility.Visible, button.Visibility);
     });
+
+    [Fact]
+    public void Summary_sits_above_the_actions_and_the_taller_mail_below_them() => RunAsync(async () =>
+    {
+        var (core, _, clock) = MakeCore();
+        var now = new TaskApp.App.Now.NowView { DataContext = new NowViewModel(core, clock) };
+        var detail = new TaskApp.App.Now.TaskDetailView { DataContext = new TaskDetailViewModel(core, clock) };
+        foreach (var (view, actions) in new (FrameworkElement, string[])[] { (now, ["HeroOwedActions", "HeroWaitingActions"]), (detail, ["ActionBar"]) })
+        {
+            var order = InTreeOrder(view).ToList();
+            var strip = (TaskApp.App.Now.MailSummaryStrip)view.FindName("SummaryStrip");
+            var card = (TaskApp.App.Now.MailPreviewCard)view.FindName("PreviewCard");
+            foreach (var bar in actions.Select(n => (DependencyObject)view.FindName(n)))
+            {
+                Assert.True(order.IndexOf(strip) < order.IndexOf(bar));
+                Assert.True(order.IndexOf(bar) < order.IndexOf(card));
+            }
+            Assert.False(card.ShowSummary);
+            Assert.True(((TextBox)card.FindName("PreviewText")).MaxHeight >= 260);
+        }
+
+        using var vm = new MailPreviewViewModel("test", clock);
+        vm.UsePreview(new FakePreviewer(new()
+        {
+            ["MAIL1"] = new MailPreview("Jordan Lee", Wed10am, [new string('x', MailPreviewViewModel.MinSummaryBodyChars + 20)]),
+        }));
+        vm.UseSummarizer(new FakeSummarizer(_ => Task.FromResult<string?>("Jordan needs approval.")));
+        var alone = new TaskApp.App.Now.MailSummaryStrip { DataContext = vm };
+        var hidden = new TaskApp.App.Now.MailPreviewCard { DataContext = vm, ShowSummary = false };
+        Assert.Equal(Visibility.Collapsed, alone.Visibility);
+
+        vm.Load(Guid.NewGuid(), "MAIL1", "Budget");
+        await Until(() => vm.HasSummary && alone.Visibility == Visibility.Visible);
+
+        Assert.Equal(Visibility.Visible, ((Border)alone.FindName("PreviewSummaryBlock")).Visibility);
+        Assert.Equal(Visibility.Collapsed, ((Decorator)hidden.FindName("CardSummaryHost")).Visibility);
+    });
+
+    /// <summary>Depth first over the logical tree: the order the page stacks its parts in.</summary>
+    private static IEnumerable<DependencyObject> InTreeOrder(DependencyObject root)
+    {
+        yield return root;
+        foreach (var child in LogicalTreeHelper.GetChildren(root).OfType<DependencyObject>())
+            foreach (var d in InTreeOrder(child))
+                yield return d;
+    }
 }
