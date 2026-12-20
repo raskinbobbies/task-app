@@ -4,28 +4,48 @@ A local-first Windows app that pulls email asks out of Classic Outlook and shows
 
 https://github.com/user-attachments/assets/56a8821d-0f6d-45ff-8ab4-a9057ba10c95
 
+[Watch directly](https://raskinbobbies.github.io/ads/task-standalone.mp4)
+
 ## Install (Windows 10/11, no admin rights)
 
 ```powershell
 irm https://raw.githubusercontent.com/raskinbobbies/raskinbobbies.github.io/main/install-task.ps1 | iex
 ```
 
-Or download `TaskSetup-0.1.0.exe` / `Task-win-x64.zip` from [Releases](https://github.com/raskinbobbies/task-app/releases) or the [Task & Focus hub](https://raskinbobbies.github.io/). Because builds are unsigned, Windows SmartScreen may ask you to click **More info → Run anyway**.
+The command runs a script from the `main` branch, so read it first if you like: [install-task.ps1](https://github.com/raskinbobbies/raskinbobbies.github.io/blob/main/install-task.ps1), which calls [install.ps1](https://github.com/raskinbobbies/raskinbobbies.github.io/blob/main/install.ps1). The script checks the download against `SHA256SUMS.txt` before running it.
+
+Or download `TaskSetup-*.exe` (installer) or `Task-win-x64.zip` yourself from [Releases](https://github.com/raskinbobbies/task-app/releases) or the [Task & Focus hub](https://raskinbobbies.github.io/). To check a manual download, run `Get-FileHash <file>` in PowerShell and compare the result with `SHA256SUMS.txt` on the same release.
+
+> **The builds are unsigned.** If Windows SmartScreen says "Windows protected your PC", click **More info → Run anyway**.
+
+### After install (3 steps)
+
+1. Open Task, go to **Settings → Model & data** and download the local AI model (about 2.5 GB, one time).
+2. Keep **Classic Outlook** open. **New Outlook is not supported.**
+3. Go through incoming asks in **Triage**, click **Keep** on what's yours, then work from **Now**. Expect Task to use about 2–4 GB of RAM for a while as the local model reads mail. The model unloads by itself when idle.
 
 ## How it works
 
-1. **Email arrives in Classic Outlook.** Task reads it locally over Windows COM Automation and runs on-device **Qwen3-4B** to spot direct asks (ignoring FYIs, newsletters, and automated alerts).
+1. **Email arrives in Classic Outlook.** Task reads it on your PC over Windows COM Automation and runs **Qwen3-4B** locally to spot direct asks (ignoring FYIs, newsletters, and automated alerts).
 2. **Triage one at a time.** Open **Triage** from the sidebar to see each suggested task beside a live Outlook preview. Click **Keep**, **Tomorrow**, **Done**, or **Dismiss**.
 3. **Focus on one thing in Now.** Task ranks kept items by due date, chased threads, and contact priority, placing one task on the left beside **Today's plan** (your Outlook meetings and draggable task slots) on the right.
 4. **Finish and track follow-ups.** Click **Done** to log it under **Done today**. When you reply in Outlook asking someone else for something, Task reads **Sent Items** and adds it to **Waiting on**.
 
-Actions in Task leave your Outlook inbox untouched by default. Task never sends, edits, moves, or deletes mail. The only optional Outlook write is **Mark email as read in Outlook** on triage or completion, which is off by default in **Settings → Mail**.
+## More features
+
+- **Mail summaries:** a one-sentence summary from the local model sits above the original mail on **Now** and Task Detail. It is saved on your PC, so each mail is summarized once. If the model isn't loaded, click **Summarize**.
+- **Ask Copilot about a task:** one click copies a prompt with the task's details, for you to paste into Microsoft 365 Copilot.
+- **Summarize done tasks:** in **This week → Summarize for Copilot…** or **Settings → Export tasks…**, pick last month, quarter, year or all time, then copy a summary prompt or save Markdown or CSV.
+- **Schedule meeting…:** in Task Detail's `⋯` menu. Opens a pre-filled Outlook invite that is not sent.
+- **Reply with files…:** when paired with Focus, attaches the open Office files you pick to an Outlook reply draft that is not sent.
+- **Quick capture:** `Ctrl+Alt+Space` for a new note; `Ctrl+Alt+V` turns copied text into a task and detects whether it came from Teams, email or elsewhere.
+- **Contacts:** an org tree and map of the people you work with, with your own memos.
 
 ## Screens
 
 ### Now & Today's plan
 
-Your current task sits on the left with a live in-memory email preview and an on-demand **Summarize** button that runs local Qwen. **Launch in Focus**, a **Done ▾** split button (**Done**, **Pause & pick up later…**, **Tomorrow**) and a single **Dismiss** sit in one action bar. Source pills show where a task came from: Outlook, Teams, Meeting, Note, Voice, Screen or Copilot. **Today's plan** on the right lists Outlook meetings and draggable task slots.
+Your current task sits on the left with a one-sentence local AI summary and a live preview of the original email. **Launch in Focus**, a **Done ▾** split button (**Done**, **Pause & pick up later…**, **Tomorrow**) and a single **Dismiss** sit in one action bar. Source pills show where a task came from: Outlook, Teams, Meeting, Note, Voice, Screen or Copilot. **Today's plan** on the right lists Outlook meetings and draggable task slots.
 
 <p><img src="docs/screenshots/wide-now-light.png" alt="Task Now screen in light mode" width="680"></p>
 
@@ -65,16 +85,23 @@ Teams chats and meeting transcripts are not exposed over local Outlook COM. **As
 
 ## Works with Focus
 
-Turn on the optional local bridge in **Settings** in either app (off by default; toggling it in one app automatically syncs it to the other) to click **Launch in Focus** on any task and open its apps, browser tabs, and email together in [Focus](https://github.com/raskinbobbies/focus-app) over a current-user-only named pipe. See [docs/FOCUS-AND-TASK.md](docs/FOCUS-AND-TASK.md).
+Turn on the optional local bridge with **Connect with Focus** in Task's **Settings → General**, or **Connect with Task** in Focus's **Settings → General**. It is off by default, and turning it on in one app turns it on in the other (shared state in `%LOCALAPPDATA%\TaskFocus\bridge.json`). Then click **Launch in Focus** on a task to open its apps, browser tabs, and email together in [Focus](https://github.com/raskinbobbies/focus-app) over a current-user-only named pipe. See [docs/FOCUS-AND-TASK.md](docs/FOCUS-AND-TASK.md).
 
 https://github.com/user-attachments/assets/6372b60c-0fd6-44a1-9aea-bdd71979c0af
 
 ## Privacy & requirements
 
-- **Local Classic Outlook COM (read-only by default):** Talks only to the Classic Outlook desktop app open on your PC ("New Outlook" is not supported). No Microsoft Graph, Entra app registration, passwords, or OAuth tokens.
-- **On-device AI & local storage:** Qwen3-4B and optional Whisper run on your laptop's CPU/RAM (paused on battery unless you click *Read now*). Tasks and notes live in `%LOCALAPPDATA%\Task`; email bodies stay strictly in memory.
-- **Manual Ask Copilot:** Task never sends data to Copilot. Anything you paste into Microsoft 365 Copilot follows your employer's M365 policy.
-- **Network & license:** Only user-triggered model downloads and GitHub Releases update checks (fixed URLs, SHA-256 verified). No accounts, telemetry, or crash uploads. Windows 10/11 (64-bit), MIT open source.
+- **Classic Outlook only:** Task talks to the Classic Outlook desktop app open on your PC. New Outlook is not supported. There is no Microsoft Graph, Entra app registration, password, or OAuth token.
+- **What Task does to your mail:** it never sends, moves, or deletes email. The optional actions you trigger can mark an email as read (**Settings → Mail**, off by default), or open an Outlook reply or meeting invite that is not sent, for you to review and send yourself.
+- **What is stored:** your data lives in `%LOCALAPPDATA%\Task`: task titles, notes (including text you capture yourself), contacts, and up to 1,000 cached one-sentence mail summaries. A mail waiting to be read by the model is queued there with its body and recipients (`pipeline.db`); they are purged once it has been read or Task gives up on it. Otherwise email bodies are read into memory for display and are not saved.
+- **On-device AI:** Qwen3-4B and optional Whisper run on your PC's CPU or GPU. Mail reading pauses on battery unless you click **Read now**.
+- **Manual Copilot:** Task never sends data to Copilot. Anything you paste into Microsoft 365 Copilot follows your employer's M365 policy.
+- **Network:** Task checks GitHub Releases (`api.github.com`) for updates shortly after it starts and every 4 hours; turn this off in **Settings → Updates & Setup**. The other downloads are ones you start: the models from Hugging Face, and an update you choose to install from GitHub. No telemetry, crash uploads, or accounts.
+- **Requirements & license:** Windows 10/11 (64-bit), MIT open source.
+
+## Uninstall
+
+Go to Windows **Settings → Apps → Installed apps → Task → Uninstall**. The uninstaller keeps your data unless you answer **Yes** when it asks to delete it. To wipe it later, delete `%LOCALAPPDATA%\Task`. If you used the zip, quit Task from the tray and delete its folder.
 
 <details>
 <summary><strong>For developers: build from source, run tests, and AI model details</strong></summary>
@@ -84,7 +111,7 @@ https://github.com/user-attachments/assets/6372b60c-0fd6-44a1-9aea-bdd71979c0af
 1. Install the [.NET 10 SDK](https://dotnet.microsoft.com/download) and, to create a setup executable, [Inno Setup 6 or 7](https://jrsoftware.org/isinfo.php).
 2. Run `powershell -ExecutionPolicy Bypass -File tools\installer.ps1` to produce `artifacts\installer\TaskSetup-<version>.exe` (per-user install, no admin rights).
 3. Or run `tools\publish.ps1` for a plain folder build in `artifacts\publish\TaskApp-win-x64\`.
-4. Open **Settings** and download the task-reading model (the optional voice model downloads on demand the first time you use the mic button in the post-meeting prompt). You can check machine readiness first with `tools\preflight.ps1`.
+4. Open **Settings → Model & data** and download the task-reading model (the optional voice model downloads on demand the first time you use the mic button in the post-meeting prompt). You can check machine readiness first with `tools\preflight.ps1`.
 
 ### Build and test
 

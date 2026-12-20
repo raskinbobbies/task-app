@@ -1,7 +1,8 @@
 # The model file
 
-Task runs a local GGUF model inside the app. Downloading it is the product's only network call, made once and only
-when the owner asks. Work data is never sent anywhere.
+Task runs a local GGUF model inside the app. It is downloaded once, and only when the owner asks. The app's other
+network use is the update check against GitHub Releases (below) and downloading an update the owner chooses to
+install. Work data is never sent anywhere.
 
 ## The file
 
@@ -27,6 +28,9 @@ HTTPS (443) only, outbound, GET requests:
 |---|---|
 | `huggingface.co` | The download URL. It answers with a redirect to the CDN. |
 | `*.hf.co` | Hugging Face's CDN, which serves the file. On 2026-12-10 the redirect went to `us.aws.cdn.hf.co`; the host depends on region and can change (older files use `cdn-lfs*.hf.co`, `cas-bridge.xethub.hf.co`), so allow the wildcard. |
+| `api.github.com` | Update check: shortly after start and every 4 hours. Turn it off in **Settings → Updates & Setup**. |
+| `github.com` | Update download, only when the owner installs an update. |
+| `objects.githubusercontent.com`, `release-assets.githubusercontent.com` | Where GitHub redirects the update download. |
 
 The app uses the Windows system proxy (the same settings as Edge, including PAC files and auto-detect). If the proxy
 asks for a login, it answers with the signed-in Windows account; those credentials go to the proxy only, not to
