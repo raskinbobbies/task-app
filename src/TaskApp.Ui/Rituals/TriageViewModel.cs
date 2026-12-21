@@ -11,7 +11,7 @@ public enum TriageDecision { Keep, Snooze, Dismiss, NotForMe, Done }
 /// chore; the rest wait for tomorrow unless the owner chooses to keep going. Items that arrive mid-triage are appended.
 /// The finished screen stays until the owner closes it, so the last decision can still be undone.
 /// </summary>
-public sealed class TriageViewModel : Observable, IDisposable
+public sealed partial class TriageViewModel : Observable, IDisposable
 {
     public const int SittingSize = 5;
 
@@ -63,6 +63,7 @@ public sealed class TriageViewModel : Observable, IDisposable
         OpenInOutlookCommand = new AsyncCommand(OpenInOutlook, () => !_busy && CanOpenInOutlook);
         OpenLatestInThreadCommand = new AsyncCommand(OpenLatestInThread, () => !_busy && CanOpenInOutlook);
         DoneCommand = new AsyncCommand(() => Gated(() => Decide(TriageDecision.Done)), () => !_busy && HasCurrent);
+        UndoCheckedReadCommand = new AsyncCommand(UndoCheckedReadAsync, () => CanUndoChecked && !_checkedBusy);
         RefreshCommand = new AsyncCommand(() => Gated(RefreshAsync), () => !_busy);
     }
 
@@ -121,6 +122,7 @@ public sealed class TriageViewModel : Observable, IDisposable
     public AsyncCommand DoneCommand { get; }
 
     /// <summary>Reloads the triage queue.</summary>
+    public AsyncCommand UndoCheckedReadCommand { get; }
     public AsyncCommand RefreshCommand { get; }
 
     private bool Remaining => _pos < _items.Count;
@@ -263,6 +265,15 @@ public sealed class TriageViewModel : Observable, IDisposable
     public async Task StartAsync()
     {
         Interlocked.Increment(ref _refreshGeneration);
+        _checkedSession++;
+        _markedRead = null;
+        Raise(nameof(CanUndoChecked));
+        Raise(nameof(CheckedReadNotice));
+        _checkedOverride = null;
+        _checkedNotice = null;
+        Raise(nameof(CheckedNotice));
+        Raise(nameof(HasCheckedNotice));
+        FilteredExpanded = false;
         _items.Clear();
         _undo.Clear();
         _pos = _sittingStart = 0;
@@ -277,18 +288,26 @@ public sealed class TriageViewModel : Observable, IDisposable
         var generation = Interlocked.Increment(ref _refreshGeneration);
         try
         {
-            var (queue, openCount, waitingCount) = await _core.RunAsync(s =>
+            var (queue, openCount, waitingCount, emails) = await _core.RunAsync(s =>
             {
+                IReadOnlyList<CheckedEmail> checkedEmails;
+                try { checkedEmails = s.ListCheckedEmails(); }
+                catch (Exception e) when (e is not (OutOfMemoryException or StackOverflowException or AccessViolationException))
+                {
+                    LogCheckedError(e);
+                    checkedEmails = [];
+                }
                 var q = s.TriageQueue();
                 var active = s.RankActive(false);
                 var waiting = s.RankWaiting().Count + active.Count(r => r.Item.Progress == TaskProgress.Waiting);
-                return (q, active.Count, waiting);
+                return (q, active.Count, waiting, checkedEmails);
             });
             if (generation != _refreshGeneration) return;
             var known = _items.Select(i => i.Id).ToHashSet();
             _items.AddRange(queue.Where(i => !known.Contains(i.Id)));
             _openTaskCount = openCount;
             _waitingTaskCount = waitingCount;
+            SetCheckedEmails(emails);
             _loaded = true;
             if (_retry == RefreshAsync) Fail(null, null);
         }
@@ -324,6 +343,7 @@ public sealed class TriageViewModel : Observable, IDisposable
             });
             _undo.Push(before);
             _pos++;
+            if (!Remaining) _checkedOverride = null;
             _mail.Clear(); // the body belongs to the card that was decided, not the next one
             Fail(null, null);
             TaskMail.MarkReadBestEffort(_readMarker, _markReadEnabled, before, "triage");
@@ -506,7 +526,7 @@ public sealed class TriageViewModel : Observable, IDisposable
         StartPreview(fresh, requester ?? fresh?.Requester);
         foreach (var name in new[] { nameof(MailSubject), nameof(HasMailSubject), nameof(CanOpenInOutlook), nameof(ReplyText), nameof(HasReply),
                      nameof(IsAskedAgain), nameof(AskedAgainSpoken), nameof(Current),
-                     nameof(HasCurrent), nameof(RemainingCount), nameof(IsPaused), nameof(IsFinished),
+                     nameof(CheckedExpanded), nameof(HasCurrent), nameof(RemainingCount), nameof(IsPaused), nameof(IsFinished),
                      nameof(IsEmpty), nameof(ShowEmptyState), nameof(ShowCenteredEmpty), nameof(ShowCenteredPaused), nameof(IsCenteredState),
                      nameof(EmptyStateTitle), nameof(ShowPair), nameof(OpenTaskCount), nameof(WaitingTaskCount), nameof(EmptyStatusText),
                      nameof(ShowsStopHint), nameof(KeyHint), nameof(Summary), nameof(Meta), nameof(ProgressText),

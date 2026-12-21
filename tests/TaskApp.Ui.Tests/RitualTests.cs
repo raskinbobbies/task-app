@@ -8,6 +8,233 @@ public class TriageViewModelTests : IDisposable
     private readonly Harness _h = new();
     private TriageViewModel Vm() => new(_h.Core);
 
+    private sealed class Marker : IMailReadMarker
+    {
+        public MailReadStatus Status = MailReadStatus.Ok;
+        public IReadOnlyList<string> Read = [];
+        public IReadOnlyList<string>? Unread;
+        public MailReadResult? Result;
+        public TaskCompletionSource? Gate;
+
+        public Task MarkReadAsync(IReadOnlyList<string> ids, CancellationToken ct) => throw new NotSupportedException();
+
+        public async Task<MailReadResult> MarkReadWithResultAsync(IReadOnlyList<string> ids, CancellationToken ct)
+        {
+            Read = ids;
+            if (Gate is not null) await Gate.Task;
+            return Result ?? (Status == MailReadStatus.Ok
+                ? new(Status, ids.Where(id => id == "a").ToArray(), ids.Where(id => id != "a").ToArray(), [], [])
+                : new(Status, [], [], [], ids));
+        }
+
+        public Task<MailReadResult> MarkUnreadAsync(IReadOnlyList<string> ids, CancellationToken ct)
+        {
+            Unread = ids;
+            return Task.FromResult(Result ?? (Status == MailReadStatus.Ok
+                ? new MailReadResult(Status, ids, [], [], []) : new(Status, [], [], [], ids)));
+        }
+    }
+
+    [Fact]
+    public async Task Mixed_results_resolve_missing_keep_failures_and_finish_missing_undo()
+    {
+        SeedChecked();
+        using var vm = Vm();
+        var marker = new Marker { Result = new(MailReadStatus.Unavailable, ["a"], [], ["b"], ["c"]) };
+        vm.UseMailReadMarker(marker);
+        await vm.StartAsync();
+        await vm.MarkCheckedReadAsync(vm.NoTaskEmails.Concat(vm.FilteredEmails));
+        Assert.True(vm.CanUndoChecked);
+        Assert.Equal("1 couldn't be found. 1 couldn't be reached.", vm.CheckedNotice);
+        Assert.Equal("c", Assert.Single(_h.Service.ListCheckedEmails()).MailId);
+        marker.Result = new(MailReadStatus.Ok, [], [], ["a"], []);
+        await vm.UndoCheckedReadAsync();
+        Assert.False(vm.CanUndoChecked);
+        Assert.Equal("c", Assert.Single(_h.Service.ListCheckedEmails()).MailId);
+    }
+
+    [Fact]
+    public async Task Bad_checked_data_does_not_break_the_card()
+    {
+        var path = Path.GetTempFileName();
+        try
+        {
+            using var store = TaskStore.Open(path);
+            var service = new TaskService(store, new CoreOptions(), _h.Clock);
+            store.Save(_h.Add("Ask", TaskState.New));
+            using var db = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={path};Pooling=False");
+            db.Open();
+            using var cmd = db.CreateCommand();
+            cmd.CommandText = "DROP TABLE checked_emails";
+            cmd.ExecuteNonQuery();
+            using var vm = new TriageViewModel(new CoreGateway(service));
+            await vm.StartAsync();
+            Assert.True(vm.HasCurrent);
+            Assert.False(vm.HasStatus);
+        }
+        finally { File.Delete(path); }
+    }
+
+    [Fact]
+    public async Task Partial_undo_retries_only_failed_ids_and_a_new_sitting_clears_undo()
+    {
+        SeedChecked();
+        using var vm = Vm();
+        Assert.False(vm.CheckedExpanded);
+        var marker = new Marker { Result = new(MailReadStatus.Ok, ["a", "b", "c"], [], [], []) };
+        vm.UseMailReadMarker(marker);
+        await vm.StartAsync();
+        await vm.MarkCheckedReadAsync(vm.NoTaskEmails.Concat(vm.FilteredEmails));
+        marker.Result = new(MailReadStatus.Unavailable, ["a"], [], ["b"], ["c"]);
+        await vm.UndoCheckedReadAsync();
+        Assert.Equal(["a", "c"], _h.Service.ListCheckedEmails().Select(row => row.MailId));
+        marker.Result = new(MailReadStatus.NotRunning, [], [], [], ["c"]);
+        await vm.UndoCheckedReadAsync();
+        Assert.Equal(["c"], marker.Unread);
+        Assert.True(vm.CanUndoChecked);
+        await vm.StartAsync();
+        Assert.False(vm.CanUndoChecked);
+        Assert.Null(vm.CheckedReadNotice);
+    }
+
+    private void SeedChecked()
+    {
+        _h.Service.RecordCheckedEmail("a", "A", "a@example.test", "FYI", Harness.Wed10am.AddMinutes(-14), CheckedEmailKind.NoTask, false);
+        _h.Service.RecordCheckedEmail("b", "B", null, "Note", Harness.Wed10am.AddHours(-2), CheckedEmailKind.NoTask, false);
+        _h.Service.RecordCheckedEmail("c", "C", "", "News", Harness.Wed10am.AddDays(-2), CheckedEmailKind.Filtered, false);
+    }
+
+    [Fact]
+    public async Task Checked_groups_refresh_without_adding_to_remaining_or_resetting_a_manual_toggle()
+    {
+        _h.Add("Ask", TaskState.New);
+        using var vm = Vm();
+        await vm.StartAsync();
+        Assert.False(vm.HasCheckedEmails);
+        SeedChecked();
+        await vm.RefreshAsync();
+        Assert.Equal(1, vm.RemainingCount);
+        Assert.False(vm.CheckedExpanded);
+        Assert.False(vm.FilteredExpanded);
+        Assert.Equal(["14m", "2h"], vm.NoTaskEmails.Select(r => r.Age));
+        Assert.True(vm.NoTaskEmails[0].HasAddress);
+        Assert.False(vm.NoTaskEmails[1].HasAddress);
+        Assert.Equal("2d", Assert.Single(vm.FilteredEmails).Age);
+        vm.CheckedExpanded = true;
+        await vm.RefreshAsync();
+        Assert.True(vm.CheckedExpanded);
+        vm.CheckedExpanded = false;
+        await vm.KeepCommand.ExecuteAsync();
+        Assert.True(vm.CheckedExpanded);
+        Assert.Equal(0, vm.RemainingCount);
+        vm.CheckedExpanded = false;
+        vm.FilteredExpanded = true;
+        await vm.RefreshAsync();
+        Assert.False(vm.CheckedExpanded);
+        await vm.StartAsync();
+        Assert.True(vm.CheckedExpanded);
+        Assert.False(vm.FilteredExpanded);
+    }
+
+    [Theory]
+    [InlineData("a")]
+    [InlineData("ab")]
+    [InlineData("c")]
+    [InlineData("abc")]
+    public async Task Explicit_read_ignores_automatic_setting_and_undo_only_changes_Outlook_where_needed(string selection)
+    {
+        SeedChecked();
+        using var vm = Vm();
+        var marker = new Marker();
+        vm.UseMailReadMarker(marker, () => false);
+        await vm.StartAsync();
+        await vm.MarkCheckedReadAsync(selection switch
+        {
+            "a" => [vm.NoTaskEmails[0]],
+            "ab" => vm.NoTaskEmails,
+            "c" => vm.FilteredEmails,
+            _ => vm.NoTaskEmails.Concat(vm.FilteredEmails)
+        });
+        Assert.Equal(selection, string.Concat(marker.Read));
+        Assert.Equal(3 - selection.Length, vm.CheckedCount);
+        Assert.Equal(selection.Length < 3, vm.HasCheckedEmails);
+        Assert.True(vm.CanUndoChecked);
+        Assert.Equal(selection.Length == 1 ? "Marked read in Outlook" : $"Marked {selection.Length} emails read in Outlook", vm.CheckedReadNotice);
+        await vm.UndoCheckedReadAsync();
+        Assert.Equal(3, vm.CheckedCount);
+        Assert.False(vm.HasCheckedNotice);
+        if (selection == "c") Assert.Null(marker.Unread);
+        else Assert.Equal("a", Assert.Single(marker.Unread!));
+    }
+
+    [Fact]
+    public async Task Undo_restores_local_rows_even_if_Outlook_closes_and_allows_retry()
+    {
+        SeedChecked();
+        using var vm = Vm();
+        var marker = new Marker();
+        vm.UseMailReadMarker(marker);
+        await vm.StartAsync();
+        await vm.MarkCheckedReadAsync(vm.NoTaskEmails);
+        await vm.PromoteCheckedAsync(Assert.Single(vm.FilteredEmails));
+        Assert.Equal("Added to your tasks", vm.CheckedNotice);
+        Assert.Equal("Marked 2 emails read in Outlook", vm.CheckedReadNotice);
+        marker.Status = MailReadStatus.NotRunning;
+        await vm.UndoCheckedReadAsync();
+        Assert.Equal(2, vm.CheckedCount);
+        Assert.True(vm.CanUndoChecked);
+        Assert.Equal("Restored here. Couldn't mark unread in Outlook.", vm.CheckedNotice);
+        marker.Status = MailReadStatus.Ok;
+        await vm.UndoCheckedReadAsync();
+        Assert.False(vm.CanUndoChecked);
+        Assert.Null(vm.CheckedReadNotice);
+    }
+
+    [Theory]
+    [InlineData(MailReadStatus.NotRunning, "Open Classic Outlook to mark emails as read.")]
+    [InlineData(MailReadStatus.Unavailable, "Couldn't reach Outlook right now.")]
+    public async Task Failed_or_overlapping_reads_leave_the_list_alone(MailReadStatus status, string notice)
+    {
+        SeedChecked();
+        using var vm = Vm();
+        var marker = new Marker { Status = status, Gate = new() };
+        vm.UseMailReadMarker(marker);
+        await vm.StartAsync();
+        var pending = vm.MarkCheckedReadAsync(vm.FilteredEmails);
+        Assert.False(vm.CheckedActionsEnabled);
+        await vm.MarkCheckedReadAsync(vm.NoTaskEmails);
+        marker.Gate.SetResult();
+        await pending;
+        Assert.Equal("c", Assert.Single(marker.Read));
+        Assert.Equal(notice, vm.CheckedNotice);
+        Assert.False(vm.CanUndoChecked);
+        Assert.Equal(3, _h.Service.ListCheckedEmails().Count);
+    }
+
+    [Fact]
+    public async Task Opening_is_explicit_and_promotion_refreshes_tasks_without_adding_to_triage()
+    {
+        SeedChecked();
+        using var vm = Vm();
+        var opener = new FakeMailOpener { Result = MailOpenResult.NotRunning };
+        vm.UseMail(null, opener);
+        await vm.StartAsync();
+        Assert.Empty(opener.Opened);
+        var row = vm.NoTaskEmails[0];
+        await vm.OpenCheckedAsync(row);
+        Assert.Equal("a", Assert.Single(opener.Opened));
+        Assert.Equal("Outlook isn't running.", vm.CheckedNotice);
+        Assert.Equal(3, vm.CheckedCount);
+        var changed = 0;
+        _h.Core.Changed += () => changed++;
+        await vm.PromoteCheckedAsync(row);
+        Assert.Equal(1, changed);
+        Assert.Equal(2, vm.CheckedCount);
+        Assert.Equal(0, vm.RemainingCount);
+        Assert.Equal("FYI", Assert.Single(_h.Service.RankActive(false)).Item.Summary);
+        Assert.Equal("Added to your tasks", vm.CheckedNotice);
+    }
+
     [Fact]
     public async Task Shows_oldest_ask_first_with_progress_and_meta()
     {

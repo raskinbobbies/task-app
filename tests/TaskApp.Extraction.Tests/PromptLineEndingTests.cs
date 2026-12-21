@@ -40,6 +40,7 @@ public class PromptLineEndingTests
     [Fact]
     public void Grammar_constants_have_no_carriage_return()
     {
+        Assert.DoesNotContain('\r', LocalAiBridgeServer.FreeTextGrammar);
         Assert.DoesNotContain('\r', ExtractionPrompt.SingleGrammar);
         Assert.DoesNotContain('\r', ExtractionPrompt.DigestGrammar);
         Assert.DoesNotContain('\r', ExtractionPrompt.SentGrammar);

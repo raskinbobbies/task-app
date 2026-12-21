@@ -49,9 +49,8 @@ public class MailSummaryStoreTests : IDisposable
 
             using (var store = TaskStore.Open(path))
             {
-                Assert.Equal(22, TaskStore.LatestVersion);
-                Assert.Equal(22, store.SchemaVersion);
-                Assert.StartsWith("schema v21 -> v22 in ", store.MigrationNote);
+                Assert.Equal(TaskStore.LatestVersion, store.SchemaVersion);
+                Assert.StartsWith($"schema v21 -> v{TaskStore.LatestVersion} in ", store.MigrationNote);
                 store.SetMailSummary("MAIL1", "Approve the quote.", Fx.Wed10am);
                 Assert.Equal("Approve the quote.", store.GetMailSummary("MAIL1"));
             }

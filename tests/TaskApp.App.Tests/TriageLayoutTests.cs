@@ -2,6 +2,7 @@ using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Media;
+using System.Windows.Input;
 using System.Windows.Threading;
 using TaskApp.App.Rituals;
 using TaskApp.Core;
@@ -151,6 +152,65 @@ public class TriageLayoutTests
         }
     }
 
+    [Fact]
+    public void Checked_mail_renders_its_header_and_actions_when_triage_is_empty() => Run(1, async t =>
+    {
+        t.AddChecked();
+        await t.StartEmpty();
+        var scroll = t.ViewElement<ScrollViewer>("CheckedScroll");
+        Assert.Equal(Visibility.Visible, scroll.Visibility);
+        Assert.True(scroll.ActualHeight > 0);
+        var labels = Stage.Labels(scroll);
+        Assert.Contains("Checked by AI — no task (1)", labels);
+        Assert.Contains("Mark 1 read", labels);
+        Assert.Contains("Read", labels);
+        Assert.Contains("+ Task", labels);
+    });
+
+    [Fact]
+    public void Checked_focus_survives_refresh_and_blocks_card_keys() => Run(1, async t =>
+    {
+        t.AddChecked();
+        await t.Show(760, false);
+        t.Vm.CheckedExpanded = true;
+        await t.Settle();
+        var toggle = t.Find<System.Windows.Controls.Primitives.ToggleButton>(null, "CheckedToggleButton");
+        Window.GetWindow(toggle)!.Activate();
+        toggle.Focus();
+        await t.Vm.RefreshAsync();
+        await t.Settle();
+        Assert.True(toggle.IsKeyboardFocused);
+        foreach (var key in new[] { Key.K, Key.S, Key.D, Key.N, Key.O, Key.U })
+        {
+            var args = new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(toggle)!, 0, key)
+                { RoutedEvent = Keyboard.PreviewKeyDownEvent };
+            toggle.RaiseEvent(args);
+            Assert.True(args.Handled);
+        }
+        Assert.Equal(2, t.Vm.RemainingCount);
+
+        t.Vm.UseMailReadMarker(new ReadMarker());
+        var read = t.Find<Button>(null, "ReadCheckedButton");
+        read.Focus();
+        await t.Vm.MarkCheckedReadAsync(t.Vm.NoTaskEmails);
+        await t.Settle();
+        var undo = t.Find<Button>(null, "CheckedUndo");
+        Assert.True(undo.IsKeyboardFocused);
+        undo.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(undo)!, 0, Key.U)
+            { RoutedEvent = Keyboard.PreviewKeyDownEvent });
+        await t.Until(() => !t.Vm.CanUndoChecked);
+        Assert.Single(t.Vm.NoTaskEmails);
+    });
+
+    private sealed class ReadMarker : IMailReadMarker
+    {
+        public Task MarkReadAsync(IReadOnlyList<string> ids, CancellationToken ct) => throw new NotSupportedException();
+        public Task<MailReadResult> MarkReadWithResultAsync(IReadOnlyList<string> ids, CancellationToken ct) =>
+            Task.FromResult(new MailReadResult(MailReadStatus.Ok, ids, [], [], []));
+        public Task<MailReadResult> MarkUnreadAsync(IReadOnlyList<string> ids, CancellationToken ct) =>
+            MarkReadWithResultAsync(ids, ct);
+    }
+
     private sealed class Stage
     {
         private readonly TaskService _service = new(TaskStore.InMemory(), new CoreOptions(), TimeProvider.System);
@@ -169,6 +229,12 @@ public class TriageLayoutTests
                 "Budget numbers", "Could you do this?", DateTimeOffset.UtcNow.AddHours(-1), null);
             _service.Ingest(mail, new ExtractedAsk(id, true, "Send the budget numbers " + id, "Sam Rivers", null, Effort.Medium, 0.9));
         }
+
+        public void AddChecked() => _service.RecordCheckedEmail("mail", "Sender", null, "FYI",
+            DateTimeOffset.UtcNow, CheckedEmailKind.NoTask, false);
+
+        public static string[] Labels(DependencyObject root) =>
+            Descendants(root).OfType<TextBlock>().Select(text => text.Text).ToArray();
 
         public void AddNoMail() => AddMail("chat-1", SourceKind.TeamsDigest);
 

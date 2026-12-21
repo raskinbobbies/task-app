@@ -27,10 +27,12 @@ public static class MailReadMarker
 
     /// <summary>Marks <paramref name="item"/> read and saves only when <see cref="IMailReadItem.UnRead"/> is true.
     /// Returns true if <see cref="IMailReadItem.Save"/> was called.</summary>
-    public static bool MarkIfUnread(IMailReadItem item)
+    public static bool MarkIfUnread(IMailReadItem item) => SetUnread(item, false);
+
+    public static bool SetUnread(IMailReadItem item, bool unread)
     {
-        if (!item.UnRead) return false;
-        item.UnRead = false;
+        if (item.UnRead == unread) return false;
+        item.UnRead = unread;
         item.Save();
         return true;
     }

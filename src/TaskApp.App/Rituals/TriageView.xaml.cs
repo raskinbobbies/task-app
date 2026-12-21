@@ -18,8 +18,15 @@ public partial class TriageView : UserControl
     {
         InitializeComponent();
         ShowPreview(wide: false);
+        SizeChanged += (_, _) => CheckedScroll.MaxHeight = Math.Max(72, ActualHeight * 0.42 - 64);
         Pair.SizeChanged += (_, _) => SizeCardColumn();
         PreviewKeyDown += OnKey;
+        CheckedPanel.IsKeyboardFocusWithinChanged += (_, e) =>
+        {
+            if (e.NewValue is false)
+                Shell.DeferredFocus.RepairIfLost(this, () => CheckedUndo.IsVisible ? CheckedUndo
+                    : CheckedToggleButton.IsVisible ? CheckedToggleButton : MainAction);
+        };
         // A taller window: the scrolling part is no tab stop any more, and Windows drops focus to the window, where the
         // letter keys don't reach. Looked at after that has happened.
         CardScroll.FocusableChanged += (_, e) =>
@@ -44,6 +51,41 @@ public partial class TriageView : UserControl
     }
 
     private TriageViewModel? Vm => DataContext as TriageViewModel;
+
+    private async void ReadAllChecked(object sender, RoutedEventArgs e)
+    {
+        if (Vm is { } vm) await vm.MarkCheckedReadAsync(vm.NoTaskEmails.Concat(vm.FilteredEmails));
+    }
+
+    private async void ReadNoTask(object sender, RoutedEventArgs e)
+    {
+        if (Vm is { } vm) await vm.MarkCheckedReadAsync(vm.NoTaskEmails);
+    }
+
+    private async void ReadFiltered(object sender, RoutedEventArgs e)
+    {
+        if (Vm is { } vm) await vm.MarkCheckedReadAsync(vm.FilteredEmails);
+    }
+
+    private async void ReadChecked(object sender, RoutedEventArgs e)
+    {
+        if (Vm is { } vm && sender is Button { DataContext: TriageViewModel.CheckedRow row }) await vm.MarkCheckedReadAsync([row]);
+    }
+
+    private async void OpenChecked(object sender, RoutedEventArgs e)
+    {
+        if (Vm is { } vm && sender is Button { DataContext: TriageViewModel.CheckedRow row }) await vm.OpenCheckedAsync(row);
+    }
+
+    private async void PromoteChecked(object sender, RoutedEventArgs e)
+    {
+        if (Vm is { } vm && sender is Button { DataContext: TriageViewModel.CheckedRow row }) await vm.PromoteCheckedAsync(row);
+    }
+
+    private async void UndoChecked(object sender, RoutedEventArgs e)
+    {
+        if (Vm is { } vm) await vm.UndoCheckedReadAsync();
+    }
 
     private void OnCheckOutlookNow(object sender, RoutedEventArgs e)
     {
@@ -76,7 +118,8 @@ public partial class TriageView : UserControl
         public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture) => throw new NotSupportedException();
     }
 
-        private Guid? _scrolledFor;
+    private Guid? _scrolledFor;
+    private IInputElement? _lastAction;
     private bool _wide;
 
     /// <summary>The wide layout (docs/ui/WIDE-MODE.md): the mail beside the card, both as tall as what they hold. The same
@@ -146,15 +189,32 @@ public partial class TriageView : UserControl
             Dispatcher.BeginInvoke(() => OpenLine.BringIntoView(), DispatcherPriority.Loaded);
         if (e.PropertyName is not (nameof(TriageViewModel.HasCurrent) or nameof(TriageViewModel.IsFinished) or nameof(TriageViewModel.IsPaused)
             or nameof(TriageViewModel.ShowEmptyState) or nameof(TriageViewModel.ShowCenteredEmpty) or nameof(TriageViewModel.ShowCenteredPaused))) return;
+        if (Vm?.Current?.Id == _scrolledFor && MainAction == _lastAction) return;
+        _lastAction = MainAction;
         if (Vm?.Current?.Id != _scrolledFor) CardScroll.ScrollToTop(); // the next card starts at its title; a refresh stays put
         _scrolledFor = Vm?.Current?.Id;
-        FocusMainAction();
+        if (!CheckedPanel.IsKeyboardFocusWithin) FocusMainAction();
     }
 
     private void OnKey(object sender, KeyEventArgs e)
     {
         if (e.IsRepeat) return;
         if (Vm is not { } vm) return;
+        if (CheckedPanel.IsKeyboardFocusWithin)
+        {
+            if ((e.Key == Key.Z && Keyboard.Modifiers == ModifierKeys.Control) ||
+                (e.Key == Key.U && Keyboard.Modifiers == ModifierKeys.None))
+            {
+                if (vm.CanUndoChecked) vm.UndoCheckedReadCommand.Execute(null);
+                e.Handled = true;
+                return;
+            }
+            if (Keyboard.Modifiers == ModifierKeys.None && e.Key is Key.K or Key.S or Key.D or Key.N or Key.O or Key.G)
+            {
+                e.Handled = true;
+                return;
+            }
+        }
         if (e.Key == Key.Z && Keyboard.Modifiers == ModifierKeys.Control) { vm.UndoCommand.Execute(null); e.Handled = true; return; }
         if (Keyboard.Modifiers != ModifierKeys.None) return;
         if (e.Key == Key.F5)

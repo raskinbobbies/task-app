@@ -21,14 +21,106 @@
             <Setter Property="Text" Value="{Binding MailSubject}"/>
             <Setter Property="AutomationProperties.Name" Value="{Binding MailSubject, StringFormat='Mail: {0}'}"/>
         </Style>
+        <Style x:Key="CheckedToggle" TargetType="ToggleButton" BasedOn="{StaticResource Button.Subtle}">
+            <Setter Property="Padding" Value="4,3"/>
+            <Setter Property="ui:ButtonIcon.Data" Value="{StaticResource Icon.ChevronRight}"/>
+            <Style.Triggers>
+                <Trigger Property="IsChecked" Value="True">
+                    <Setter Property="ui:ButtonIcon.Data" Value="{StaticResource Icon.ChevronDown}"/>
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+        <DataTemplate x:Key="CheckedRow">
+            <Grid Margin="4,3">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="2*" MaxWidth="220"/>
+                    <ColumnDefinition Width="3*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <StackPanel VerticalAlignment="Center" Margin="0,0,10,0">
+                    <TextBlock Text="{Binding Email.SenderName}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap"/>
+                    <TextBlock Text="{Binding Email.SenderAddress}" Style="{StaticResource Text.Hint}" TextTrimming="CharacterEllipsis"
+                               TextWrapping="NoWrap" Visibility="{Binding HasAddress, Converter={StaticResource Show}}"/>
+                </StackPanel>
+                <TextBlock Grid.Column="1" Text="{Binding Subject}" ToolTip="{Binding Subject}"
+                           TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" VerticalAlignment="Center"/>
+                <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                    <TextBlock Text="{Binding Age}" Style="{StaticResource Text.Hint}" VerticalAlignment="Center" Margin="8,0"/>
+                    <Button Style="{StaticResource Button.Icon}" ui:ButtonIcon.Data="{StaticResource Icon.ExternalLink}"
+                            ToolTip="Open in Outlook" AutomationProperties.Name="{Binding Subject, StringFormat='Open in Outlook - {0}'}" Click="OpenChecked"/>
+                    <Button Style="{StaticResource Button.Ghost.Small}" x:Name="ReadCheckedButton" Content="Read" Margin="4,0" Click="ReadChecked"
+                            ToolTip="Mark read in Outlook" AutomationProperties.Name="{Binding Subject, StringFormat='Mark as read in Outlook - {0}'}"/>
+                    <Button Style="{StaticResource Button.Ghost.Small}" Content="+ Task" Click="PromoteChecked"
+                            ToolTip="Add to tasks" AutomationProperties.Name="{Binding Subject, StringFormat='Add as task - {0}'}"/>
+                </StackPanel>
+            </Grid>
+        </DataTemplate>
     </UserControl.Resources>
     <DockPanel>
         <Button x:Name="BackButton" Style="{StaticResource Button.Back}" AutomationProperties.AutomationId="Triage.Back"
                 Command="{Binding CloseCommand}" IsDefault="{Binding CanGoBack, Mode=OneWay}"/>
         <!-- Status lines (sync, manual Refresh feedback): above the card or empty state, sharing Now's StatusViewModel. -->
         <status:StatusView x:Name="StatusLines" DockPanel.Dock="Top"/>
+        <StackPanel DockPanel.Dock="Bottom" x:Name="CheckedPanel">
+            <TextBlock Text="{Binding CheckedNotice}" Style="{StaticResource Text.Hint}" TextWrapping="Wrap"
+                       Visibility="{Binding HasCheckedNotice, Converter={StaticResource Show}}"
+                       AutomationProperties.LiveSetting="Polite" ui:LiveRegion.Said="{Binding CheckedNotice}"/>
+            <StackPanel Orientation="Horizontal" Visibility="{Binding CanUndoChecked, Converter={StaticResource Show}}">
+                <TextBlock Text="{Binding CheckedReadNotice}" Style="{StaticResource Text.Hint}" VerticalAlignment="Center"
+                           AutomationProperties.LiveSetting="Polite" ui:LiveRegion.Said="{Binding CheckedReadNotice}"/>
+                <Button Style="{StaticResource Button.Link}" Content="Undo" Margin="8,0,0,0" x:Name="CheckedUndo" Click="UndoChecked"
+                        AutomationProperties.Name="Undo mark read in Outlook"/>
+            </StackPanel>
+            <Border BorderThickness="0,1,0,0" BorderBrush="{DynamicResource Brush.Line}" Padding="0,6,0,0"
+                    Visibility="{Binding HasCheckedEmails, Converter={StaticResource Show}}">
+                <StackPanel>
+                    <DockPanel>
+                        <Button DockPanel.Dock="Right" Style="{StaticResource Button.Subtle}" Click="ReadAllChecked"
+                                Content="{Binding MarkAllLabel}"/>
+                        <ToggleButton x:Name="CheckedToggleButton" Style="{StaticResource CheckedToggle}" IsChecked="{Binding CheckedExpanded}"
+                                      HorizontalAlignment="Left" AutomationProperties.Name="Other emails checked">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="Other emails checked" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                                <Border CornerRadius="10" Background="{DynamicResource Brush.ButtonBg}" Padding="7,1" Margin="6,0,0,0">
+                                    <TextBlock Text="{Binding CheckedCount}" Style="{StaticResource Text.Hint}"/>
+                                </Border>
+                            </StackPanel>
+                        </ToggleButton>
+                    </DockPanel>
+                    <ScrollViewer x:Name="CheckedScroll" AutomationProperties.Name="Other emails checked in Outlook" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                                  Visibility="{Binding CheckedExpanded, Converter={StaticResource Show}}">
+                        <StackPanel>
+                            <TextBlock Style="{StaticResource Text.Hint}" Margin="4,2,0,6" TextWrapping="Wrap"
+                                       Text="No task found. Skim titles and mark read in Outlook when done."/>
+                            <StackPanel Visibility="{Binding HasNoTask, Converter={StaticResource Show}}">
+                                <DockPanel>
+                                    <Button DockPanel.Dock="Right" Style="{StaticResource Button.Link}" Click="ReadNoTask"
+                                            Content="{Binding NoTaskEmails.Count}" ContentStringFormat="Mark {0} read"/>
+                                    <TextBlock Margin="4,0" FontWeight="SemiBold" VerticalAlignment="Center"
+                                               Text="{Binding NoTaskEmails.Count, StringFormat=Checked by AI &#x2014; no task ({0})}"/>
+                                </DockPanel>
+                                <ItemsControl ItemsSource="{Binding NoTaskEmails}" ItemTemplate="{StaticResource CheckedRow}"/>
+                            </StackPanel>
+                            <StackPanel Visibility="{Binding HasFiltered, Converter={StaticResource Show}}">
+                                <DockPanel>
+                                    <Button DockPanel.Dock="Right" Style="{StaticResource Button.Link}" Click="ReadFiltered"
+                                            Content="{Binding FilteredEmails.Count}" ContentStringFormat="Mark {0} read"/>
+                                    <ToggleButton Style="{StaticResource CheckedToggle}" IsChecked="{Binding FilteredExpanded}"
+                                                  HorizontalAlignment="Left" Content="{Binding FilteredEmails.Count}"
+                                                  ContentStringFormat="Filtered &#x2014; automated &amp; newsletters ({0})"/>
+                                </DockPanel>
+                                <ItemsControl ItemsSource="{Binding FilteredEmails}" ItemTemplate="{StaticResource CheckedRow}"
+                                              Visibility="{Binding FilteredExpanded, Converter={StaticResource Show}}"/>
+                            </StackPanel>
+                        </StackPanel>
+                    </ScrollViewer>
+                </StackPanel>
+            </Border>
+        </StackPanel>
         <Grid>
         <!-- Centered empty/finished state when triage has 0 items left and no error. -->
+        <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                      Focusable="False" Visibility="{Binding ShowCenteredEmpty, Converter={StaticResource Show}}">
         <StackPanel x:Name="EmptyState" MaxWidth="460" HorizontalAlignment="Center" VerticalAlignment="Center"
                     Visibility="{Binding ShowCenteredEmpty, Converter={StaticResource Show}}"
                     AutomationProperties.AutomationId="Triage.Empty">
@@ -76,6 +168,7 @@
                     AutomationProperties.Name="Undo the last decision"
                     AutomationProperties.AutomationId="Triage.Empty.Undo"/>
         </StackPanel>
+        </ScrollViewer>
         <!-- Centered sitting-cap state when 5 items are sorted and more are waiting. -->
         <StackPanel x:Name="PausedState" MaxWidth="460" HorizontalAlignment="Center" VerticalAlignment="Center"
                     Visibility="{Binding ShowCenteredPaused, Converter={StaticResource Show}}"

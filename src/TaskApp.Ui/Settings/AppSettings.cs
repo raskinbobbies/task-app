@@ -138,6 +138,8 @@ public sealed record AppSettings
     /// <summary>How many days back the initial Outlook mail scan reaches on a fresh install (3, 7, 14, or 30; default 7).</summary>
     public int InitialLookbackDays { get; init; } = 7;
 
+    public bool LocalAiBridgeEnabled { get; init; } = true;
+
     /// <summary>Quietly check GitHub Releases for newer versions of Task after startup.</summary>
     public bool CheckForUpdates { get; init; } = true;
 

@@ -238,6 +238,32 @@ internal sealed class AppSync : IStatusActions, IMailOpener, IMailReplyOpener, I
         return new MailReplyResult(check, 0);
     }
 
+    public async Task<MailReadResult> MarkCheckedReadAsync(IReadOnlyList<string> entryIds, CancellationToken cancellationToken = default)
+    {
+        if (Volatile.Read(ref _outlook) is { } outlook)
+            return await new OutlookMailReadMarker(outlook, log: AppLog.Write)
+                .MarkReadWithResultAsync(entryIds, cancellationToken).ConfigureAwait(false);
+        return new(await DetachedReadStatus().ConfigureAwait(false), [], [], [], entryIds);
+    }
+
+    public async Task<MailReadResult> MarkCheckedUnreadAsync(IReadOnlyList<string> entryIds, CancellationToken cancellationToken = default)
+    {
+        if (Volatile.Read(ref _outlook) is { } outlook)
+            return await new OutlookMailReadMarker(outlook, log: AppLog.Write)
+                .MarkUnreadAsync(entryIds, cancellationToken).ConfigureAwait(false);
+        return new(await DetachedReadStatus().ConfigureAwait(false), [], [], [], entryIds);
+    }
+
+    Task<MailReadResult> IMailReadMarker.MarkReadWithResultAsync(IReadOnlyList<string> ids, CancellationToken ct) =>
+        MarkCheckedReadAsync(ids, ct);
+
+    Task<MailReadResult> IMailReadMarker.MarkUnreadAsync(IReadOnlyList<string> ids, CancellationToken ct) =>
+        MarkCheckedUnreadAsync(ids, ct);
+
+    private static async Task<MailReadStatus> DetachedReadStatus() =>
+        await CheckOutlookBeforeOpen().ConfigureAwait(false) == MailOpenResult.NotRunning
+            ? MailReadStatus.NotRunning : MailReadStatus.Unavailable;
+
     private static Task<MailOpenResult> CheckOutlookBeforeOpen()
     {
         try

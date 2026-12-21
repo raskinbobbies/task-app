@@ -304,6 +304,17 @@ public sealed class SettingsViewModel : Observable, IDisposable
     /// <summary>In-app GitHub Releases updater state and actions.</summary>
     public UpdateViewModel Updates { get; }
 
+    public bool LocalAiBridgeEnabled
+    {
+        get => _current.LocalAiBridgeEnabled;
+        set
+        {
+            if (value == _current.LocalAiBridgeEnabled) return;
+            Change(_current with { LocalAiBridgeEnabled = value });
+            Raise();
+        }
+    }
+
     /// <summary>Quietly check GitHub Releases for updates after startup.</summary>
     public bool CheckForUpdates
     {
@@ -1387,6 +1398,7 @@ public sealed class SettingsViewModel : Observable, IDisposable
         if (was.MorningCopilotCheckIn != merged.MorningCopilotCheckIn) Raise(nameof(MorningCopilotCheckIn));
         if (was.MeetingPrompt != merged.MeetingPrompt) Raise(nameof(AskAfterMeetings));
         if (was.OpenFocusOnStart != merged.OpenFocusOnStart) Raise(nameof(OpenFocusOnStart));
+        if (was.LocalAiBridgeEnabled != merged.LocalAiBridgeEnabled) Raise(nameof(LocalAiBridgeEnabled));
         if (was.CheckForUpdates != merged.CheckForUpdates) Raise(nameof(CheckForUpdates));
         if (was.OfferDoneOnReply != merged.OfferDoneOnReply) Raise(nameof(OfferDoneOnReply));
         if (was.MarkOutlookReadOnTriage != merged.MarkOutlookReadOnTriage) Raise(nameof(MarkOutlookReadOnTriage));
@@ -1458,6 +1470,7 @@ public sealed class SettingsViewModel : Observable, IDisposable
         Workdays = Workweek.Same(mine.Workdays, baseline.Workdays) ? disk.Workdays : mine.Workdays,
         MeetingPrompt = Pick(baseline.MeetingPrompt, mine.MeetingPrompt, disk.MeetingPrompt),
         OpenFocusOnStart = Pick(baseline.OpenFocusOnStart, mine.OpenFocusOnStart, disk.OpenFocusOnStart),
+        LocalAiBridgeEnabled = Pick(baseline.LocalAiBridgeEnabled, mine.LocalAiBridgeEnabled, disk.LocalAiBridgeEnabled),
         CheckForUpdates = Pick(baseline.CheckForUpdates, mine.CheckForUpdates, disk.CheckForUpdates),
         OfferDoneOnReply = Pick(baseline.OfferDoneOnReply, mine.OfferDoneOnReply, disk.OfferDoneOnReply),
         MarkOutlookReadOnTriage = Pick(baseline.MarkOutlookReadOnTriage, mine.MarkOutlookReadOnTriage, disk.MarkOutlookReadOnTriage),

@@ -19,6 +19,24 @@ public class ClickabilityXamlTests
     private static Dictionary<string, string?> Setters(XElement style) =>
         style.Elements(XName.Get("Setter", P)).ToDictionary(s => (string)s.Attribute("Property")!, s => (string?)s.Attribute("Value"));
 
+    [Fact]
+    public void Checked_mail_uses_explicit_accessible_actions_in_a_shared_bottom_panel()
+    {
+        var doc = Load("Rituals/TriageView.xaml");
+        var row = doc.Descendants().Single(e => (string?)e.Attribute(Key) == "CheckedRow");
+        var buttons = row.Descendants(XName.Get("Button", P)).ToArray();
+        var actions = new[] { "Open in Outlook", "Mark as read in Outlook", "Add as task" };
+        Assert.Equal(actions.Select(action => $"{{Binding Subject, StringFormat='{action} - {{0}}'}}"),
+            buttons.Select(b => (string?)b.Attribute("AutomationProperties.Name")));
+        Assert.Equal("{StaticResource Button.Icon}", (string?)buttons[0].Attribute("Style"));
+        Assert.Equal("{StaticResource Icon.ExternalLink}", (string?)buttons[0].Attribute(XName.Get("ButtonIcon.Data", "clr-namespace:TaskApp.App.Controls")));
+        Assert.Equal("OpenChecked", (string?)buttons[0].Attribute("Click"));
+        Assert.DoesNotContain(row.Descendants().Attributes(), a => a.Name.LocalName.StartsWith("Mouse"));
+        var scroll = doc.Descendants().Single(e => (string?)e.Attribute(Name) == "CheckedScroll");
+        Assert.Contains(scroll.Ancestors(), e => (string?)e.Attribute("DockPanel.Dock") == "Bottom");
+        Assert.DoesNotContain(scroll.Ancestors(), e => (string?)e.Attribute(Name) is "Pair" or "EmptyState");
+    }
+
     [Theory]
     [InlineData("Button.Ghost")]
     [InlineData("Button.Ghost.Small")]

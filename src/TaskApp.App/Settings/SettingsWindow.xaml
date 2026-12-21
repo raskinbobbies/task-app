@@ -828,6 +828,11 @@
                             ui:ButtonIcon.Data="{StaticResource Icon.FolderOpen}" Content="Open model folder" Command="{Binding OpenModelFolder}"
                             AutomationProperties.AutomationId="Settings.OpenModelFolder"/>
 
+                    <ToggleButton Style="{StaticResource Settings.Switch}" Margin="0,12,0,0" IsChecked="{Binding LocalAiBridgeEnabled}"
+                                  AutomationProperties.AutomationId="Settings.LocalAiBridgeEnabled"
+                                  Content="Allow local HTML tools to use Task's AI"/>
+                    <TextBlock Style="{StaticResource Settings.Help}" Text="Shares the installed model on this PC at 127.0.0.1:18432. Only open HTML tools you trust."/>
+
                     <TextBlock Style="{StaticResource Settings.Heading}" Text="Export"/>
                     <TextBlock Style="{StaticResource Settings.Help}" Margin="0" Text="Save your tasks to a CSV or Markdown file you choose."/>
                     <Button x:Name="ExportButton" Style="{StaticResource Button.Secondary}" HorizontalAlignment="Left" Margin="0,8,0,0"

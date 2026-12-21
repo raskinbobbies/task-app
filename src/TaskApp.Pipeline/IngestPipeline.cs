@@ -209,21 +209,25 @@ public sealed class IngestPipeline : IAsyncDisposable
         try
         {
             if (_inbox.GetWatermark(sourceName) is null)
-                _inbox.AdvanceWatermark(sourceName, now - (source.InitialLookback ?? _options.InitialLookback));
+                _inbox.AdvanceWatermark(sourceName, now - (source.InitialLookback ?? _options.InitialLookback), initialPending: true);
+            var initialScan = _inbox.InitialPending(sourceName);
             var watermark = _inbox.GetWatermark(sourceName)!.Value;
             var from = watermark - _options.Overlap;
             // A source's own lookback is exact: no read reaches behind its first read, not even by the overlap.
             if (source.InitialLookback is not null && _inbox.GetFirstRead(sourceName) is { } start && from < start)
                 from = start;
-            var newest = await ReadAsync(source, from, now, added, cancellationToken).ConfigureAwait(false);
-            // Only after a complete read: a source that fails halfway is re-read from the same point next time.
+            var newest = await ReadAsync(source, from, now, added, cancellationToken, initialScan: initialScan).ConfigureAwait(false);
+            // A throwing read keeps its cursor. A capped page advances it but stays in the initial scan.
             // Never past "now", so one mail with a clock-skewed future time can't hide everything before it.
-            if (newest is { } n) _inbox.AdvanceWatermark(sourceName, n < now ? n : now);
             var report = Report(source.Report, null);
             status = new SourceStatus(sourceName, report?.State ?? SourceState.Ok, report?.Message, now, Note(source));
 
+            var pending = initialScan && (!IsReady(status.State) || !Report(source.ReadComplete, true));
+            if (newest is not null || initialScan)
+                _inbox.AdvanceWatermark(sourceName, newest is { } n ? (n < now ? n : now) : watermark, pending);
+
             if (IsReady(status.State))
-                await SweepAsync(source, watermark, previous, now, added, cancellationToken).ConfigureAwait(false);
+                await SweepAsync(source, watermark, previous, now, added, cancellationToken, initialScan).ConfigureAwait(false);
             if (OnReadSpell(source) is { } failing) status = status with { Note = failing };
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -280,7 +284,7 @@ public sealed class IngestPipeline : IAsyncDisposable
     /// every good poll sweeps back to the oldest of it until each one is found or gone (<see cref="ResolveRetryingAsync"/>).
     /// </summary>
     private async Task SweepAsync(PipelineSource source, DateTimeOffset watermark, SourceStatus previous,
-        DateTimeOffset now, StrongBox<int> added, CancellationToken cancellationToken)
+        DateTimeOffset now, StrongBox<int> added, CancellationToken cancellationToken, bool initialScan)
     {
         var name = source.Name;
         var reach = now - _options.WithheldRecoveryLimit;
@@ -317,7 +321,7 @@ public sealed class IngestPipeline : IAsyncDisposable
         var read = new SweepRead();
         try
         {
-            await ReadAsync(source, since, now, added, cancellationToken, read).ConfigureAwait(false);
+            await ReadAsync(source, since, now, added, cancellationToken, read, initialScan: initialScan).ConfigureAwait(false);
         }
         catch (Exception e) when (due is not null && e is not OperationCanceledException)
         {
@@ -342,7 +346,7 @@ public sealed class IngestPipeline : IAsyncDisposable
             // window's new end: read that as the sweep would have.
             var usual = retrying is null && window < floor ? floor.Value : window;
             if (!complete && since < usual)
-                await ReadAsync(source, usual, now, added, cancellationToken, new SweepRead()).ConfigureAwait(false);
+                await ReadAsync(source, usual, now, added, cancellationToken, new SweepRead(), initialScan: initialScan).ConfigureAwait(false);
         }
         lock (_gate) _nextSweep[name] = now + _options.LateSweepInterval;
     }
@@ -638,7 +642,8 @@ public sealed class IngestPipeline : IAsyncDisposable
     }
 
     private async Task<DateTimeOffset?> ReadAsync(PipelineSource source, DateTimeOffset since, DateTimeOffset now,
-        StrongBox<int> added, CancellationToken cancellationToken, SweepRead? sweep = null, ReadBackPass? readBack = null)
+        StrongBox<int> added, CancellationToken cancellationToken, SweepRead? sweep = null, ReadBackPass? readBack = null,
+        bool initialScan = false)
     {
         var retried = Math.Max(0, _options.MaxAttempts - _options.RetriedTries);
         DateTimeOffset? newest = null;
@@ -654,7 +659,8 @@ public sealed class IngestPipeline : IAsyncDisposable
             // A read-back never queues a body-less row (the source is guarding bodies: asking again later gets them).
             if (readBack is not null && withheld) readBack.Withheld++;
             else if (source.Extract && _inbox.Enqueue(m, source.Name, flagged, now, (sweep is not null || readBack is not null) && !withheld, retried,
-                         backlog: readBack is not null && m.ReceivedAt <= readBack.Cutoff, clearBacklog: sweep is null && readBack is null))
+                         backlog: readBack is not null && m.ReceivedAt <= readBack.Cutoff, clearBacklog: sweep is null && readBack is null,
+                         initialScan: initialScan))
                 added.Value++;
             if (sweep is not null)
             {
@@ -818,6 +824,20 @@ public sealed class IngestPipeline : IAsyncDisposable
         _ => kind.ToString().ToLowerInvariant(),
     };
 
+    private void RecordChecked(SourceMessage message, CheckedEmailKind kind, bool initialScan)
+    {
+        if (message.Kind != SourceKind.Email) return;
+        try
+        {
+            _tasks.RecordCheckedEmail(message.SourceId, message.From, message.FromAddress, message.Subject,
+                message.ReceivedAt, kind, initialScan);
+        }
+        catch (Exception e) when (e is not (OutOfMemoryException or StackOverflowException or AccessViolationException))
+        {
+            LogInfo($"checked email: {e.GetType().Name} 0x{e.HResult:X8}");
+        }
+    }
+
     private static string TimingOutcome(IReadOnlyList<IngestResult> results) =>
         results.Any(r => r.Outcome is IngestOutcome.Created or IngestOutcome.Updated or IngestOutcome.Reopened)
             ? "task" : "no-task";
@@ -872,9 +892,9 @@ public sealed class IngestPipeline : IAsyncDisposable
             // A sent mail read without its sender (the guard's gate closed) is withheld, not filtered out as "no
             // recipients": the guarded read that a sweep makes later has them. One with its sender read is checked for
             // the owner before the model runs (F7 owner check).
-            var skip = SentUnread(message) ? null
-                : _tasks.SentSkip(message, entry.Flagged)
-                  ?? (!entry.Flagged && _filter?.Evaluate(message) is { Keep: false } drop ? drop.Reason : null);
+            var unreadSent = SentUnread(message);
+            var sentSkip = unreadSent ? null : _tasks.SentSkip(message, entry.Flagged);
+            var skip = sentSkip ?? (!unreadSent && !entry.Flagged && _filter?.Evaluate(message) is { Keep: false } drop ? drop.Reason : null);
             if (skip is not null)
             {
                 // With the flag it was read with: Finish requeues a row whose flag is another one (flagged meanwhile), so
@@ -884,6 +904,7 @@ public sealed class IngestPipeline : IAsyncDisposable
                     && !skip.StartsWith("delivery failure", StringComparison.Ordinal))
                     _tasks.NoteChase(message); // not auto-replies, calendar responses or bounces
                 _inbox.Finish(entry.SourceId, InboxState.FilteredOut, skip, entry.Attempts, _clock.GetUtcNow(), entry.Flagged);
+                if (sentSkip is null) RecordChecked(message, CheckedEmailKind.Filtered, entry.InitialScan);
                 outcome = "filtered";
             }
             else if (BodyWithheld(message))
@@ -960,6 +981,8 @@ public sealed class IngestPipeline : IAsyncDisposable
                         }
                         else _inbox.Finish(entry.SourceId, InboxState.Extracted, Describe(ingested), attempts, _clock.GetUtcNow(), flagged);
                         outcome = TimingOutcome(ingested);
+                        if (outcome == "no-task" && !ingested.Any(r => r.Outcome == IngestOutcome.AlreadySeen && r.Task is not null))
+                            RecordChecked(message, CheckedEmailKind.NoTask, entry.InitialScan);
                         break;
                     case ExtractionStatus.RetryLater:
                         // Not the message's fault: the attempt isn't counted, the message waits its own backoff and

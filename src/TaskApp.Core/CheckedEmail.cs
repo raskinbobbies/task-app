@@ -1,0 +1,99 @@
+namespace TaskApp.Core;
+
+public enum CheckedEmailKind { NoTask, Filtered }
+
+public sealed record CheckedEmail(string MailId, string SenderName, string? SenderAddress, string Subject,
+    DateTimeOffset ReceivedAt, DateTimeOffset CheckedAt, CheckedEmailKind Kind, bool IsFirstRun);
+
+public sealed partial class TaskStore
+{
+    public const int MaxCheckedEmails = 500;
+
+    public void UpsertCheckedEmail(CheckedEmail email, DateTimeOffset now)
+    {
+        if (string.IsNullOrWhiteSpace(email.MailId)) return;
+        static string Header(string text, int limit)
+        {
+            var clean = string.Join(' ', text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+            if (clean.Length <= limit) return clean;
+            return clean[..(char.IsHighSurrogate(clean[limit - 1]) ? limit - 1 : limit)];
+        }
+
+        Atomic(() =>
+        {
+            Exec("""
+                INSERT INTO checked_emails (mail_id, sender_name, sender_address, subject, received_at, checked_at, kind, is_first_run)
+                VALUES ($id, $name, $address, $subject, $received, $checked, $kind, $first)
+                ON CONFLICT(mail_id) DO UPDATE SET sender_name = excluded.sender_name, sender_address = excluded.sender_address,
+                    subject = excluded.subject, received_at = excluded.received_at, checked_at = excluded.checked_at,
+                    kind = excluded.kind, is_first_run = MAX(checked_emails.is_first_run, excluded.is_first_run);
+                """, ("$id", email.MailId), ("$name", Header(email.SenderName, 160)),
+                ("$address", email.SenderAddress is { } address ? Header(address, 200) : DBNull.Value),
+                ("$subject", Header(email.Subject, 300)), ("$received", Write(email.ReceivedAt)),
+                ("$checked", Write(email.CheckedAt)), ("$kind", email.Kind.ToString()), ("$first", email.IsFirstRun));
+            Exec("DELETE FROM checked_emails WHERE received_at < $cutoff;", ("$cutoff", Write(now.AddDays(-7))));
+            return Exec("""
+                DELETE FROM checked_emails WHERE mail_id IN (
+                    SELECT mail_id FROM checked_emails ORDER BY received_at DESC, mail_id DESC LIMIT -1 OFFSET $cap);
+                """, ("$cap", MaxCheckedEmails));
+        });
+    }
+
+    public IReadOnlyList<CheckedEmail> ListCheckedEmails(DateTimeOffset now) => Atomic(() =>
+    {
+        Exec("DELETE FROM checked_emails WHERE received_at < $cutoff;", ("$cutoff", Write(now.AddDays(-7))));
+        return QueryChecked("""
+            WHERE marked_read_at IS NULL AND received_at >= CASE is_first_run WHEN 1 THEN $week ELSE $recent END
+              AND NOT EXISTS (SELECT 1 FROM task_sources WHERE source_id = mail_id
+                  OR (source_id >= mail_id || '#' AND source_id < mail_id || '$'))
+            ORDER BY received_at DESC, mail_id ASC LIMIT $cap
+            """, ("$week", Write(now.AddDays(-7))), ("$recent", Write(now.AddHours(-48))), ("$cap", MaxCheckedEmails));
+    });
+
+    internal CheckedEmail? FindCheckedEmail(string mailId) => Atomic(() =>
+        QueryChecked("WHERE mail_id = $id", ("$id", mailId)).SingleOrDefault());
+
+    private List<CheckedEmail> QueryChecked(string where, params (string, object)[] args)
+    {
+        using var cmd = Command("""
+            SELECT mail_id, sender_name, sender_address, subject, received_at, checked_at, kind, is_first_run
+            FROM checked_emails
+            """ + " " + where, args);
+        using var r = cmd.ExecuteReader();
+        var rows = new List<CheckedEmail>();
+        while (r.Read())
+            rows.Add(new(r.GetString(0), r.GetString(1), r.IsDBNull(2) ? null : r.GetString(2), r.GetString(3),
+                ReadTime(r, 4)!.Value, ReadTime(r, 5)!.Value, Enum.Parse<CheckedEmailKind>(r.GetString(6)), r.GetBoolean(7)));
+        return rows;
+    }
+
+    public void MarkCheckedEmailsRead(IReadOnlyList<string> mailIds, DateTimeOffset at) => SetCheckedRead(mailIds, at);
+    public void RestoreCheckedEmailsUnread(IReadOnlyList<string> mailIds) => SetCheckedRead(mailIds, null);
+
+    private void SetCheckedRead(IReadOnlyList<string> mailIds, DateTimeOffset? at) => Atomic(() =>
+        Exec("UPDATE checked_emails SET marked_read_at = $at WHERE mail_id IN (SELECT value FROM json_each($ids));",
+            ("$at", Write(at)), ("$ids", System.Text.Json.JsonSerializer.Serialize(mailIds))));
+}
+
+public sealed partial class TaskService
+{
+    public void RecordCheckedEmail(string mailId, string senderName, string? senderAddress, string subject,
+        DateTimeOffset receivedAt, CheckedEmailKind kind, bool isFirstRun)
+    {
+        var now = UtcNow;
+        store.UpsertCheckedEmail(new(mailId, senderName, senderAddress, subject, receivedAt, now, kind, isFirstRun), now);
+    }
+
+    public IReadOnlyList<CheckedEmail> ListCheckedEmails() => store.ListCheckedEmails(UtcNow);
+    public void MarkCheckedEmailsRead(IReadOnlyList<string> mailIds) => store.MarkCheckedEmailsRead(mailIds, UtcNow);
+    public void RestoreCheckedEmailsUnread(IReadOnlyList<string> mailIds) => store.RestoreCheckedEmailsUnread(mailIds);
+
+    public TaskItem? PromoteCheckedEmailToTask(string mailId) => store.Atomic(() =>
+    {
+        if (store.FindCheckedEmail(mailId) is not { } email) return null;
+        var title = email.Subject.Length == 0 ? "(No subject)" : email.Subject;
+        var task = CreateFromFocusCore(title, mailId, email).Task;
+        store.MarkCheckedEmailsRead([mailId], UtcNow);
+        return task;
+    });
+}

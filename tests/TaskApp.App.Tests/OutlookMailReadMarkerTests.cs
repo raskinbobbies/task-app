@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using TaskApp.Core;
 using TaskApp.Outlook.Com;
 using TaskApp.Outlook.Mapping;
 
@@ -6,6 +7,86 @@ namespace TaskApp.App.Tests;
 
 public sealed class OutlookMailReadMarkerTests
 {
+    [Fact]
+    public async Task Explicit_read_reports_only_saved_changes_and_undo_restores_only_those()
+    {
+        var unread = new FakeMailItem(true);
+        var read = new FakeMailItem(false);
+        var ns = new FakeNamespace(id => id == "a" ? unread : read);
+        var marker = new OutlookMailReadMarker((work, ct, limit) =>
+        {
+            Assert.Equal(TimeSpan.FromSeconds(5), limit);
+            return Task.FromResult(work(new FakeApp(ns), ct));
+        });
+        var result = await marker.MarkReadWithResultAsync(["a", "b", " a "]);
+        Assert.Equal(MailReadStatus.Ok, result.Status);
+        Assert.Equal(["a"], result.ChangedIds);
+        Assert.False(unread.UnRead);
+        Assert.Equal(MailReadStatus.Ok, (await marker.MarkUnreadAsync(result.ChangedIds)).Status);
+        Assert.True(unread.UnRead);
+        Assert.Equal(2, unread.SaveCount);
+        Assert.False(read.UnRead);
+        Assert.Equal(0, read.SaveCount);
+    }
+
+    [Fact]
+    public async Task Explicit_changes_report_closed_Outlook_and_partial_failures()
+    {
+        var closed = new OutlookMailReadMarker((_, _, _) =>
+            throw new OutlookUnavailableException(OutlookStatus.NotRunning, "closed"));
+        Assert.Equal(MailReadStatus.NotRunning, (await closed.MarkReadWithResultAsync(["a"])).Status);
+        Assert.Equal(MailReadStatus.NotRunning, (await closed.MarkUnreadAsync(["a"])).Status);
+        var ns = new FakeNamespace(id => new FakeMailItem(true) { SaveError = id == "a" ? new COMException() : null });
+        var marker = new OutlookMailReadMarker((work, ct, _) => Task.FromResult(work(new FakeApp(ns), ct)));
+        var result = await marker.MarkReadWithResultAsync(["a", "b"]);
+        Assert.Equal(MailReadStatus.Unavailable, result.Status);
+        Assert.Equal(["b"], result.ChangedIds);
+        Assert.Equal(["a"], result.FailedIds);
+    }
+
+    [Fact]
+    public async Task Explicit_batches_are_urgent_and_separate_missing_from_unchanged()
+    {
+        var priorities = new List<bool>();
+        var ns = new FakeNamespace(id => id switch
+        {
+            "0" => null,
+            "1" => throw new COMException("", MapiNotFound),
+            "2" => throw new COMException("", unchecked((int)0x80040107)),
+            _ => new FakeMailItem(false)
+        });
+        var marker = new OutlookMailReadMarker((work, ct, _, urgent) =>
+        {
+            priorities.Add(urgent);
+            return Task.FromResult(work(new FakeApp(ns), ct));
+        });
+        var result = await marker.MarkReadWithResultAsync(Enumerable.Range(0, 21).Select(i => i.ToString()).ToArray());
+        Assert.Equal(["0", "1", "2"], result.MissingIds);
+        Assert.Equal(18, result.AlreadyInStateIds.Count);
+        Assert.Empty(result.FailedIds);
+        await marker.MarkUnreadAsync(["3"]);
+        await marker.MarkReadAsync(["3"]);
+        Assert.Equal([true, true, true, false], priorities);
+    }
+
+    [Fact]
+    public async Task Timeout_waits_for_a_save_already_in_progress()
+    {
+        var saving = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var release = new ManualResetEventSlim();
+        var item = new FakeMailItem(true) { Saving = () => { saving.SetResult(); release.Wait(TimeSpan.FromSeconds(10)); } };
+        var marker = new OutlookMailReadMarker(async (work, ct, limit) =>
+        {
+            _ = Task.Run(() => work(new FakeApp(new FakeNamespace(id => item)), ct));
+            await saving.Task;
+            throw new TimeoutException();
+        });
+        var pending = marker.MarkReadWithResultAsync(["a"]);
+        await saving.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        release.Set();
+        Assert.Equal(["a"], (await pending).ChangedIds);
+    }
+
     private const int MapiNotFound = unchecked((int)0x8004010F);
 
     public sealed class FakeMailItem(bool unread)
@@ -13,8 +94,10 @@ public sealed class OutlookMailReadMarkerTests
         public bool UnRead { get; set; } = unread;
         public int SaveCount { get; private set; }
         public Exception? SaveError { get; init; }
+        public Action? Saving { get; init; }
         public void Save()
         {
+            Saving?.Invoke();
             if (SaveError is not null) throw SaveError;
             SaveCount++;
         }

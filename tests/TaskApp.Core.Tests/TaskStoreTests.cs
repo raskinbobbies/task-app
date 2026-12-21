@@ -10,7 +10,7 @@ public class TaskStoreTests
     public void New_store_is_at_latest_schema_version()
     {
         using var store = TaskStore.InMemory();
-        Assert.Equal(22, TaskStore.LatestVersion);
+        Assert.Equal(23, TaskStore.LatestVersion);
         Assert.Equal(TaskStore.LatestVersion, store.SchemaVersion);
     }
 
@@ -220,6 +220,17 @@ public class TaskStoreTests
             '2025-12-01T08:00:00.0000000+00:00', 0, 1, '2025-12-01T08:00:00.0000000+00:00');
         INSERT INTO task_sources (source_id, task_id, ordinal) VALUES ('old-src', '{OldId}', 0);
         """;
+
+    [Fact]
+    public void Migration_from_v22_adds_only_checked_headers_and_state()
+    {
+        using var file = new TempDb();
+        file.Run(string.Join('\n', MigrationSteps().Take(22)) + "PRAGMA user_version = 22;");
+        using var store = TaskStore.Open(file.Path);
+        Assert.Equal(TaskStore.LatestVersion, store.SchemaVersion);
+        Assert.Equal("mail_id,sender_name,sender_address,subject,received_at,checked_at,kind,marked_read_at,is_first_run",
+            file.Scalar("SELECT group_concat(name) FROM pragma_table_info('checked_emails');"));
+    }
 
     /// <summary>A temp file path, deleted (with SQLite's side files) when disposed.</summary>
     private sealed class TempDb : IDisposable

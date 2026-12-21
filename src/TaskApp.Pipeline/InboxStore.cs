@@ -55,7 +55,8 @@ public sealed record InboxEntry(
     int Retries = 0,
     bool SubjectTask = false,
     bool Reflagged = false,
-    bool Reread = false);
+    bool Reread = false,
+    bool InitialScan = false);
 
 /// <summary>
 /// The pipeline's queue and source watermarks, in their own SQLite file (<c>pipeline.db</c>), not in the task DB:
@@ -119,10 +120,12 @@ public sealed class InboxStore : IDisposable
         "ALTER TABLE inbox ADD COLUMN backlog INTEGER NOT NULL DEFAULT 0;",
         // Flagged received mail taken for sent mail gets one more read per flag (Enqueue), which is not a new flag.
         "ALTER TABLE inbox ADD COLUMN reread INTEGER NOT NULL DEFAULT 0;",
+        "ALTER TABLE inbox ADD COLUMN initial_scan INTEGER NOT NULL DEFAULT 0;",
+        "ALTER TABLE watermarks ADD COLUMN initial_pending INTEGER NOT NULL DEFAULT 0;",
     ];
 
     private const string Columns =
-        "source_id, kind, sender, subject, received_at, state, attempts, next_at, detail, message_json, source, flagged, retries, subject_task, reread";
+        "source_id, kind, sender, subject, received_at, state, attempts, next_at, detail, message_json, source, flagged, retries, subject_task, reread, initial_scan";
 
     private readonly SqliteConnection _db;
     private readonly object _gate = new();
@@ -167,6 +170,10 @@ public sealed class InboxStore : IDisposable
             // A schema-1 file from a dev build that already had first_read in migration 1: only bump the version.
             var done = v == 1 && Convert.ToInt32(Scalar(
                 "SELECT COUNT(*) FROM pragma_table_info('watermarks') WHERE name = 'first_read';"), CultureInfo.InvariantCulture) == 1;
+            done |= v == 7 && Convert.ToInt32(Scalar(
+                "SELECT COUNT(*) FROM pragma_table_info('inbox') WHERE name = 'initial_scan';"), CultureInfo.InvariantCulture) == 1;
+            done |= v == 8 && Convert.ToInt32(Scalar(
+                "SELECT COUNT(*) FROM pragma_table_info('watermarks') WHERE name = 'initial_pending';"), CultureInfo.InvariantCulture) == 1;
             using var tx = _db.BeginTransaction();
             Exec((done ? "" : Migrations[v]) + $"\nPRAGMA user_version = {v + 1};", tx);
             tx.Commit();
@@ -186,7 +193,7 @@ public sealed class InboxStore : IDisposable
     /// <param name="backlog">A new row is marked as backlog (older mail the owner asked for): <see cref="NextDue"/> takes it after any other due row.</param>
     /// <param name="clearBacklog">A message seen before that is still queued loses its backlog mark (the main poll reads it: it is new mail).</param>
     public bool Enqueue(SourceMessage m, string source, bool? flagged, DateTimeOffset now, bool releaseWithheld = false,
-        int retriedAttempts = 0, bool backlog = false, bool clearBacklog = false)
+        int retriedAttempts = 0, bool backlog = false, bool clearBacklog = false, bool initialScan = false)
     {
         lock (_gate)
         {
@@ -195,12 +202,12 @@ public sealed class InboxStore : IDisposable
                 ("$id", m.SourceId), ("$source", source), ("$flagged", flagged == true ? 1 : 0), ("$kind", (int)m.Kind),
                 ("$from", m.From), ("$subject", m.Subject), ("$received", T(m.ReceivedAt)),
                 ("$json", JsonSerializer.Serialize(m)), ("$now", T(now)), ("$retried", retriedAttempts),
-                ("$backlog", backlog ? 1 : 0), ("$sent", (int)SourceKind.Sent),
+                ("$initial", initialScan), ("$backlog", backlog ? 1 : 0), ("$sent", (int)SourceKind.Sent),
             ];
             if (Exec("""
                 INSERT OR IGNORE INTO inbox (source_id, source, flagged, kind, sender, subject, received_at,
-                    message_json, state, next_at, enqueued_at, updated_at, backlog)
-                VALUES ($id, $source, $flagged, $kind, $from, $subject, $received, $json, 0, $now, $now, $now, $backlog);
+                    message_json, state, next_at, enqueued_at, updated_at, backlog, initial_scan)
+                VALUES ($id, $source, $flagged, $kind, $from, $subject, $received, $json, 0, $now, $now, $now, $backlog, $initial);
                 """, null, args) == 1)
                 return true;
             if (clearBacklog) Exec("UPDATE inbox SET backlog = 0 WHERE source_id = $id AND backlog = 1 AND state IN (0, 1);", null, args);
@@ -497,13 +504,20 @@ public sealed class InboxStore : IDisposable
     }
 
     /// <summary>Moves the watermark forward; never back. The first call also sets <see cref="GetFirstRead"/>.</summary>
-    public void AdvanceWatermark(string source, DateTimeOffset to)
+    public void AdvanceWatermark(string source, DateTimeOffset to, bool initialPending = false)
     {
         lock (_gate)
             Exec("""
-                INSERT INTO watermarks (source, last_read, first_read) VALUES ($s, $t, $t)
-                ON CONFLICT(source) DO UPDATE SET last_read = MAX(last_read, excluded.last_read);
-                """, null, ("$s", source), ("$t", T(to)));
+                INSERT INTO watermarks (source, last_read, first_read, initial_pending) VALUES ($s, $t, $t, $pending)
+                ON CONFLICT(source) DO UPDATE SET last_read = MAX(last_read, excluded.last_read),
+                    initial_pending = excluded.initial_pending;
+                """, null, ("$s", source), ("$t", T(to)), ("$pending", initialPending));
+    }
+
+    internal bool InitialPending(string source)
+    {
+        lock (_gate)
+            return Scalar("SELECT initial_pending FROM watermarks WHERE source = $s;", ("$s", source)) is 1L;
     }
 
     /// <summary>Moves a source's watermark and first read forward to <paramref name="to"/>; never back.</summary>
@@ -562,7 +576,7 @@ public sealed class InboxStore : IDisposable
                 (InboxState)r.GetInt32(5), r.GetInt32(6), r.IsDBNull(7) ? null : P(r.GetString(7)),
                 r.IsDBNull(8) ? null : r.GetString(8),
                 r.IsDBNull(9) ? null : JsonSerializer.Deserialize<SourceMessage>(r.GetString(9)), r.GetInt32(12),
-                r.GetInt32(13) != 0, r.GetInt32(13) == 2, r.GetInt32(14) != 0));
+                r.GetInt32(13) != 0, r.GetInt32(13) == 2, r.GetInt32(14) != 0, r.GetBoolean(15)));
         return list;
     }
 }

@@ -329,6 +329,20 @@ public sealed partial class TaskStore : IDisposable
             created_at TEXT NOT NULL
         );
         """,
+        // v23: recent mail headers for the checked list.
+        """
+        CREATE TABLE IF NOT EXISTS checked_emails (
+            mail_id        TEXT PRIMARY KEY,
+            sender_name    TEXT NOT NULL,
+            sender_address TEXT,
+            subject        TEXT NOT NULL,
+            received_at    TEXT NOT NULL,
+            checked_at     TEXT NOT NULL,
+            kind           TEXT NOT NULL,
+            marked_read_at TEXT,
+            is_first_run   INTEGER NOT NULL DEFAULT 0
+        );
+        """,
     ];
 
     public static int LatestVersion => Migrations.Length;

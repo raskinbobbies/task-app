@@ -922,12 +922,15 @@ public sealed partial class TaskService(TaskStore store, CoreOptions options, Ti
     /// is returned untouched (<see cref="FocusCreateOutcome.Existing"/>) and a closed task is reopened to Active
     /// (<see cref="FocusCreateOutcome.Reopened"/>).
     /// </summary>
-    public FocusCreateResult CreateFromFocus(string title, string? mailId = null)
+    public FocusCreateResult CreateFromFocus(string title, string? mailId = null) =>
+        CreateFromFocusCore(title, mailId, null);
+
+    private FocusCreateResult CreateFromFocusCore(string title, string? mailId, CheckedEmail? email)
     {
         if (string.IsNullOrWhiteSpace(title))
             throw new ArgumentException("A task needs a title.", nameof(title));
         var cleanTitle = title.Trim();
-        var cleanMail = string.IsNullOrWhiteSpace(mailId) ? null : mailId.Trim();
+        var cleanMail = email?.MailId ?? (string.IsNullOrWhiteSpace(mailId) ? null : mailId.Trim());
 
         return store.Atomic(() =>
         {
@@ -965,8 +968,10 @@ public sealed partial class TaskService(TaskStore store, CoreOptions options, Ti
             var now = UtcNow;
             var sourceId = cleanMail ?? $"focus-{Guid.NewGuid():N}";
             var kind = cleanMail is not null ? SourceKind.Email : SourceKind.ManualCapture;
-            var message = new SourceMessage(sourceId, kind, ContactResolver.Self, null, [], [], cleanTitle, cleanTitle, now, null);
-            var ask = new ExtractedAsk(sourceId, IsAsk: true, Summary: cleanTitle, Requester: ContactResolver.Self,
+            var sender = email?.SenderName ?? ContactResolver.Self;
+            var message = new SourceMessage(sourceId, kind, sender, email?.SenderAddress, [], [], cleanTitle,
+                email is null ? cleanTitle : "", email?.ReceivedAt ?? now, null);
+            var ask = new ExtractedAsk(sourceId, IsAsk: true, Summary: cleanTitle, Requester: sender,
                 DueAt: null, Effort: Effort.Unknown, Confidence: 1.0);
             var ingested = IngestCore(message, ask, sourceId, mergeByConversation: false, cause: TaskEventCause.Owner);
             var task = ingested.Task ?? throw new InvalidOperationException($"Focus task not created ({ingested.Outcome}).");

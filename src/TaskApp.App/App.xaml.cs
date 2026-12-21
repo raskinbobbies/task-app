@@ -285,6 +285,7 @@ public partial class App : Application
             workMemory: workMemory);
         _sync.FoldersListed += RepointSkippedFolders;
         StartReading(_sync, settings);
+        ConfigureLocalAi(settings.LocalAiBridgeEnabled);
         _sync.Status.SetUpAddress = () => { ShowSettings(); _settings?.ShowAddresses(); };
         _sync.Status.NeedsOwnAddress = settings.OwnerAddresses.Count == 0;
         IMailOpener? mailOpener = _sync.CanOpenMail ? _sync : null; // a fake-mail run has no mailbox to open
@@ -292,6 +293,7 @@ public partial class App : Application
         Func<bool> markReadEnabled = () => _appSettings.MarkOutlookReadOnTriage;
         Func<string, string?> subjectOf = id => _sync?.Session.Host?.SubjectOf(id);
         triage.UseMail(subjectOf, mailOpener);
+        // Explicit checked-email actions always use the marker. Only automatic task decisions consult the setting.
         triage.UseMailReadMarker(mailReadMarker, markReadEnabled);
         _now.UseMailReadMarker(mailReadMarker, markReadEnabled);
         _now.UseAskCopilot(copilotHost); // Ask Copilot about this: one click copies a prompt; Task never calls Copilot
@@ -1001,6 +1003,7 @@ public partial class App : Application
     /// <summary>A change from the Settings window, applied live: rituals now, owner name from the next mail check.</summary>
     private void ApplySettings(AppSettings settings)
     {
+        ConfigureLocalAi(settings.LocalAiBridgeEnabled);
         var bridgeChanged = settings.OpenFocusOnStart != _appSettings.OpenFocusOnStart;
         _appSettings = settings;
         ThemeManager.SetMode(settings.Theme);
@@ -1294,6 +1297,24 @@ public partial class App : Application
         _contacts.Activate();
     }
 
+    private LocalAiBridgeServer? _localAi;
+
+    private void ConfigureLocalAi(bool enabled)
+    {
+        bool shouldListen = enabled && !_quitting && !AppPaths.Current.IsOverridden;
+        if (!shouldListen || _localAi is { IsListening: false })
+        {
+            _localAi?.Dispose();
+            _localAi = null;
+        }
+        if (shouldListen && _localAi is null)
+        {
+            var busy = new BusyProcessGuard();
+            _localAi = new LocalAiBridgeServer(() => _sync?.Session.Host?.Generator, log: AppLog.Write,
+                canRun: () => _sync?.Session.Host?.CanRunModel == true && !busy.IsBusy());
+        }
+    }
+
     private SettingsWindow? _settings;
     private SettingsViewModel? _settingsVm;
 
@@ -1468,6 +1489,7 @@ public partial class App : Application
         // Stop answering launches first: OnExit runs only after the windows have closed, and an "open" handed over
         // in between would find no window to show (the launch then waits for this copy to close, see HandOver).
         _quitting = true;
+        ConfigureLocalAi(false);
         _periodicUpdateCheck?.Stop();
         try { _instance?.StopListening(); }
         catch (Exception ex) { AppLog.Error("quit: stop listening", ex); }
@@ -1493,6 +1515,7 @@ public partial class App : Application
     private void OnFatal(string source, Exception ex)
     {
         AppLog.Error($"unhandled ({source})", ex);
+        try { ConfigureLocalAi(false); } catch (Exception) { }
         try { _tray?.Dispose(); } catch (Exception) { }
         try { _hotkeys?.Dispose(); } catch (Exception) { }
         try { _focusServer?.Dispose(); } catch (Exception) { }
@@ -1578,6 +1601,8 @@ public partial class App : Application
         // says so) instead of handing "open" to a copy that will never show its window.
         try { _instance?.StopListening(); }
         catch (Exception ex) { AppLog.Error("exit: stop listening", ex); }
+        _quitting = true;
+        ConfigureLocalAi(false);
         _sharedBridgeWatcher?.Dispose();
         _sharedBridgeWatcher = null;
         var focusServer = _focusServer;
