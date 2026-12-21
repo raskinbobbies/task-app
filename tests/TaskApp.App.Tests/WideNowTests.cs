@@ -128,9 +128,9 @@ public class WideNowTests
         try
         {
             var items = menu.Items.OfType<MenuItem>().ToList();
-            Assert.Equal(["Pause & pick up later…", "Tomorrow"], items.Select(i => (string)i.Header));
-            Assert.Equal(["Now.DoneForNow", "Now.Tomorrow"], items.Select(AutomationProperties.GetAutomationId));
-            items[1].Command.Execute(null);
+            Assert.Equal("Pause & pick up later…", items[0].Header);
+            var tomorrow = Assert.Single(items, i => AutomationProperties.GetAutomationId(i) == "Now.Tomorrow");
+            tomorrow.Command.Execute(tomorrow.CommandParameter);
         }
         finally
         {

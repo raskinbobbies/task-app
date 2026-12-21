@@ -360,7 +360,7 @@ public sealed class TaskSession : IDisposable
     public void ChooseFromMore(Process process, string item) => WaitFor(() =>
     {
         if (FindNamed(process, item) is { } shown) return shown;
-        if (FindNamed(process, "Pick a day…") is null) Click(process, "Now.More");
+        if (FindNamed(process, "Add update…") is null) Click(process, "Now.More");
         return WaitFor(() => FindNamed(process, item), "the More menu", TimeSpan.FromSeconds(3));
     }, $"the More menu item \"{item}\"").Patterns.Invoke.Pattern.Invoke();
 

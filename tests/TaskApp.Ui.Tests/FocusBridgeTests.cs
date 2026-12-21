@@ -337,10 +337,20 @@ public sealed class FocusBridgeTests : IDisposable
         await vm.StartFocusCommand.ExecuteAsync();
         await WaitUntilAsync(() => opener.States.Count == 3);
 
-        await vm.SnoozeCommand.ExecuteAsync(vm.SnoozeChoices()[0]);
+        var choice = vm.SnoozeChoices()[0];
+        Assert.False(vm.SnoozeCommand.CanExecute(choice));
+        await vm.SnoozeCommand.ExecuteAsync(choice);
+        Assert.True(vm.IsRunning);
+
+        _h.Clock.Advance(NowViewModel.FocusLength);
+        vm.Tick();
         await WaitUntilAsync(() => opener.States.Count == 4);
-        Assert.Equal(TaskStateKind.Idle, opener.States.ElementAt(3).State);
-        Assert.Equal(secondId, opener.States.ElementAt(3).TaskId);
+        Assert.Equal(TaskStateKind.Ended, opener.States.ElementAt(3).State);
+
+        await vm.SnoozeCommand.ExecuteAsync(vm.SnoozeChoices()[0]);
+        await WaitUntilAsync(() => opener.States.Count == 5);
+        Assert.Equal(TaskStateKind.Idle, opener.States.ElementAt(4).State);
+        Assert.Equal(secondId, opener.States.ElementAt(4).TaskId);
     }
 
     [Fact]

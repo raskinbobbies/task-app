@@ -63,8 +63,8 @@ public class NamesTests
             ("Now.Start", "Start working (F)"), ("Now.Start.WithReply", "Start working (F)"),
             ("Now.KeepGoing", "Keep going (F or Enter)"), ("Detail.Start", "Start working"),
             ("Now.Dismiss", "Dismiss (N)"), ("Now.EndedDismiss", "Dismiss (N)"),
-            ("Now.DoneMore", "Pause or move to tomorrow"), ("Now.EndedDoneMore", "Pause or move to tomorrow"),
-            ("Detail.Dismiss", "Dismiss this task"), ("Detail.DoneMore", "Pause or move to tomorrow"),
+            ("Now.DoneMore", "Pause or defer to another day (S)"), ("Now.EndedDoneMore", "Pause or defer to another day (S)"),
+            ("Detail.Dismiss", "Dismiss this task"), ("Detail.DoneMore", "Pause or defer to another day"),
             ("Triage.Undo", "Undo (U)"), ("Triage.OpenInOutlook", "Open in Outlook (O)"), ("Triage.Keep", "Keep (K or Enter)"),
             ("Triage.Snooze", "Snooze till tomorrow (S)"),
             ("Triage.Dismiss", "Dismiss (N)"),
@@ -88,6 +88,9 @@ public class NamesTests
         var rows = t.Menu(t.Window.NowView).Items.Cast<object>()
             .Select(i => i is MenuItem item ? (string)item.Header : (string?)((Separator)i).Tag ?? "---").ToList();
         Assert.Equal(["---", "Add update…", "Draft a reply…"], rows.TakeLast(3));
+        Assert.Equal("Effort", rows[0]);
+        Assert.DoesNotContain(rows, r => r.StartsWith("Later today") || r.StartsWith("Tomorrow")
+            || r is "This morning" or "Next week" or "Pick a day…" or "Pause & pick up later…");
         Assert.DoesNotContain("Set status", rows);
     });
 
@@ -126,7 +129,7 @@ public class NamesTests
     {
         t.Add("Send the deck");
         await t.Open(Screen.Now);
-        await t.Press("Now.More");
+        await t.Press("Now.DoneMore");
         var pick = t.Menu(t.Window.NowView).Items.OfType<MenuItem>().First(i => Equals(i.Header, "Pick a day…"));
         await t.LeaveAndComeBack(async () =>
         {

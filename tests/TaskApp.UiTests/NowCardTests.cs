@@ -39,7 +39,8 @@ public class NowCardTests
         session.Now = Morning;
         var task = session.LaunchWithTasks(First);
 
-        session.ChooseFromMore(task, "Tomorrow morning");
+        session.Click(task, "Now.DoneMore");
+        session.Click(task, "Now.Tomorrow");
         session.WaitForText(task, "Next up tomorrow at 09:00.");
         session.WaitForText(task, "Snoozed ·");
 

@@ -11,7 +11,7 @@
              Focusable="False">
     <!--
       Keys (only while the window is active and no text box has focus; NowViewModel.MapKey decides):
-      Enter starts the focused button. F = launch in Focus / keep going, D = done, S or M = More (another day, effort, status, reply), N = dismiss, Q = quick wins first, T = triage, L = all tasks, U = undo, R = try again, A = add a task (empty card).
+      Enter starts the focused button. F = launch in Focus / keep going, D = done, S = pause or defer, M = More (effort, update, reply), N = dismiss, Q = quick wins first, T = triage, L = all tasks, U = undo, R = try again, A = add a task (empty card).
       On a waiting card (F7): C = chase (opens the sent mail), W = still waiting, D = done, N = drop; F, S and M do nothing. Esc closes an
       open menu, else hides the window. Tab starts on the card's actions, then the status lines (StatusView), the header,
       then the footer. Wide, the page fills a single raised workspace canvas with a centered column under a top bar
@@ -429,15 +429,15 @@
                             </Grid>
                             <StackPanel Orientation="Horizontal" Margin="0,0,6,6">
                                 <Button Style="{StaticResource Button.Split.Ghost.Left}" AutomationProperties.AutomationId="Now.Done" Content="Done" ToolTip="Done (D)" Command="{Binding DoneCommand}"/>
-                                <Button Style="{StaticResource Button.Split.Ghost.Right}" AutomationProperties.AutomationId="Now.DoneMore" Click="OnDoneMoreClick"
-                                        ToolTip="Pause or move to tomorrow" AutomationProperties.Name="More Done options"/>
+                                <Button x:Name="DoneMoreButton" Style="{StaticResource Button.Split.Ghost.Right}" AutomationProperties.AutomationId="Now.DoneMore" Click="OnDoneMoreClick"
+                                        ToolTip="Pause or defer to another day (S)" AutomationProperties.Name="More Done options"/>
                             </StackPanel>
                             <Button Style="{StaticResource Button.Subtle}" AutomationProperties.AutomationId="Now.Dismiss" Content="Dismiss"
                                     ToolTip="Dismiss (N)" AutomationProperties.Name="Dismiss"
                                     Command="{Binding DismissCommand}" Margin="0,0,6,6"/>
                             <Button Style="{StaticResource Button.Icon}" AutomationProperties.AutomationId="Now.More"
                                     ui:ButtonIcon.Data="{StaticResource Icon.More}" VerticalAlignment="Center"
-                                    ToolTip="Another day, effort, status or a reply (S or M)" Click="OnMoreClick" Margin="0,0,6,6"
+                                    ToolTip="Effort, update or a reply (M)" Click="OnMoreClick" Margin="0,0,6,6"
                                     AutomationProperties.Name="More actions"/>
                             <!-- Only with the reply line: the least likely action, so Subtle. An owner action: the line stays gone. -->
                             <Button Style="{StaticResource Button.Subtle}" AutomationProperties.AutomationId="Now.NotYet" Content="Not yet" ToolTip="Hide this: not done yet"
@@ -541,15 +541,15 @@
                                     Command="{Binding KeepGoingCommand}" IsDefault="{Binding KeepGoingIsDefault}" Margin="0,0,6,6"/>
                             <StackPanel Orientation="Horizontal" Margin="0,0,6,6">
                                 <Button Style="{StaticResource Button.Split.Ghost.Left}" AutomationProperties.AutomationId="Now.EndedDone" Content="Done" ToolTip="Done (D)" Command="{Binding DoneCommand}"/>
-                                <Button Style="{StaticResource Button.Split.Ghost.Right}" AutomationProperties.AutomationId="Now.EndedDoneMore" Click="OnEndedDoneMoreClick"
-                                        ToolTip="Pause or move to tomorrow" AutomationProperties.Name="More Done options"/>
+                                <Button x:Name="EndedDoneMoreButton" Style="{StaticResource Button.Split.Ghost.Right}" AutomationProperties.AutomationId="Now.EndedDoneMore" Click="OnEndedDoneMoreClick"
+                                        ToolTip="Pause or defer to another day (S)" AutomationProperties.Name="More Done options"/>
                             </StackPanel>
                             <Button Style="{StaticResource Button.Subtle}" AutomationProperties.AutomationId="Now.EndedDismiss" Content="Dismiss"
                                     ToolTip="Dismiss (N)" AutomationProperties.Name="Dismiss"
                                     Command="{Binding DismissCommand}" Margin="0,0,6,6"/>
                             <Button Style="{StaticResource Button.Icon}" AutomationProperties.AutomationId="Now.EndedMore"
                                     ui:ButtonIcon.Data="{StaticResource Icon.More}" VerticalAlignment="Center"
-                                    ToolTip="Another day, effort, status or a reply (S or M)" Click="OnMoreClick" Margin="0,0,6,6"
+                                    ToolTip="Effort, update or a reply (M)" Click="OnMoreClick" Margin="0,0,6,6"
                                     AutomationProperties.Name="More actions"/>
                         </WrapPanel>
                     </StackPanel>

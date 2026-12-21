@@ -224,7 +224,8 @@ public class NowViewModelTests : IDisposable
         await vm.RefreshAsync();
 
         var choices = vm.SnoozeChoices();
-        Assert.Equal(["Later today · 13:00", "Tomorrow morning"], choices.Select(c => c.Label));
+        Assert.Equal(["Later today · 13:00", "Tomorrow morning", "Next week"], choices.Select(c => c.Label));
+        Assert.Equal(new DateTimeOffset(2025, 12, 15, 9, 0, 0, TimeSpan.FromHours(1)), choices[2].Until);
 
         await vm.SnoozeCommand.ExecuteAsync(choices[1]);
         var stored = _h.Service.Get(t.Id)!;
@@ -628,7 +629,8 @@ public class NowViewModelTests : IDisposable
         Assert.Equal(NowKey.None, vm.MapKey('d', windowActive: false, textHasFocus: false));
         Assert.Equal(NowKey.None, vm.MapKey('d', windowActive: true, textHasFocus: true));
         Assert.Equal(NowKey.Start, vm.MapKey('F', true, false));
-        Assert.Equal(NowKey.More, vm.MapKey('s', true, false));
+        Assert.Equal(NowKey.More, vm.MapKey('m', true, false));
+        Assert.Equal(NowKey.Defer, vm.MapKey('s', true, false));
         Assert.Equal(NowKey.NotForMe, vm.MapKey('n', true, false));
         Assert.Equal(NowKey.QuickWins, vm.MapKey('q', true, false));
         Assert.Equal(NowKey.Triage, vm.MapKey('t', true, false));
@@ -843,6 +845,24 @@ public class SnoozeTimesTests
     [Fact]
     public void No_later_today_late_in_the_evening() =>
         Assert.Null(SnoozeTimes.LaterToday(new DateTimeOffset(2025, 12, 10, 21, 10, 0, TimeSpan.FromHours(1)), Zone));
+
+    [Fact]
+    public async Task Friday_snooze_choices_offer_each_time_once_in_Now_and_TaskDetail()
+    {
+        using var h = new Harness();
+        h.Clock.Advance(TimeSpan.FromDays(2)); // Friday
+        var task = h.Add("Friday task");
+        var now = new NowViewModel(h.Core, h.Clock);
+        await now.RefreshAsync();
+        var detail = new TaskDetailViewModel(h.Core, h.Clock);
+        await detail.OpenAsync(task.Id);
+
+        foreach (var choices in new[] { now.SnoozeChoices(), detail.SnoozeChoices })
+        {
+            Assert.Distinct(choices.Select(c => c.Until));
+            Assert.DoesNotContain(choices, c => c.Label == "Next week");
+        }
+    }
 
     [Fact]
     public async Task Friday_tomorrow_lands_on_Monday_across_Now_Triage_and_TaskDetail()

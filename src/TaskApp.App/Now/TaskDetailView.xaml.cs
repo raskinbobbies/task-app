@@ -3,6 +3,7 @@ using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
+using TaskApp.Ui;
 using TaskApp.Ui.Now;
 
 namespace TaskApp.App.Now;
@@ -14,9 +15,14 @@ public partial class TaskDetailView : UserControl
     {
         InitializeComponent();
         PreviewKeyDown += OnKey;
+        IsVisibleChanged += (_, e) =>
+        {
+            if (e.NewValue is false) CloseDeferMenus();
+        };
         PreviewMouseDown += OnMouseDownBeside; // this one tunnels; PreviewMouseLeftButtonDown only reaches each element by itself
         DataContextChanged += (_, e) =>
         {
+            CloseDeferMenus();
             if (e.OldValue is TaskDetailViewModel old) old.PropertyChanged -= OnVmChanged;
             if (e.NewValue is TaskDetailViewModel vm) vm.PropertyChanged += OnVmChanged;
             UpdateBackButton();
@@ -29,6 +35,15 @@ public partial class TaskDetailView : UserControl
     private ContextMenu? _categoryMenu;
     private ContextMenu? _moreMenu;
     private ContextMenu? _doneMenu;
+    private Guid? _doneFor;
+    private Popup? _picker;
+    private Guid? _pickerFor;
+
+    private void CloseDeferMenus()
+    {
+        if (_doneMenu is { IsOpen: true }) _doneMenu.IsOpen = false;
+        if (_picker is { IsOpen: true }) _picker.IsOpen = false;
+    }
 
     /// <summary>Wide All tasks: the page fills the sheet beside the list. The list has Back, and the text is centred at 680.</summary>
     public bool Side
@@ -98,6 +113,8 @@ public partial class TaskDetailView : UserControl
     /// or Esc and Ctrl+Enter stop working until the next click. Only inside the active window, never stealing focus.</summary>
     private void OnVmChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
     {
+        if (_doneMenu is { IsOpen: true } && (Vm?.TaskId != _doneFor || Vm?.CanDoneForNow != true)) _doneMenu.IsOpen = false;
+        if (_picker is { IsOpen: true } && (Vm?.TaskId != _pickerFor || Vm?.CanSnooze != true)) _picker.IsOpen = false;
         if (e.PropertyName == nameof(TaskDetailViewModel.EditingCommentSeq) && Vm is { IsEditingComment: true }) FocusEditBox();
         if (e.PropertyName != string.Empty) return;
         UpdateBackButton();
@@ -145,7 +162,8 @@ public partial class TaskDetailView : UserControl
         {
             // The first Esc closes an open menu, a comment's edit box, the fold picker, or Done for now strip, then empties a
             // draft, then goes back.
-            if (_doneMenu?.IsOpen == true) _doneMenu.IsOpen = false;
+            if (_picker?.IsOpen == true) _picker.IsOpen = false;
+            else if (_doneMenu?.IsOpen == true) _doneMenu.IsOpen = false;
             else if (_moreMenu?.IsOpen == true) _moreMenu.IsOpen = false;
             else if (_categoryMenu?.IsOpen == true) _categoryMenu.IsOpen = false;
             else if (vm.IsEditingComment)
@@ -235,17 +253,33 @@ public partial class TaskDetailView : UserControl
         var pause = new MenuItem { Header = "Pause & pick up later…", Command = vm.DoneForNow.ToggleCommand };
         AutomationProperties.SetAutomationId(pause, "Detail.DoneForNow");
         menu.Items.Add(pause);
-        if (vm.CanSnooze && vm.SnoozeChoices.FirstOrDefault(c => c.Label == "Tomorrow") is { } tomorrow)
+        var taskId = vm.TaskId;
+        if (vm.CanSnooze)
         {
-            var tomorrowItem = new MenuItem { Header = "Tomorrow", Command = vm.SnoozeCommand, CommandParameter = tomorrow };
-            AutomationProperties.SetAutomationId(tomorrowItem, "Detail.Tomorrow");
-            menu.Items.Add(tomorrowItem);
+            bool CanSnooze() => Vm == vm && vm.TaskId == taskId && vm.CanSnooze;
+            var snooze = new AsyncCommand(vm.SnoozeCommand.ExecuteAsync, CanSnooze);
+            DeferMenu.AddChoices(menu, vm.SnoozeChoices, snooze, "Detail.", () =>
+            {
+                if (!CanSnooze()) return;
+                if (_picker is { IsOpen: true }) _picker.IsOpen = false;
+                var popup = DeferMenu.OpenDayPicker(anchor, vm.FirstPickableDay, day =>
+                    CanSnooze() ? vm.SnoozeToDay(day) : Task.CompletedTask,
+                    () => Shell.DeferredFocus.RepairIfLost(this, () => !TakesFocus() ? null :
+                        Shell.DeferredFocus.CanReturnTo(DoneMoreButton, this) ? DoneMoreButton : MainAction));
+                _picker = popup;
+                _pickerFor = taskId;
+                popup.Closed += (_, _) =>
+                {
+                    if (ReferenceEquals(_picker, popup)) { _picker = null; _pickerFor = null; }
+                };
+            });
         }
         if (InputManager.Current.MostRecentInputDevice is KeyboardDevice)
             menu.Opened += (_, _) => menu.Items.OfType<MenuItem>().FirstOrDefault()?.Focus();
-        menu.Closed += (_, _) => { if (ReferenceEquals(_doneMenu, menu)) _doneMenu = null; };
+        menu.Closed += (_, _) => { if (ReferenceEquals(_doneMenu, menu)) { _doneMenu = null; _doneFor = null; } };
         Shell.HeldKeys.IgnoreRepeats(menu);
         _doneMenu = menu;
+        _doneFor = taskId;
         menu.IsOpen = true;
     }
 
@@ -268,19 +302,6 @@ public partial class TaskDetailView : UserControl
                 ToolTip = "Open a meeting invite in Outlook with this task's people (you send it)" };
             AutomationProperties.SetAutomationId(meeting, "Detail.ScheduleMeeting");
             menu.Items.Add(meeting);
-        }
-        if (vm.CanSnooze)
-        {
-            if (menu.Items.Count > 0) menu.Items.Add(new Separator());
-            var heading = new Separator { Tag = "Snooze", Style = (Style)FindResource("Menu.Heading") };
-            AutomationProperties.SetName(heading, "Snooze");
-            menu.Items.Add(heading);
-            foreach (var choice in vm.SnoozeChoices)
-            {
-                var item = new MenuItem { Header = choice.Label, Command = vm.SnoozeCommand, CommandParameter = choice };
-                AutomationProperties.SetAutomationId(item, "Detail.Snooze." + choice.Label.Replace(" ", ""));
-                menu.Items.Add(item);
-            }
         }
         if (menu.Items.Count == 0) return;
         if (InputManager.Current.MostRecentInputDevice is KeyboardDevice)

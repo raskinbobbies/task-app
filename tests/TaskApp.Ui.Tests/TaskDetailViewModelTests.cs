@@ -371,6 +371,25 @@ public class TaskDetailViewModelTests : IDisposable
     }
 
     [Fact]
+    public async Task Picked_day_snoozes_until_local_morning_and_can_be_undone()
+    {
+        var item = _h.Add("Pick a day");
+        var vm = Vm();
+        await vm.OpenAsync(item.Id);
+        Assert.Equal(new DateOnly(2025, 12, 11), vm.FirstPickableDay);
+        await vm.SnoozeToDay(new DateOnly(2025, 12, 18));
+        Assert.Equal(new DateTimeOffset(2025, 12, 18, 9, 0, 0, TimeSpan.FromHours(1)), _h.Service.Get(item.Id)!.SnoozedUntil);
+        await vm.UndoCommand.ExecuteAsync();
+        Assert.Equal(TaskState.Active, _h.Service.Get(item.Id)!.State);
+        Assert.Null(_h.Service.Get(item.Id)!.SnoozedUntil);
+
+        await vm.DoneCommand.ExecuteAsync();
+        Assert.False(vm.CanFold);
+        Assert.False(vm.CanScheduleMeeting);
+        Assert.False(vm.CanMore);
+    }
+
+    [Fact]
     public async Task Shows_the_task_and_its_history_newest_first()
     {
         var task = _h.Add("Send the deck", daysAgo: 1);

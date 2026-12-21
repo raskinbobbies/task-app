@@ -455,7 +455,7 @@
                             </Button>
                             <Button x:Name="DoneMoreButton" Style="{StaticResource Button.Split.Ghost.Right}" Click="OnDoneMoreClick"
                                     Visibility="{Binding CanDoneForNow, Converter={StaticResource Show}}"
-                                    ToolTip="Pause or move to tomorrow" AutomationProperties.Name="More Done options"
+                                    ToolTip="Pause or defer to another day" AutomationProperties.Name="More Done options"
                                     AutomationProperties.AutomationId="Detail.DoneMore"/>
                         </StackPanel>
                         <Button Style="{StaticResource Button.Subtle}" Content="Dismiss" Margin="0,0,6,6"

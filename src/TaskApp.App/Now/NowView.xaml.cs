@@ -18,15 +18,17 @@ public partial class NowView : UserControl
 {
     private readonly DispatcherTimer _tick = new() { Interval = TimeSpan.FromSeconds(1) };
 
-    // The open More menu or day picker, so Esc closes it before it hides the window.
+    // The open menu or day picker, so Esc closes it before it hides the window.
     private ContextMenu? _menu;
     private Popup? _picker;
+    private Guid? _pickerFor;
 
     // The More menu and Done split-button menu and the task they were opened for: they act on whatever the card shows when clicked.
     private ContextMenu? _moreMenu;
     private Guid? _moreFor;
     private ContextMenu? _doneMenu;
     private Guid? _doneFor;
+    private FocusState? _doneForFocus;
 
     /// <summary>How long a card the owner hasn't seen is on screen (window active) before its keys act.</summary>
     internal static readonly TimeSpan DefaultSettleTime = TimeSpan.FromMilliseconds(600);
@@ -59,6 +61,11 @@ public partial class NowView : UserControl
         _settle.Tick += (_, _) => { if (Settled()) _settle.Stop(); UpdateDefault(); };
         IsVisibleChanged += (_, e) =>
         {
+            if (e.NewValue is false)
+            {
+                if (_menu is { IsOpen: true }) _menu.IsOpen = false;
+                if (_picker is { IsOpen: true }) _picker.IsOpen = false;
+            }
             _freshShow = e.NewValue is true;
             // Shown again (opened, or the window back from the tray): the owner sees whatever card it shows.
             if (_freshShow) { _unseen = false; _onScreenSince = null; _settle.Stop(); UpdateDefault(); }
@@ -298,13 +305,15 @@ public partial class NowView : UserControl
             if (vm.HasStatus) Announce(StatusText, vm.Status!);
             else if (vm.HasUndo) Announce(UndoText, vm.UndoLabel);
         }
+        if (vm.TopId != _doneFor || vm.Focus != _doneForFocus || !vm.ShowCard || vm.IsWaiting) CloseDoneMenu();
         if (e.PropertyName == nameof(NowViewModel.Focus)) FocusMainAction();
         // A refresh can hide what had focus (the card became the empty state or "Try again"): move it to the new main
         // action, but only inside the active window, so nothing ever takes focus by itself.
         else if (e.PropertyName == "")
         {
-            if (vm.TopId != _moreFor || !vm.ShowCard || vm.IsRunning || vm.IsWaiting) CloseMore();
-            if (vm.TopId != _doneFor || !vm.ShowCard || vm.IsWaiting) CloseDoneMenu();
+            if (_moreMenu is { IsOpen: true } more && (vm.TopId != _moreFor || !vm.ShowCard || vm.IsRunning || vm.IsWaiting))
+                more.IsOpen = false;
+            if (vm.TopId != _pickerFor || !vm.ShowCard || vm.IsRunning || vm.IsWaiting) ClosePicker();
             RepairFocus();
             _freshShow = false;
         }
@@ -315,11 +324,8 @@ public partial class NowView : UserControl
         if (_doneMenu is { IsOpen: true } menu) menu.IsOpen = false;
     }
 
-    /// <summary>The card changed or went away under the More menu or its day picker: a choice made now would act on a task
-    /// the owner doesn't see. The header menu's items don't depend on the card, so it stays.</summary>
-    private void CloseMore()
+    private void ClosePicker()
     {
-        if (_moreMenu is { IsOpen: true } menu) menu.IsOpen = false;
         if (_picker is not { IsOpen: true } picker) return;
         // A menu gives focus back as it closes; a popup drops it on the window, where the letter keys don't reach this view.
         if (picker.Child.IsKeyboardFocusWithin) FocusMainAction();
@@ -428,7 +434,7 @@ public partial class NowView : UserControl
         // Nor while Today's plan or the wrap-up has focus: they act on the card, and the owner is looking at another task.
         // There U (undo the carry-over) and C (carry over) are the plan's own, so they pass on to it.
         if (PlanHasFocus && key is NowKey.Undo or NowKey.Chase) return;
-        if (key is NowKey.Start or NowKey.Done or NowKey.More or NowKey.NotForMe or NowKey.Chase or NowKey.StillWaiting
+        if (key is NowKey.Start or NowKey.Done or NowKey.Defer or NowKey.More or NowKey.NotForMe or NowKey.Chase or NowKey.StillWaiting
             && (!Settled() || PlanHasFocus))
         {
             e.Handled = true;
@@ -438,6 +444,9 @@ public partial class NowView : UserControl
         {
             case NowKey.Start: (vm.IsEnded ? vm.KeepGoingCommand : vm.StartFocusCommand).Execute(null); break;
             case NowKey.Done: vm.DoneCommand.Execute(null); break;
+            case NowKey.Defer:
+                OpenDoneMenu(vm.IsEnded ? EndedDoneMoreButton : DoneMoreButton, vm.IsEnded ? "Now.Ended" : "Now.", fromKeyboard: true);
+                break;
             case NowKey.More: OpenMoreMenu(e.OriginalSource as FrameworkElement ?? this, fromKeyboard: true); break;
             case NowKey.NotForMe: (vm.IsWaiting ? vm.DropCommand : vm.DismissCommand).Execute(null); break;
             case NowKey.Chase: vm.ChaseCommand.Execute(null); break;
@@ -515,61 +524,62 @@ public partial class NowView : UserControl
     }
 
     private void OnDoneMoreClick(object sender, RoutedEventArgs e) =>
-        OpenDoneMenu((FrameworkElement)sender, "Now.DoneForNow", "Now.Tomorrow");
+        OpenDoneMenu((FrameworkElement)sender, "Now.");
 
     private void OnRunningDoneMoreClick(object sender, RoutedEventArgs e) =>
-        OpenDoneMenu((FrameworkElement)sender, "Now.RunningDoneForNow", null);
+        OpenDoneMenu((FrameworkElement)sender, "Now.Running", includeChoices: false);
 
     private void OnEndedDoneMoreClick(object sender, RoutedEventArgs e) =>
-        OpenDoneMenu((FrameworkElement)sender, "Now.EndedDoneForNow", "Now.EndedTomorrow");
+        OpenDoneMenu((FrameworkElement)sender, "Now.Ended");
 
-    private void OpenDoneMenu(FrameworkElement anchor, string doneForNowId, string? tomorrowId)
+    private void OpenDoneMenu(FrameworkElement anchor, string prefix, bool includeChoices = true, bool fromKeyboard = false)
     {
         if (Vm is not { } vm) return;
-        var fromKeyboard = Keyboard.IsKeyDown(Key.Enter) || Keyboard.IsKeyDown(Key.Space);
+        fromKeyboard |= Keyboard.IsKeyDown(Key.Enter) || Keyboard.IsKeyDown(Key.Space);
         var target = System.Windows.Media.VisualTreeHelper.GetParent(anchor) as FrameworkElement ?? anchor;
         var menu = new ContextMenu { PlacementTarget = target, Placement = PlacementMode.Bottom };
         var pause = new MenuItem { Header = "Pause & pick up later…", Command = vm.DoneForNow.ToggleCommand };
-        AutomationProperties.SetAutomationId(pause, doneForNowId);
+        AutomationProperties.SetAutomationId(pause, prefix + "DoneForNow");
         menu.Items.Add(pause);
-        if (tomorrowId is not null)
-        {
-            var tomorrow = new MenuItem { Header = "Tomorrow", Command = vm.SnoozeTomorrowCommand };
-            AutomationProperties.SetAutomationId(tomorrow, tomorrowId);
-            menu.Items.Add(tomorrow);
-        }
+        var taskId = vm.TopId;
+        if (includeChoices)
+            DeferMenu.AddChoices(menu, vm.SnoozeChoices(), vm.SnoozeCommand, prefix, () =>
+            {
+                bool CanSnooze() => Vm == vm && vm.TopId == taskId && !vm.IsRunning && !vm.IsWaiting;
+                if (!CanSnooze()) return;
+                if (_picker is { IsOpen: true }) _picker.IsOpen = false;
+                var popup = DeferMenu.OpenDayPicker(anchor, vm.FirstPickableDay,
+                    day => CanSnooze() ? vm.SnoozeToDay(day) : Task.CompletedTask, RepairFocus);
+                _picker = popup;
+                _pickerFor = taskId;
+                popup.Closed += (_, _) =>
+                {
+                    if (ReferenceEquals(_picker, popup)) { _picker = null; _pickerFor = null; }
+                };
+            });
         if (_menu is { IsOpen: true } prev) prev.IsOpen = false;
-        if (fromKeyboard) menu.Opened += (_, _) => (menu.Items[0] as MenuItem)?.Focus();
+        if (fromKeyboard) menu.Opened += (_, _) => menu.Items.OfType<MenuItem>().First().Focus();
         menu.Closed += (_, _) =>
         {
             if (ReferenceEquals(_menu, menu)) _menu = null;
-            if (ReferenceEquals(_doneMenu, menu)) { _doneMenu = null; _doneFor = null; }
+            if (ReferenceEquals(_doneMenu, menu)) { _doneMenu = null; _doneFor = null; _doneForFocus = null; }
         };
         Shell.HeldKeys.IgnoreRepeats(menu);
         _menu = _doneMenu = menu;
-        _doneFor = vm.TopId;
+        _doneFor = taskId;
+        _doneForFocus = vm.Focus;
         menu.IsOpen = true;
     }
 
     private void OnMoreClick(object sender, RoutedEventArgs e) =>
         OpenMoreMenu((FrameworkElement)sender, fromKeyboard: Keyboard.IsKeyDown(Key.Enter) || Keyboard.IsKeyDown(Key.Space));
 
-    /// <summary>The More menu: the snooze choices, "Pick a day…", the effort, then "Add update…" and "Draft a reply…". From the keyboard the first item
+    /// <summary>The More menu: effort, then "Add update…" and "Draft a reply…". From the keyboard the first item
     /// takes focus, so arrows, Enter and Esc work straight away.</summary>
     private void OpenMoreMenu(FrameworkElement anchor, bool fromKeyboard)
     {
         if (Vm is not { } vm) return;
         var menu = new ContextMenu { PlacementTarget = anchor, Placement = PlacementMode.Bottom };
-        foreach (var choice in vm.SnoozeChoices())
-        {
-            var item = new MenuItem { Header = choice.Label };
-            item.Click += (_, _) => vm.SnoozeCommand.Execute(choice);
-            menu.Items.Add(item);
-        }
-        var pick = new MenuItem { Header = "Pick a day…" };
-        pick.Click += (_, _) => _picker = OpenDayPicker(anchor, vm);
-        menu.Items.Add(pick);
-        menu.Items.Add(new Separator());
         var heading = new Separator { Tag = "Effort", Style = (Style)FindResource("Menu.Heading") };
         AutomationProperties.SetName(heading, "Effort");
         menu.Items.Add(heading);
@@ -593,13 +603,13 @@ public partial class NowView : UserControl
             menu.Items.Add(reply);
         }
         if (_menu is { IsOpen: true } prev) prev.IsOpen = false;
-        if (fromKeyboard) menu.Opened += (_, _) => (menu.Items[0] as MenuItem)?.Focus();
+        if (fromKeyboard) menu.Opened += (_, _) => menu.Items.OfType<MenuItem>().First().Focus();
         menu.Closed += (_, _) =>
         {
             if (ReferenceEquals(_menu, menu)) _menu = null;
             if (ReferenceEquals(_moreMenu, menu)) { _moreMenu = null; _moreFor = null; }
         };
-        Shell.HeldKeys.IgnoreRepeats(menu); // a held Enter would snooze the task with the first item
+        Shell.HeldKeys.IgnoreRepeats(menu);
         _menu = _moreMenu = menu;
         _moreFor = vm.TopId;
         menu.IsOpen = true;
@@ -612,66 +622,5 @@ public partial class NowView : UserControl
         if (key == _lastAnnounced) return;
         _lastAnnounced = key;
         LiveRegion.Post(text);
-    }
-
-    private Popup OpenDayPicker(FrameworkElement anchor, NowViewModel vm)
-    {
-        var first = vm.FirstPickableDay.ToDateTime(TimeOnly.MinValue);
-        var calendar = new Calendar { DisplayDateStart = first, SelectedDate = first, DisplayDate = first };
-        System.Windows.Automation.AutomationProperties.SetName(calendar, "Snooze until the morning of");
-        var popup = new Popup
-        {
-            PlacementTarget = anchor, Placement = PlacementMode.Bottom, StaysOpen = false, Child = calendar,
-            AllowsTransparency = true,
-        };
-        void Choose()
-        {
-            if (calendar.SelectedDate is not { } d) return;
-            popup.IsOpen = false;
-            _ = vm.SnoozeToDay(DateOnly.FromDateTime(d));
-        }
-        calendar.PreviewMouseUp += (_, _) => { if (Mouse.Captured is CalendarItem) Mouse.Capture(null); };
-        // A click on a day picks it; arrow keys only move, Enter picks. Read from the day button, not from
-        // SelectedDatesChanged: the first day starts selected, so clicking it changes nothing.
-        calendar.PreviewMouseLeftButtonUp += (_, e) =>
-        {
-            for (var at = e.OriginalSource as DependencyObject; at is System.Windows.Media.Visual and not Calendar;
-                 at = System.Windows.Media.VisualTreeHelper.GetParent(at))
-            {
-                if (at is not CalendarDayButton { IsBlackedOut: false, DataContext: DateTime day }) continue;
-                calendar.SelectedDate = day;
-                Choose();
-                return;
-            }
-        };
-        Shell.HeldKeys.IgnoreRepeats(calendar); // the Enter on "Pick a day…", still held, must not pick the first day
-        // Preview: a day button takes Enter itself, so KeyDown never reaches the calendar. Enter on the month arrows and
-        // the header is left to them.
-        calendar.PreviewKeyDown += (_, e) =>
-        {
-            if (e.Key != Key.Enter) return;
-            if (e.OriginalSource is CalendarDayButton { IsBlackedOut: false, DataContext: DateTime day }) calendar.SelectedDate = day;
-            // On the calendar itself only the day on screen: not from the month or year view, or from a month paged away from.
-            else if (e.OriginalSource != calendar || calendar.DisplayMode != CalendarMode.Month || calendar.SelectedDate is not { } at
-                     || (at.Year, at.Month) != (calendar.DisplayDate.Year, calendar.DisplayDate.Month)) return;
-            Choose();
-            e.Handled = true;
-        };
-        calendar.KeyDown += (_, e) =>
-        {
-            if (e.Key == Key.Escape) { popup.IsOpen = false; e.Handled = true; }
-        };
-        // Unlike a menu, a popup drops focus on the window as it closes (Esc, a click on the page), where the letter keys
-        // don't reach this view. A click into another control or app keeps what it focused.
-        if (_picker is { IsOpen: true } prevPicker) prevPicker.IsOpen = false;
-        popup.Closed += (_, _) => RepairFocus();
-        popup.IsOpen = true;
-        // Only while this opening is still up in the window the owner is in: a picker already closed, or one in a window
-        // left behind, takes no focus.
-        calendar.Dispatcher.BeginInvoke(() =>
-        {
-            if (popup.IsOpen && Window.GetWindow(this)?.IsActive == true) calendar.Focus();
-        }, DispatcherPriority.Input);
-        return popup;
     }
 }

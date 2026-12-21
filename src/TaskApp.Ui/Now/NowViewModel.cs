@@ -50,7 +50,7 @@ public enum EmptyKind
 }
 
 /// <summary>What a plain letter key does on Now (the view runs it). <see cref="NowViewModel.MapKey"/> decides.</summary>
-public enum NowKey { None, Start, Done, More, NotForMe, QuickWins, Triage, Undo, Retry, Note, AllTasks, Chase, StillWaiting }
+public enum NowKey { None, Start, Done, Defer, More, NotForMe, QuickWins, Triage, Undo, Retry, Note, AllTasks, Chase, StillWaiting }
 
 /// <summary>
 /// The main surface: one Now card, the next two, a quiet triage count and the "Quick wins first" switch.
@@ -137,7 +137,7 @@ public sealed class NowViewModel : Observable
         ChaseCommand = new AsyncCommand(Chase, () => !_acting && CanChase);
         OpenLatestWaitingCommand = new AsyncCommand(OpenLatestWaiting, () => !_acting && CanChase);
         StillWaitingCommand = new AsyncCommand(() => Act((s, id) => s.StillWaiting(id), "Still waiting", keepFocus: true), () => !_acting && ShowCard && IsWaiting);
-        SnoozeCommand = new AsyncCommand(p => Snooze(p as SnoozeChoice), () => !_acting && ShowCard && !IsWaiting);
+        SnoozeCommand = new AsyncCommand(p => Snooze(p as SnoozeChoice), () => !_acting && ShowCard && !IsRunning && !IsWaiting);
         SnoozeTomorrowCommand = new AsyncCommand(
             () => Snooze(new SnoozeChoice("Tomorrow", SnoozeTimes.NextWorkdayMorning(_clock.GetUtcNow(), _core.Service.Options.MorningHour, _clock.LocalTimeZone))),
             () => !_acting && ShowCard && !IsWaiting);
@@ -526,7 +526,7 @@ public sealed class NowViewModel : Observable
     /// <summary>Parameter: a <see cref="SnoozeChoice"/> from <see cref="SnoozeChoices"/>.</summary>
     public AsyncCommand SnoozeCommand { get; }
 
-    /// <summary>The card's own "Tomorrow": snoozes the task to tomorrow morning in one click (More's day picker keeps the other days).</summary>
+    /// <summary>The card's own "Tomorrow": snoozes the task to tomorrow morning in one click.</summary>
     public AsyncCommand SnoozeTomorrowCommand { get; }
 
     /// <summary>Parameter: an <see cref="EffortChoice"/> from <see cref="EffortChoices"/>.</summary>
@@ -895,11 +895,15 @@ public sealed class NowViewModel : Observable
     public IReadOnlyList<SnoozeChoice> SnoozeChoices()
     {
         var choices = new List<SnoozeChoice>();
-        if (SnoozeTimes.LaterToday(_clock.GetUtcNow(), _clock.LocalTimeZone) is { } later)
+        var now = _clock.GetUtcNow();
+        var hour = _core.Service.Options.MorningHour;
+        var zone = _clock.LocalTimeZone;
+        if (SnoozeTimes.LaterToday(now, zone) is { } later)
             choices.Add(new($"Later today · {later:HH:mm}", later));
-        choices.Add(MorningIsToday()
-            ? new("This morning", null)
-            : new("Tomorrow morning", SnoozeTimes.NextWorkdayMorning(_clock.GetUtcNow(), _core.Service.Options.MorningHour, _clock.LocalTimeZone)));
+        DateTimeOffset? nextWorkday = MorningIsToday() ? null : SnoozeTimes.NextWorkdayMorning(now, hour, zone);
+        choices.Add(new(nextWorkday is null ? "This morning" : "Tomorrow morning", nextWorkday));
+        var nextWeek = SnoozeTimes.NextWeekMorning(now, hour, zone);
+        if (nextWeek != nextWorkday) choices.Add(new("Next week", nextWeek));
         return choices;
     }
 
@@ -921,7 +925,7 @@ public sealed class NowViewModel : Observable
 
     /// <summary>
     /// What a plain letter does. Only while the window is active and no text box has focus, so typing elsewhere
-    /// (or in a box here) never acts on a task. F launch in Focus / keep going, D done, S or M the More menu, N not for me,
+    /// (or in a box here) never acts on a task. F launch in Focus / keep going, D done, S pause or defer, M the More menu, N not for me,
     /// Q quick wins first, T triage, U undo, R retry, O note, L all tasks. On a waiting card: C chase, W still waiting,
     /// D done, N drop (F and S/M, which start, snooze and set effort, do nothing there).
     /// </summary>
@@ -937,7 +941,8 @@ public sealed class NowViewModel : Observable
             'C' when CanChase => NowKey.Chase,
             'W' when IsIdle && IsWaiting => NowKey.StillWaiting,
             'D' when ShowCard => NowKey.Done,
-            'S' or 'M' when ShowCard && !IsRunning && !IsWaiting => NowKey.More,
+            'S' when ShowCard && !IsRunning && !IsWaiting => NowKey.Defer,
+            'M' when ShowCard && !IsRunning && !IsWaiting => NowKey.More,
             'N' when IsIdle => NowKey.NotForMe,
             'O' when HasNote => NowKey.Note,
             'L' when ShowUpNext => NowKey.AllTasks,

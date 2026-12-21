@@ -206,7 +206,7 @@ public class FocusAfterActionsTests
         await t.CloseMenu(t.Window.NowView);
 
         await t.Focus("Now.Start");
-        await t.OpenMore(); // from the keyboard: its first item, a snooze, takes focus
+        await t.OpenCardMenu(); // from the keyboard: its first item, an effort, takes focus
         await t.Key(Key.Enter, repeat: true);
         Assert.Equal(shown, t.Now.TopId);
 
@@ -229,7 +229,7 @@ public class FocusAfterActionsTests
         t.Add("Call the venue");
         await t.Open(Screen.Now);
         await t.Focus("Now.Start");
-        await t.OpenMore();
+        await t.OpenCardMenu();
         var shown = t.Now.TopId!.Value;
 
         await t.LeaveAndComeBack(() => { t.Service.Done(shown); return Task.CompletedTask; }); // the reload swaps the card
@@ -256,7 +256,7 @@ public class FocusAfterActionsTests
         t.Add("Call the venue");
         await t.Open(Screen.Now);
         await t.Focus("Now.Start");
-        await t.OpenMore();
+        await t.OpenCardMenu();
         await t.Now.RefreshAsync(); // the same card: the menu stays
         await t.Settle();
         Assert.True(t.Menu(t.Window.NowView).IsOpen);
@@ -268,7 +268,7 @@ public class FocusAfterActionsTests
 
         await t.SeeCard(); // M waits until the new card has been on screen a moment
         await t.Focus("Now.Start");
-        await t.OpenMore();
+        await t.OpenCardMenu(Key.S);
         var day = await t.PickADay();
         shown = t.Now.TopId!.Value;
         t.Service.Done(shown);
@@ -282,7 +282,7 @@ public class FocusAfterActionsTests
         var task = t.Add("Send the deck");
         await t.Open(Screen.Now);
         await t.Focus("Now.Start");
-        await t.OpenMore();
+        await t.OpenCardMenu(Key.S);
         await t.PickADay(); // opens on the first pickable day
         await t.Key(Key.Enter, repeat: true);
         Assert.Null(t.Service.Get(task.Id)!.SnoozedUntil);
@@ -301,7 +301,7 @@ public class FocusAfterActionsTests
         var task = t.Add("Send the deck");
         await t.Open(Screen.Now);
         // Opened by clicks alone: nothing here needs the menu or the popup to take focus.
-        await t.Press("Now.More");
+        await t.Press("Now.DoneMore");
         t.Menu(t.Window.NowView).Items.OfType<MenuItem>().First(i => Equals(i.Header, "Pick a day…"))
             .RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
         await t.Until(() => t.Picker is { IsOpen: true, Child: Calendar { IsLoaded: true } });
@@ -325,7 +325,7 @@ public class FocusAfterActionsTests
     {
         t.Add("Send the deck");
         await t.Open(Screen.Now);
-        await t.Press("Now.More"); // by clicks, like the test above: no menu has to take focus
+        await t.Press("Now.DoneMore"); // by clicks, like the test above: no menu has to take focus
         t.Menu(t.Window.NowView).Items.OfType<MenuItem>().First(i => Equals(i.Header, "Pick a day…"))
             .RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
         await t.Until(() => t.Picker is { IsOpen: true, Child: Calendar { IsLoaded: true } });
@@ -343,7 +343,7 @@ public class FocusAfterActionsTests
         t.Add("Send the deck");
         t.Add("Book the room");
         await t.Open(Screen.Now);
-        await t.Press("Now.More");
+        await t.Press("Now.DoneMore");
         t.Menu(t.Window.NowView).Items.OfType<MenuItem>().First(i => Equals(i.Header, "Pick a day…"))
             .RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
         await t.Until(() => t.Picker is { IsOpen: true, Child.IsKeyboardFocusWithin: true });
@@ -773,15 +773,15 @@ public class FocusAfterActionsTests
             // Waits for the menu to open and the item to take focus: a busy PC can be slower than one settle.
             await Until(() => MenuOrNull(view) is { IsOpen: true } menu && menu.Items.OfType<MenuItem>().First(which).Focus());
 
-        /// <summary>The More menu from the keyboard (M), once its first item has focus.</summary>
-        public async Task OpenMore()
+        /// <summary>The requested menu from the keyboard, once its first item has focus.</summary>
+        public async Task OpenCardMenu(Key shortcut = System.Windows.Input.Key.M)
         {
-            await Key(System.Windows.Input.Key.M);
+            await Key(shortcut);
             await Until(() => MenuOrNull(Window.NowView) is { IsOpen: true } menu
                 && Keyboard.FocusedElement is MenuItem item && menu.Items.Contains(item));
         }
 
-        /// <summary>"Pick a day…" in the open More menu, once a day has focus.</summary>
+        /// <summary>"Pick a day…" in the open Done menu, once a day has focus.</summary>
         public async Task<CalendarDayButton> PickADay()
         {
             await FocusItem(Window.NowView, i => Equals(i.Header, "Pick a day…"));

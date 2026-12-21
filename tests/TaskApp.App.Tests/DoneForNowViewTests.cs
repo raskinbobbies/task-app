@@ -2,6 +2,7 @@ using System.Runtime.ExceptionServices;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
@@ -104,14 +105,25 @@ public sealed class DoneForNowViewTests
         Assert.NotNull(FindById<Button>(view, "Now.Dismiss"));
         Assert.NotNull(FindById<Button>(view, "Now.EndedDismiss"));
 
-        // Opening Done ▾ shows Pause & pick up later… and Tomorrow; Esc closes the menu first.
+        // Opening Done ▾ shows Pause & pick up later… and all defer choices; Esc closes the menu first.
         var doneMore = FindById<Button>(view, "Now.DoneMore");
         doneMore.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         var menuField = typeof(TaskApp.App.Now.NowView).GetField("_doneMenu", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
         var menu = Assert.IsType<ContextMenu>(menuField.GetValue(view));
-        Assert.Equal(["Pause & pick up later…", "Tomorrow"], menu.Items.OfType<MenuItem>().Select(m => (string)m.Header));
+        Assert.Equal(["Pause & pick up later…", "Later today · 13:00", "Tomorrow morning", "Next week", "Pick a day…"], menu.Items.OfType<MenuItem>().Select(m => (string)m.Header));
         Assert.True(SendEsc(view).Handled);
         Assert.False(menu.IsOpen);
+
+        FindById<Button>(view, "Now.EndedDoneMore").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        var ended = Assert.IsType<ContextMenu>(menuField.GetValue(view));
+        Assert.Equal(menu.Items.OfType<MenuItem>().Select(m => m.Header), ended.Items.OfType<MenuItem>().Select(m => m.Header));
+        ended.IsOpen = false;
+
+        FindById<Button>(view, "Now.More").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        var moreField = typeof(TaskApp.App.Now.NowView).GetField("_moreMenu", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+        var more = Assert.IsType<ContextMenu>(moreField.GetValue(view));
+        Assert.All(more.Items.OfType<MenuItem>(), item => Assert.StartsWith("MoreMenu.", AutomationProperties.GetAutomationId(item)));
+        more.IsOpen = false;
 
         // Running split button opens menu with only Pause & pick up later….
         FindById<Button>(view, "Now.RunningDoneMore").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -172,10 +184,22 @@ public sealed class DoneForNowViewTests
         doneMore.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         var doneMenuField = typeof(TaskDetailView).GetField("_doneMenu", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
         var doneMenu = Assert.IsType<ContextMenu>(doneMenuField.GetValue(view));
-        Assert.Equal(["Pause & pick up later…", "Tomorrow"], doneMenu.Items.OfType<MenuItem>().Select(m => (string)m.Header));
-        Assert.Equal(["Detail.DoneForNow", "Detail.Tomorrow"], doneMenu.Items.OfType<MenuItem>().Select(AutomationProperties.GetAutomationId));
+        Assert.Equal(["Pause & pick up later…", "Later today", "Tomorrow", "Next week", "Pick a day…"], doneMenu.Items.OfType<MenuItem>().Select(m => (string)m.Header));
+        Assert.Equal(["Detail.DoneForNow", "Detail.Snooze.LaterToday", "Detail.Tomorrow", "Detail.Snooze.NextWeek", ""], doneMenu.Items.OfType<MenuItem>().Select(AutomationProperties.GetAutomationId));
         Assert.True(SendEsc(view).Handled);
         Assert.False(doneMenu.IsOpen);
+        Assert.False(closed);
+
+        doneMore.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        doneMenu = Assert.IsType<ContextMenu>(doneMenuField.GetValue(view));
+        doneMenu.Items.OfType<MenuItem>().Last().RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        doneMenu.IsOpen = false;
+        var pickerField = typeof(TaskDetailView).GetField("_picker", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+        var picker = Assert.IsType<Popup>(pickerField.GetValue(view));
+        Assert.True(picker.IsOpen);
+        Assert.Equal(vm.FirstPickableDay.ToDateTime(TimeOnly.MinValue), Assert.IsType<Calendar>(picker.Child).DisplayDateStart);
+        Assert.True(SendEsc(view).Handled);
+        Assert.False(picker.IsOpen);
         Assert.False(closed);
 
         // Open Pause & pick up later… from the split-button menu.
@@ -211,7 +235,7 @@ public sealed class DoneForNowViewTests
     });
 
     [Fact]
-    public void TaskDetailView_More_menu_flattens_Snooze_choices_and_omits_duplicate_Dismiss() => RunAsync(async () =>
+    public void TaskDetailView_More_menu_only_contains_task_tools() => RunAsync(async () =>
     {
         var (core, store, clock) = MakeCore();
         var item = SaveTask(store, "Owed detail task");
@@ -227,11 +251,7 @@ public sealed class DoneForNowViewTests
         var menu = Assert.IsType<ContextMenu>(menuField.GetValue(view));
         try
         {
-            Assert.Contains(menu.Items.OfType<Separator>(), s => Equals(s.Tag, "Snooze"));
-            var snoozeItems = menu.Items.OfType<MenuItem>().Where(m => ReferenceEquals(m.Command, vm.SnoozeCommand)).ToList();
-            Assert.Equal(vm.SnoozeChoices.Count, snoozeItems.Count);
-            Assert.All(menu.Items.OfType<MenuItem>(), m => Assert.Empty(m.Items));
-            Assert.DoesNotContain(menu.Items.OfType<MenuItem>(), m => Equals(m.Header, "Dismiss"));
+            Assert.Equal(["Fold into…"], menu.Items.Cast<MenuItem>().Select(m => (string)m.Header));
         }
         finally
         {

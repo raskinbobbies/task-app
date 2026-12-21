@@ -282,7 +282,14 @@ public sealed class TaskDetailViewModel : Observable
     /// <summary>Snoozes an open owed task until the chosen <see cref="SnoozeChoice"/>, with Undo.</summary>
     public AsyncCommand SnoozeCommand { get; }
 
-    /// <summary>Snooze menu choices for the overflow menu (Later today, Tomorrow, Next week).</summary>
+    public DateOnly FirstPickableDay =>
+        DateOnly.FromDateTime(_clock.GetLocalNow().DateTime).AddDays(1);
+
+    public Task SnoozeToDay(DateOnly day) =>
+        Snooze(new SnoozeChoice(day.ToString("D"),
+            SnoozeTimes.MorningOf(day, _core.Service.Options.MorningHour, _clock.LocalTimeZone)));
+
+    /// <summary>Snooze menu choices for the Done menu (Later today, Tomorrow, Next week).</summary>
     public IReadOnlyList<SnoozeChoice> SnoozeChoices
     {
         get
@@ -292,8 +299,10 @@ public sealed class TaskDetailViewModel : Observable
             var hour = _core.Service.Options.MorningHour;
             var list = new List<SnoozeChoice>(3);
             if (SnoozeTimes.LaterToday(now, tz) is { } later) list.Add(new SnoozeChoice("Later today", later));
-            list.Add(new SnoozeChoice("Tomorrow", SnoozeTimes.NextWorkdayMorning(now, hour, tz)));
-            list.Add(new SnoozeChoice("Next week", SnoozeTimes.NextWeekMorning(now, hour, tz)));
+            var nextWorkday = SnoozeTimes.NextWorkdayMorning(now, hour, tz);
+            var nextWeek = SnoozeTimes.NextWeekMorning(now, hour, tz);
+            list.Add(new SnoozeChoice("Tomorrow", nextWorkday));
+            if (nextWeek != nextWorkday) list.Add(new SnoozeChoice("Next week", nextWeek));
             return list;
         }
     }
@@ -317,7 +326,7 @@ public sealed class TaskDetailViewModel : Observable
     public bool CanNotForMe => _task is { IsOpen: true, Direction: TaskDirection.Owed };
     public bool CanSnooze => _task is { IsOpen: true, Direction: TaskDirection.Owed };
     public bool CanFold => _task is { IsOpen: true, Direction: TaskDirection.Owed };
-    public bool CanMore => CanFold || CanSnooze || CanScheduleMeeting;
+    public bool CanMore => CanFold || CanScheduleMeeting;
     public bool FoldPickerOpen => _foldPickerOpen;
     public ObservableCollection<FoldCandidate> FoldCandidates { get; } = [];
     public bool HasFoldCandidates => FoldCandidates.Count > 0;
