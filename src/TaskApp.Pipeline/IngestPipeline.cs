@@ -881,6 +881,7 @@ public sealed class IngestPipeline : IAsyncDisposable
 
     private bool RecordChecked(SourceMessage message, CheckedEmailKind kind, bool initialScan)
     {
+        if (message.AlreadyRead) return false;
         if (message.Kind != SourceKind.Email || message.ReceivedAt < _clock.GetUtcNow().AddDays(-7)) return false;
         try
         {

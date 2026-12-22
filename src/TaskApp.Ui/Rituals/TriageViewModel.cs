@@ -266,6 +266,8 @@ public sealed partial class TriageViewModel : Observable, IDisposable
     {
         Interlocked.Increment(ref _refreshGeneration);
         _checkedSession++;
+        _expandedSenders.Clear();
+        foreach (var group in FilteredSenderGroups) group.Expanded = false;
         _markedRead = null;
         Raise(nameof(CanUndoChecked));
         Raise(nameof(CheckedReadNotice));

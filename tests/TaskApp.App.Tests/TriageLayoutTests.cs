@@ -168,6 +168,47 @@ public class TriageLayoutTests
     });
 
     [Fact]
+    public void Checked_days_and_sender_groups_offer_scoped_read_actions() => Run(1, async t =>
+    {
+        t.AddChecked();
+        t.AddChecked("past", daysAgo: 1);
+        t.AddChecked("news1", CheckedEmailKind.Filtered);
+        t.AddChecked("news2", CheckedEmailKind.Filtered, 1);
+        t.Vm.UseMailReadMarker(new ReadMarker());
+        await t.StartEmpty();
+        t.Vm.FilteredExpanded = true;
+        t.Layout();
+        var scroll = t.ViewElement<ScrollViewer>("CheckedScroll");
+        Assert.Contains("Today", Stage.Labels(scroll));
+        Assert.Contains("Yesterday", Stage.Labels(scroll));
+        var day = t.Vm.NoTaskDayGroups[1];
+        var dayRead = Stage.Descendants(scroll).OfType<Button>().Single(b => ReferenceEquals(b.Tag, day.Rows));
+        dayRead.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await t.Until(() => t.Vm.NoTaskEmails.Count == 1 && t.Vm.CheckedActionsEnabled);
+        t.Layout();
+        Assert.Equal("mail", Assert.Single(t.Vm.NoTaskEmails).Email.MailId);
+        var group = Assert.Single(t.Vm.FilteredSenderGroups);
+        var toggle = Stage.Descendants(scroll).OfType<System.Windows.Controls.Primitives.ToggleButton>()
+            .Single(b => b.DataContext == group);
+        Assert.Equal("Sender, 2 emails", AutomationProperties.GetName(toggle));
+        var rows = Stage.Descendants(scroll).OfType<ItemsControl>().Single(c => c.Name == "SenderRows");
+        Assert.Equal(Visibility.Collapsed, rows.Visibility);
+        toggle.IsChecked = true;
+        t.Layout();
+        Assert.True(group.Expanded);
+        Assert.Equal(Visibility.Visible, rows.Visibility);
+        Assert.Equal(2, Stage.Labels(rows).Count(label => label == "Read"));
+        toggle.IsChecked = false;
+        t.Layout();
+        Assert.Equal(Visibility.Collapsed, rows.Visibility);
+        var read = Stage.Descendants(scroll).OfType<Button>().Single(b => ReferenceEquals(b.Tag, group.Rows));
+        Assert.Contains("Mark 2 read", Stage.Labels(read));
+        read.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await t.Until(() => !t.Vm.HasFiltered);
+        Assert.Single(t.Vm.NoTaskEmails);
+    });
+
+    [Fact]
     public void Empty_triage_scrolls_through_all_checked_mail_until_a_card_arrives() => Run(1, async t =>
     {
         for (var i = 0; i < 20; i++) t.AddChecked($"checked-{i}");
@@ -219,7 +260,11 @@ public class TriageLayoutTests
 
         t.Vm.UseMailReadMarker(new ReadMarker());
         var read = t.Find<Button>(null, "ReadCheckedButton");
+        var actions = ((StackPanel)read.Parent).Children.OfType<Button>().ToArray();
+        Assert.Equal([0.9, 0.45, 0.45], actions.Select(b => b.Opacity));
+        Assert.All(actions, b => Assert.True(b.IsTabStop && b.Focusable && b.IsVisible));
         read.Focus();
+        Assert.All(actions, b => Assert.Equal(1.0, b.Opacity));
         await t.Vm.MarkCheckedReadAsync(t.Vm.NoTaskEmails);
         await t.Settle();
         var undo = t.Find<Button>(null, "CheckedUndo");
@@ -258,8 +303,8 @@ public class TriageLayoutTests
             _service.Ingest(mail, new ExtractedAsk(id, true, "Send the budget numbers " + id, "Sam Rivers", null, Effort.Medium, 0.9));
         }
 
-        public void AddChecked(string id = "mail") => _service.RecordCheckedEmail(id, "Sender", null, "FYI",
-            DateTimeOffset.UtcNow, CheckedEmailKind.NoTask, false);
+        public void AddChecked(string id = "mail", CheckedEmailKind kind = CheckedEmailKind.NoTask, int daysAgo = 0) =>
+            _service.RecordCheckedEmail(id, "Sender", null, "FYI", DateTimeOffset.Now.AddDays(-daysAgo), kind, false);
 
         public static string[] Labels(DependencyObject root) =>
             Descendants(root).OfType<TextBlock>().Select(text => text.Text).ToArray();
@@ -367,7 +412,7 @@ public class TriageLayoutTests
             await Dispatcher.Yield(DispatcherPriority.ContextIdle);
         }
 
-        private static IEnumerable<DependencyObject> Descendants(DependencyObject root)
+        public static IEnumerable<DependencyObject> Descendants(DependencyObject root)
         {
             for (var i = 0; i < VisualTreeHelper.GetChildrenCount(root); i++)
             {

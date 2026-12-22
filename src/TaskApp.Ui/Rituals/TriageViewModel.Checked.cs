@@ -1,18 +1,54 @@
+using System.Globalization;
 using TaskApp.Core;
 
 namespace TaskApp.Ui.Rituals;
 
 public sealed partial class TriageViewModel
 {
-    public sealed record CheckedRow(CheckedEmail Email, string Age)
+    public sealed record CheckedRow(CheckedEmail Email, string Age, string TimeLabel)
     {
         public string Subject => string.IsNullOrWhiteSpace(Email.Subject) ? "(No subject)" : Email.Subject;
+        public bool ShowAddress => HasAddress && !string.Equals(Email.SenderName.Trim(),
+            Email.SenderAddress?.Trim(), StringComparison.OrdinalIgnoreCase);
         public bool HasAddress => !string.IsNullOrWhiteSpace(Email.SenderAddress);
     }
+
+    public sealed record DayGroup(string Label, IReadOnlyList<CheckedRow> Rows, bool ShowHeader)
+    {
+        public string MarkReadAutomationName => $"Mark {Rows.Count} from {Label} as read in Outlook";
+    }
+
+    public sealed class SenderGroup(string key, IReadOnlyList<CheckedRow> rows, HashSet<string> expanded) : Observable
+    {
+        public IReadOnlyList<CheckedRow> Rows => rows;
+        public bool Repeated => Rows.Count >= 2;
+        public string Sender => !string.IsNullOrWhiteSpace(Rows[0].Email.SenderName)
+            ? Rows[0].Email.SenderName.Trim() : Rows[0].HasAddress ? Rows[0].Email.SenderAddress!.Trim() : "Unknown sender";
+        public string Label => $"{Sender} ({Rows.Count})";
+        public string AutomationName => $"{Sender}, {Rows.Count} emails";
+        public string MarkReadAutomationName => $"Mark {Rows.Count} from {Sender} as read in Outlook";
+
+        private bool _expanded = expanded.Contains(key);
+        public bool Expanded
+        {
+            get => _expanded;
+            set
+            {
+                if (value) expanded.Add(key);
+                else expanded.Remove(key);
+                Set(ref _expanded, value);
+            }
+        }
+    }
+
+    private readonly HashSet<string> _expandedSenders = [];
+    public IReadOnlyList<DayGroup> NoTaskDayGroups { get; private set; } = [];
+    public IReadOnlyList<SenderGroup> FilteredSenderGroups { get; private set; } = [];
 
     private sealed record MarkedReadUndo(IReadOnlyList<string> MailIds, IReadOnlyList<string> ChangedIds);
     private MarkedReadUndo? _markedRead;
     private bool? _checkedOverride;
+    private DateTime _checkedToday;
     private bool _filteredExpanded;
     private bool _checkedBusy;
     private int _checkedSession;
@@ -51,18 +87,37 @@ public sealed partial class TriageViewModel
     private void SetCheckedEmails(IReadOnlyList<CheckedEmail> emails)
     {
         var now = _clock.GetUtcNow();
+        var zone = _clock.LocalTimeZone;
+        var today = TimeZoneInfo.ConvertTime(now, zone).Date;
         CheckedRow Row(CheckedEmail email)
         {
             var age = now - email.ReceivedAt;
-            return new(email, age.TotalDays >= 1 ? $"{age.Days}d" :
-                age.TotalHours >= 1 ? $"{age.Hours}h" : $"{Math.Max(0, age.Minutes)}m");
+            var relative = age.TotalDays >= 1 ? $"{age.Days}d" :
+                age.TotalHours >= 1 ? $"{age.Hours}h" : $"{Math.Max(0, age.Minutes)}m";
+            var local = TimeZoneInfo.ConvertTime(email.ReceivedAt, zone);
+            return new(email, relative, email.Kind == CheckedEmailKind.NoTask && local.Date != today
+                ? local.ToString("HH:mm", CultureInfo.InvariantCulture) : relative);
         }
 
         var noTask = emails.Where(e => e.Kind == CheckedEmailKind.NoTask).Select(Row).ToArray();
         var filtered = emails.Where(e => e.Kind == CheckedEmailKind.Filtered).Select(Row).ToArray();
-        if (NoTaskEmails.SequenceEqual(noTask) && FilteredEmails.SequenceEqual(filtered)) return;
+        if (_checkedToday == today && NoTaskEmails.SequenceEqual(noTask) && FilteredEmails.SequenceEqual(filtered)) return;
+        _checkedToday = today;
         NoTaskEmails = noTask;
         FilteredEmails = filtered;
+        var days = noTask.OrderByDescending(r => r.Email.ReceivedAt)
+            .GroupBy(r => TimeZoneInfo.ConvertTime(r.Email.ReceivedAt, zone).Date)
+            .OrderByDescending(g => g.Key).ToArray();
+        NoTaskDayGroups = days.Select(g => new DayGroup(
+            g.Key == today ? "Today" : g.Key == today.AddDays(-1) ? "Yesterday" : g.Key.ToString("ddd d MMM"),
+            g.ToArray(), days.Length > 1 || g.Key != today)).ToArray();
+
+        // GroupBy preserves first appearance, so newest mail determines sender order and display name.
+        FilteredSenderGroups = filtered.OrderByDescending(r => r.Email.ReceivedAt)
+            .GroupBy(r => (r.HasAddress ? r.Email.SenderAddress! : r.Email.SenderName).Trim().ToLowerInvariant())
+            .Select(g => new SenderGroup(g.Key, g.ToArray(), _expandedSenders)).ToArray();
+        Raise(nameof(NoTaskDayGroups));
+        Raise(nameof(FilteredSenderGroups));
         Raise(nameof(NoTaskEmails));
         Raise(nameof(FilteredEmails));
         Raise(nameof(CheckedCount));

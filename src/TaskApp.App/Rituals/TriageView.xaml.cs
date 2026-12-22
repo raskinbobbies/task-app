@@ -93,6 +93,12 @@ public partial class TriageView : UserControl
         if (Vm is { } vm) await vm.MarkCheckedReadAsync(vm.FilteredEmails);
     }
 
+    private async void ReadCheckedGroup(object sender, RoutedEventArgs e)
+    {
+        if (Vm is { } vm && sender is Button { Tag: IReadOnlyList<TriageViewModel.CheckedRow> rows })
+            await vm.MarkCheckedReadAsync(rows);
+    }
+
     private async void ReadChecked(object sender, RoutedEventArgs e)
     {
         if (Vm is { } vm && sender is Button { DataContext: TriageViewModel.CheckedRow row }) await vm.MarkCheckedReadAsync([row]);

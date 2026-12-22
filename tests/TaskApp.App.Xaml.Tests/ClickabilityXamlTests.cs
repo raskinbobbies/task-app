@@ -25,12 +25,19 @@ public class ClickabilityXamlTests
         var doc = Load("Rituals/TriageView.xaml");
         var row = doc.Descendants().Single(e => (string?)e.Attribute(Key) == "CheckedRow");
         var buttons = row.Descendants(XName.Get("Button", P)).ToArray();
-        var actions = new[] { "Open in Outlook", "Mark as read in Outlook", "Add as task" };
+        var actions = new[] { "Mark as read in Outlook", "Open in Outlook", "Add as task" };
         Assert.Equal(actions.Select(action => $"{{Binding Subject, StringFormat='{action} - {{0}}'}}"),
             buttons.Select(b => (string?)b.Attribute("AutomationProperties.Name")));
-        Assert.Equal("{StaticResource Button.Icon}", (string?)buttons[0].Attribute("Style"));
-        Assert.Equal("{StaticResource Icon.ExternalLink}", (string?)buttons[0].Attribute(XName.Get("ButtonIcon.Data", "clr-namespace:TaskApp.App.Controls")));
-        Assert.Equal("OpenChecked", (string?)buttons[0].Attribute("Click"));
+        Assert.Equal("ReadChecked", (string?)buttons[0].Attribute("Click"));
+        Assert.Equal("PromoteChecked", (string?)buttons[2].Attribute("Click"));
+        Assert.All(buttons, b =>
+        {
+            Assert.Null(b.Attribute("Visibility"));
+            Assert.Null(b.Attribute("IsTabStop"));
+        });
+        Assert.Equal("{StaticResource Button.Icon}", (string?)buttons[1].Attribute("Style"));
+        Assert.Equal("{StaticResource Icon.ExternalLink}", (string?)buttons[1].Attribute(XName.Get("ButtonIcon.Data", "clr-namespace:TaskApp.App.Controls")));
+        Assert.Equal("OpenChecked", (string?)buttons[1].Attribute("Click"));
         Assert.DoesNotContain(row.Descendants().Attributes(), a => a.Name.LocalName.StartsWith("Mouse"));
         var scroll = doc.Descendants().Single(e => (string?)e.Attribute(Name) == "CheckedScroll");
         Assert.Contains(scroll.Ancestors(), e => (string?)e.Attribute("DockPanel.Dock") == "Bottom");

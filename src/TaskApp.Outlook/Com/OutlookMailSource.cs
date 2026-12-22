@@ -471,6 +471,14 @@ public sealed class OutlookMailSource(OutlookConnection outlook, TimeZoneInfo? z
         public string EntryId => (string)m.EntryID;
         public string? Subject => (string?)m.Subject;
         public DateTime ReceivedLocal => (DateTime)m.ReceivedTime;
+        public bool? IsUnread
+        {
+            get
+            {
+                try { return (bool?)m.UnRead; }
+                catch (Exception e) when (!Com.IsFatal(e)) { return null; }
+            }
+        }
         public object? DeliveryTimeProperty
         {
             get

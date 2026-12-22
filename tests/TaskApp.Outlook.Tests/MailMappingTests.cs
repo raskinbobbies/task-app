@@ -123,6 +123,15 @@ public class MailMapperTests
         [new("Jordan Lee", "jordan@example.com", RecipientType.To), new("Team List", null, RecipientType.To), new("Sam Okafor", "sam@example.com", RecipientType.Cc)],
         "Draft", "Please review.\n> old", html, new DateTimeOffset(2026, 12, 9, 23, 30, 0, TimeSpan.Zero), "conv-1");
 
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(null, false)]
+    public void Only_explicitly_read_mail_maps_to_already_read(bool? isUnread, bool alreadyRead)
+    {
+        Assert.Equal(alreadyRead, MailMapper.Map(Mail() with { IsUnread = isUnread }, Plus10).AlreadyRead);
+    }
+
     [Fact]
     public void Maps_email_fields()
     {

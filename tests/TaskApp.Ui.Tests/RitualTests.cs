@@ -97,6 +97,73 @@ public class TriageViewModelTests : IDisposable
         Assert.Null(vm.CheckedReadNotice);
     }
 
+    [Fact]
+    public async Task Checked_addresses_only_show_distinct_values()
+    {
+        void Add(string id, string? address) => _h.Service.RecordCheckedEmail(id, "Sam@example.test", address,
+            "FYI", Harness.Wed10am, CheckedEmailKind.NoTask, false);
+        Add("same", "sam@EXAMPLE.test");
+        Add("other", "other@example.test");
+        Add("blank", null);
+        using var vm = Vm();
+        await vm.StartAsync();
+        Assert.Equal("other", Assert.Single(vm.NoTaskEmails, r => r.ShowAddress).Email.MailId);
+    }
+
+    [Fact]
+    public async Task Local_days_only_show_headers_when_needed_and_read_just_the_selected_day()
+    {
+        var zone = _h.Clock.LocalTimeZone;
+        var day = TimeZoneInfo.ConvertTime(Harness.Wed10am, zone).Date.AddHours(12);
+        var noon = new DateTimeOffset(day, zone.GetUtcOffset(day));
+        _h.Clock.Advance(noon - Harness.Wed10am);
+        void Add(string id, DateTimeOffset time) => _h.Service.RecordCheckedEmail(id, "Sam", null,
+            "FYI", time.ToUniversalTime(), CheckedEmailKind.NoTask, false);
+        Add("today", noon.AddMinutes(-14));
+        using var vm = Vm();
+        var marker = new Marker();
+        vm.UseMailReadMarker(marker, () => false);
+        await vm.StartAsync();
+        Assert.False(Assert.Single(vm.NoTaskDayGroups).ShowHeader);
+        Add("late", noon.AddHours(-12).AddMinutes(-1));
+        Add("early", noon.AddDays(-1));
+        Add("old", noon.AddDays(-2).AddHours(1));
+        await vm.RefreshAsync();
+        Assert.All(vm.NoTaskDayGroups, g => Assert.True(g.ShowHeader));
+        Assert.Equal(["Today", "Yesterday", noon.AddDays(-2).ToString("ddd d MMM")], vm.NoTaskDayGroups.Select(g => g.Label));
+        Assert.Equal(["14m", "23:59", "12:00", "13:00"], vm.NoTaskEmails.Select(r => r.TimeLabel));
+        await vm.MarkCheckedReadAsync(vm.NoTaskDayGroups[1].Rows);
+        Assert.Equal(["late", "early"], marker.Read);
+        Assert.Equal(["today", "old"], vm.NoTaskEmails.Select(r => r.Email.MailId));
+    }
+
+    [Fact]
+    public async Task Filtered_sender_disclosures_follow_recent_mail_and_remember_expansion_for_one_session()
+    {
+        void Add(string id, string name, string? address, int minutes) => _h.Service.RecordCheckedEmail(id, name,
+            address, "News", Harness.Wed10am.AddMinutes(-minutes), CheckedEmailKind.Filtered, false);
+        Add("one", "News", "one@example.test", 4);
+        Add("two", "Daily", "ONE@example.test", 1);
+        Add("three", " News ", null, 2);
+        Add("four", "news", "", 5);
+        Add("solo", "News", "other@example.test", 3);
+        using var vm = Vm();
+        await vm.StartAsync();
+        var groups = vm.FilteredSenderGroups;
+        Assert.Equal([true, true, false], groups.Select(g => g.Repeated));
+        Assert.Equal(["two", "one"], groups[0].Rows.Select(r => r.Email.MailId));
+        Assert.Equal(["three", "four"], groups[1].Rows.Select(r => r.Email.MailId));
+        Assert.Equal("solo", Assert.Single(groups[2].Rows).Email.MailId);
+        Assert.All(groups, g => Assert.False(g.Expanded));
+        groups[0].Expanded = true;
+        Add("new", "news", null, 0);
+        await vm.RefreshAsync();
+        Assert.False(vm.FilteredSenderGroups[0].Expanded);
+        Assert.True(vm.FilteredSenderGroups[1].Expanded);
+        await vm.StartAsync();
+        Assert.All(vm.FilteredSenderGroups, g => Assert.False(g.Expanded));
+    }
+
     private void SeedChecked()
     {
         _h.Service.RecordCheckedEmail("a", "A", "a@example.test", "FYI", Harness.Wed10am.AddMinutes(-14), CheckedEmailKind.NoTask, false);

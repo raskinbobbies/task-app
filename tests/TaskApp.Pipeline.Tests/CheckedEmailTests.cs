@@ -1,9 +1,50 @@
+using System.Text.Json;
 using TaskApp.Core;
 
 namespace TaskApp.Pipeline.Tests;
 
 public sealed class CheckedEmailTests
 {
+    [Fact]
+    public void Legacy_message_json_does_not_imply_already_read()
+    {
+        var json = JsonSerializer.SerializeToNode(Fx.Msg("legacy", Fx.Start))!.AsObject();
+        Assert.True(json.Remove(nameof(SourceMessage.AlreadyRead)));
+        Assert.False(json.Deserialize<SourceMessage>()!.AlreadyRead);
+    }
+
+    [Fact]
+    public async Task Already_read_mail_still_produces_tasks_but_no_checked_rows()
+    {
+        await using var rig = new Rig();
+        rig.Extractor.Handler = (m, _) => Task.FromResult(Fx.Completed(m, m.SourceId == "ask" ? 1 : 0));
+        rig.Mail.Messages.Add(Fx.Msg("ask", Fx.Start) with { AlreadyRead = true });
+        rig.Mail.Messages.Add(Fx.Msg("no-task", Fx.Start) with { AlreadyRead = true });
+        rig.Mail.Messages.Add(Fx.Msg("filtered", Fx.Start, "newsletter") with { AlreadyRead = true });
+
+        await rig.Pipeline.PollAsync("mail");
+        await rig.DrainAsync();
+
+        Assert.Equal(["ask", "no-task"], rig.Extractor.Calls.Order());
+        Assert.Single(rig.TaskStore.All(TaskDirection.Owed));
+        Assert.Equal(InboxState.FilteredOut, rig.Inbox.Get("filtered")!.State);
+        Assert.False(rig.Tasks.HasAnyCheckedEmails());
+        Assert.Equal(0, rig.Pipeline.CheckedEmailVersion);
+    }
+
+    [Fact]
+    public async Task Read_back_does_not_restore_finished_mail_now_read_in_Outlook()
+    {
+        await using var rig = new Rig();
+        rig.Mail.Messages.Add(Finish(rig, "checked", InboxState.Extracted) with { AlreadyRead = true });
+        rig.Mail.Messages.Add(Finish(rig, "filtered", InboxState.FilteredOut) with { AlreadyRead = true });
+
+        await rig.Pipeline.ReadBackAsync("mail", TimeSpan.FromDays(7));
+
+        Assert.False(rig.Tasks.HasAnyCheckedEmails());
+        Assert.Equal(0, rig.Pipeline.CheckedEmailVersion);
+    }
+
     private static SourceMessage Finish(Rig rig, string id, InboxState state, int days = 5,
         SourceKind kind = SourceKind.Email, string? detail = null)
     {

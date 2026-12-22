@@ -25,7 +25,8 @@ public static class MailMapper
             m.Subject,
             body,
             TimeZoneInfo.ConvertTime(m.ReceivedAt, zone), // the same instant, carrying the local offset
-            string.IsNullOrEmpty(m.ConversationId) ? null : m.ConversationId);
+            string.IsNullOrEmpty(m.ConversationId) ? null : m.ConversationId,
+            AlreadyRead: m.IsUnread == false);
     }
 
     /// <summary>Outlook COM returns wall-clock times in the machine's zone; attach that zone's offset (DST-aware).</summary>

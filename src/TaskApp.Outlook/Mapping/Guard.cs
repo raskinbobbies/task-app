@@ -25,8 +25,8 @@ namespace TaskApp.Outlook.Mapping;
 // succeeded (so its timed sender read came first) while AllowedSeen is true; every other item (degraded mail, meeting
 // requests, reports, unreadable ones) uses ReceivedTime (unguarded). So it adds no untimed prompt to a poll.
 // UNGUARDED members (always read, also in degraded mode): Class, EntryID, Subject, ReceivedTime, ConversationID,
-// Start, End, IsRecurring, AllDayEvent, MeetingStatus, ResponseStatus, BusyStatus. FlagStatus, Importance, Categories and UnRead are
-// unguarded too but not mapped (SourceMessage has no field for them). BodyFormat isn't guarded either, but Sent Items
+// Start, End, IsRecurring, AllDayEvent, MeetingStatus, ResponseStatus, BusyStatus. UnRead maps to AlreadyRead for
+// received mail. FlagStatus, Importance and Categories are unguarded but unmapped. BodyFormat isn't guarded either, but Sent Items
 // reads it through GuardGate.ReadMore like the body it describes (GuardedMailReader.ReadSent). Namespace, folders, Items, Restrict and
 // GetFirst/GetNext are unguarded.
 
@@ -376,6 +376,7 @@ public interface IMailItem : IItemTime
     string EntryId { get; }
     string? Subject { get; }
     string? ConversationId { get; }
+    bool? IsUnread => null;
     /// <summary>From Permission and MessageClass (unguarded); see <see cref="GuardRules.IsRestrictedItem"/>.</summary>
     bool IsRestricted { get; }
     /// <summary>From Permission and MessageClass (unguarded); see <see cref="GuardRules.IsRightsManaged"/>.</summary>
@@ -404,7 +405,8 @@ public static class GuardedMailReader
     public static RawMail Read(IMailItem item, GuardGate gate, TimeZoneInfo zone, Func<Exception, bool> isFatal, OwnerKeys? owner = null)
     {
         var local = item.ReceivedLocal;
-        var mail = ReadFields(item, gate, DeliveryTime.FromLocal(local, zone), isFatal, owner ?? OwnerKeys.None);
+        var mail = ReadFields(item, gate, DeliveryTime.FromLocal(local, zone), isFatal, owner ?? OwnerKeys.None)
+            with { IsUnread = item.IsUnread };
         // Last: this mail's own sender read above is what shows the guard is still open for the delivery time.
         if (!mail.Degraded && DeliveryTime.FromProperty(item, gate, isFatal) is { } utc) return mail with { ReceivedAt = utc };
         return mail with { EarliestAt = MailMapper.EarliestUtc(local, zone) };

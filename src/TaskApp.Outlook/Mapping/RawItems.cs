@@ -17,7 +17,8 @@ public sealed record RawMail(
     string? Body,
     string? HtmlBody,
     DateTimeOffset ReceivedAt,
-    string? ConversationId)
+    string? ConversationId,
+    bool? IsUnread = null)
 {
     /// <summary>Core reads this as a degraded read's marker (<see cref="TaskApp.Core.TaskService.UnknownSender"/>), so they are one string.</summary>
     public const string UnknownSender = TaskApp.Core.TaskService.UnknownSender;

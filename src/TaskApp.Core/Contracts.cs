@@ -44,7 +44,8 @@ public sealed record SourceMessage(
     string Subject,
     string Body,
     DateTimeOffset ReceivedAt,
-    string? ConversationId);
+    string? ConversationId,
+    bool AlreadyRead = false);
 
 public enum Effort
 {
