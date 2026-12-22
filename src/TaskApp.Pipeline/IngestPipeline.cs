@@ -45,7 +45,7 @@ public sealed class IngestPipeline : IAsyncDisposable
     private bool _disposed;
     private DateTimeOffset? _lastRunAt;
     private string? _pausedReason;
-    private int _polling; // source reads under way (the "Checking Outlook…" line)
+    private int _polling; // source reads under way (the "Checking Outlookâ€¦" line)
     private volatile bool _readingPaused; // the owner paused reading: no polls, no model runs
     private TaskCompletionSource _resumed = NewResume();
     private int _modelMisses; // RetryLater results in a row, counting one message's repeats once
@@ -519,6 +519,8 @@ public sealed class IngestPipeline : IAsyncDisposable
     /// <param name="Cutoff">Mail received after this is the polls' to queue (not backlog); see <see cref="ReadBackAsync"/>.</param>
     private sealed record ReadBackPass(DateTimeOffset Cutoff)
     {
+        public bool RecordedChecked { get; set; }
+
         /// <summary>Items of the current page that came without a body.</summary>
         public int Withheld { get; set; }
     }
@@ -566,7 +568,7 @@ public sealed class IngestPipeline : IAsyncDisposable
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 pass.Withheld = 0;
-                newest = await ReadAsync(source, since, now, added, cancellationToken, readBack: pass).ConfigureAwait(false);
+                newest = await ReadAsync(source, since, now, added, cancellationToken, readBack: pass, initialScan: true).ConfigureAwait(false);
                 complete = Report(source.ReadComplete, true);
                 note = Note(source); // inside the gate: a poll after it would replace the note
                 if (pass.Withheld > 0 && Report(source.Report, null) is { State.Healthy: false } report) degraded = report;
@@ -575,19 +577,24 @@ public sealed class IngestPipeline : IAsyncDisposable
             catch (SqliteException e)
             {
                 Log($"{sourceName} read back: local queue", e);
-                return Ended(total, added, ReadBackEnd.Failed, QueueFailed);
+                return new ReadBackResult(total + added.Value, ReadBackEnd.Failed, QueueFailed);
             }
             catch (Exception e)
             {
                 var report = Report(() => source.Classify?.Invoke(e), e.Message);
                 var state = report?.State ?? SourceState.Error;
-                return Ended(total, added, state == SourceState.NotRunning ? ReadBackEnd.SourceNotRunning : ReadBackEnd.Failed,
+                return new ReadBackResult(total + added.Value, state == SourceState.NotRunning ? ReadBackEnd.SourceNotRunning : ReadBackEnd.Failed,
                     report?.Message ?? e.Message);
             }
-            finally { gate.Release(); }
+            finally
+            {
+                gate.Release();
+                if (added.Value > 0) Nudge();
+                if (added.Value > 0 || pass.RecordedChecked) RaiseChanged();
+                pass.RecordedChecked = false;
+            }
 
             total += added.Value;
-            if (added.Value > 0) { Nudge(); RaiseChanged(); }
             progress?.Report(total);
             if (degraded is not null) return new ReadBackResult(total, ReadBackEnd.Blocked, degraded.Message);
             if (complete) return new ReadBackResult(total, ReadBackEnd.Done, note); // e.g. a folder it no longer waits for
@@ -595,12 +602,6 @@ public sealed class IngestPipeline : IAsyncDisposable
             since = n; // the next page starts after the newest mail this one returned
         }
         return new ReadBackResult(total, ReadBackEnd.Partial, null);
-
-        ReadBackResult Ended(int before, StrongBox<int> last, ReadBackEnd end, string? message)
-        {
-            if (last.Value > 0) { Nudge(); RaiseChanged(); }
-            return new ReadBackResult(before + last.Value, end, message);
-        }
     }
 
     /// <summary>
@@ -657,11 +658,20 @@ public sealed class IngestPipeline : IAsyncDisposable
             var flagged = source.Extract ? source.IsFlagged?.Invoke(m) : null;
             var withheld = BodyWithheld(m);
             // A read-back never queues a body-less row (the source is guarding bodies: asking again later gets them).
-            if (readBack is not null && withheld) readBack.Withheld++;
+            if (readBack is not null && withheld)
+            {
+                readBack.Withheld++;
+                if (m.Kind == SourceKind.Email && m.ReceivedAt >= now.AddDays(-7))
+                    _inbox.PromoteReadBack(m.SourceId);
+            }
             else if (source.Extract && _inbox.Enqueue(m, source.Name, flagged, now, (sweep is not null || readBack is not null) && !withheld, retried,
                          backlog: readBack is not null && m.ReceivedAt <= readBack.Cutoff, clearBacklog: sweep is null && readBack is null,
                          initialScan: initialScan))
                 added.Value++;
+            else if (readBack is not null && source.Extract && m.Kind == SourceKind.Email &&
+                     m.ReceivedAt >= now.AddDays(-7) && _inbox.PromoteReadBack(m.SourceId) is { } existing &&
+                     CheckedKind(existing) is { } kind)
+                readBack.RecordedChecked |= RecordChecked(m, kind, initialScan: true);
             if (sweep is not null)
             {
                 sweep.Seen.Add(m.SourceId);
@@ -824,17 +834,65 @@ public sealed class IngestPipeline : IAsyncDisposable
         _ => kind.ToString().ToLowerInvariant(),
     };
 
-    private void RecordChecked(SourceMessage message, CheckedEmailKind kind, bool initialScan)
+    private int _checkedEmailVersion;
+    public int CheckedEmailVersion => Volatile.Read(ref _checkedEmailVersion);
+
+    private CheckedEmailKind? CheckedKind(InboxEntry entry)
     {
-        if (message.Kind != SourceKind.Email) return;
+        if (entry.Kind != SourceKind.Email) return null;
+        if (entry.State == InboxState.FilteredOut)
+            return entry.Detail is TaskService.NotOwnerReason or TaskService.NoOwnTextReason or NotExtracted
+                ? null : CheckedEmailKind.Filtered;
+        if (entry.State != InboxState.Extracted) return null;
+        var detail = entry.Detail ?? "";
+        if (detail.Contains(nameof(IngestOutcome.Created), StringComparison.Ordinal) ||
+            detail.Contains(nameof(IngestOutcome.Updated), StringComparison.Ordinal) ||
+            detail.Contains(nameof(IngestOutcome.Reopened), StringComparison.Ordinal) ||
+            detail.Contains(nameof(IngestOutcome.AlreadySeen), StringComparison.Ordinal) ||
+            _tasks.HasTaskFrom(entry.SourceId)) return null;
+        return CheckedEmailKind.NoTask;
+    }
+
+    private void BackfillCheckedEmails()
+    {
         try
         {
-            _tasks.RecordCheckedEmail(message.SourceId, message.From, message.FromAddress, message.Subject,
-                message.ReceivedAt, kind, initialScan);
+            if (_tasks.CheckedBackfillComplete) return;
+            var now = _clock.GetUtcNow();
+            var candidates = _inbox.ListRecentCheckedCandidates(now.AddDays(-7));
+            IEnumerable<CheckedEmail> Eligible()
+            {
+                foreach (var e in candidates)
+                    if (CheckedKind(e) is { } kind)
+                        yield return new(e.SourceId, e.From, null, e.Subject, e.ReceivedAt, now, kind, true);
+            }
+
+            if (_tasks.BackfillCheckedEmails(Eligible()))
+            {
+                Interlocked.Increment(ref _checkedEmailVersion);
+                RaiseChanged();
+            }
+        }
+        catch (Exception e) when (e is not (OutOfMemoryException or StackOverflowException or AccessViolationException))
+        {
+            LogInfo($"checked email backfill: {e.GetType().Name} 0x{e.HResult:X8}");
+        }
+    }
+
+    private bool RecordChecked(SourceMessage message, CheckedEmailKind kind, bool initialScan)
+    {
+        if (message.Kind != SourceKind.Email || message.ReceivedAt < _clock.GetUtcNow().AddDays(-7)) return false;
+        try
+        {
+            if (!_tasks.RecordCheckedEmail(message.SourceId, message.From, message.FromAddress, message.Subject,
+                    message.ReceivedAt, kind, initialScan)) return false;
+            Interlocked.Increment(ref _checkedEmailVersion);
+            return true;
         }
         catch (Exception e) when (e is not (OutOfMemoryException or StackOverflowException or AccessViolationException))
         {
             LogInfo($"checked email: {e.GetType().Name} 0x{e.HResult:X8}");
+            return false;
         }
     }
 
@@ -904,7 +962,7 @@ public sealed class IngestPipeline : IAsyncDisposable
                     && !skip.StartsWith("delivery failure", StringComparison.Ordinal))
                     _tasks.NoteChase(message); // not auto-replies, calendar responses or bounces
                 _inbox.Finish(entry.SourceId, InboxState.FilteredOut, skip, entry.Attempts, _clock.GetUtcNow(), entry.Flagged);
-                if (sentSkip is null) RecordChecked(message, CheckedEmailKind.Filtered, entry.InitialScan);
+                if (sentSkip is null) RecordChecked(message, CheckedEmailKind.Filtered, (_inbox.Get(entry.SourceId) ?? entry).InitialScan);
                 outcome = "filtered";
             }
             else if (BodyWithheld(message))
@@ -982,7 +1040,7 @@ public sealed class IngestPipeline : IAsyncDisposable
                         else _inbox.Finish(entry.SourceId, InboxState.Extracted, Describe(ingested), attempts, _clock.GetUtcNow(), flagged);
                         outcome = TimingOutcome(ingested);
                         if (outcome == "no-task" && !ingested.Any(r => r.Outcome == IngestOutcome.AlreadySeen && r.Task is not null))
-                            RecordChecked(message, CheckedEmailKind.NoTask, entry.InitialScan);
+                            RecordChecked(message, CheckedEmailKind.NoTask, current.InitialScan);
                         break;
                     case ExtractionStatus.RetryLater:
                         // Not the message's fault: the attempt isn't counted, the message waits its own backoff and
@@ -1235,6 +1293,7 @@ public sealed class IngestPipeline : IAsyncDisposable
 
     private async Task WorkerLoopAsync(CancellationToken stop, CancellationToken work)
     {
+        BackfillCheckedEmails();
         while (!stop.IsCancellationRequested)
         {
             var wait = _options.WorkerRecheck;

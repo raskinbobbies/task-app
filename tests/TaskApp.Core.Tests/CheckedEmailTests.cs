@@ -15,6 +15,22 @@ public sealed class CheckedEmailTests : IDisposable
         _tasks.RecordCheckedEmail(id, " Sam\r\n Rivers ", "sam@example.test", "Quarterly\t deck",
             Now.AddHours(-hours), CheckedEmailKind.NoTask, first);
 
+    [Theory]
+    [InlineData(null)]
+    [InlineData("  \t ")]
+    public void Presence_includes_read_rows_and_missing_address_does_not_erase_a_known_one(string? address)
+    {
+        Assert.False(_tasks.HasAnyCheckedEmails());
+        Record("mail");
+        Assert.True(_store.HasAnyCheckedEmails());
+        _tasks.MarkCheckedEmailsRead(["mail"]);
+        _tasks.RecordCheckedEmail("mail", "Sam", address, "Update", Now, CheckedEmailKind.Filtered, true);
+        Assert.Empty(_tasks.ListCheckedEmails());
+        Assert.True(_tasks.HasAnyCheckedEmails());
+        _tasks.RestoreCheckedEmailsUnread(["mail"]);
+        Assert.Equal("sam@example.test", Assert.Single(_tasks.ListCheckedEmails()).SenderAddress);
+    }
+
     [Fact]
     public void Retention_uses_received_time_and_preserves_initial_scan_and_read_across_upserts()
     {

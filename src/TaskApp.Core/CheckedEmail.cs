@@ -9,9 +9,35 @@ public sealed partial class TaskStore
 {
     public const int MaxCheckedEmails = 500;
 
-    public void UpsertCheckedEmail(CheckedEmail email, DateTimeOffset now)
+    public bool HasAnyCheckedEmails() => Atomic(() => Scalar("SELECT 1 FROM checked_emails LIMIT 1;") is not null);
+
+    internal bool CheckedBackfillComplete => Atomic(() =>
+        Scalar("SELECT 1 FROM meta WHERE key = 'checked_backfill_v1';") is not null);
+
+    internal bool BackfillCheckedEmails(IEnumerable<CheckedEmail> emails, DateTimeOffset now) => Atomic(() =>
     {
-        if (string.IsNullOrWhiteSpace(email.MailId)) return;
+        if (CheckedBackfillComplete) return false;
+        var inserted = 0;
+        foreach (var email in emails)
+        {
+            inserted += WriteCheckedEmail(email, insertOnly: true);
+            if (inserted >= MaxCheckedEmails) break;
+        }
+        TrimCheckedEmails(now);
+        Exec("INSERT INTO meta (key, value) VALUES ('checked_backfill_v1', '1');");
+        return inserted > 0;
+    });
+
+    public bool UpsertCheckedEmail(CheckedEmail email, DateTimeOffset now) => Atomic(() =>
+    {
+        if (WriteCheckedEmail(email, insertOnly: false) == 0) return false;
+        TrimCheckedEmails(now);
+        return true;
+    });
+
+    private int WriteCheckedEmail(CheckedEmail email, bool insertOnly)
+    {
+        if (string.IsNullOrWhiteSpace(email.MailId)) return 0;
         static string Header(string text, int limit)
         {
             var clean = string.Join(' ', text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
@@ -19,24 +45,28 @@ public sealed partial class TaskStore
             return clean[..(char.IsHighSurrogate(clean[limit - 1]) ? limit - 1 : limit)];
         }
 
-        Atomic(() =>
-        {
-            Exec("""
-                INSERT INTO checked_emails (mail_id, sender_name, sender_address, subject, received_at, checked_at, kind, is_first_run)
-                VALUES ($id, $name, $address, $subject, $received, $checked, $kind, $first)
-                ON CONFLICT(mail_id) DO UPDATE SET sender_name = excluded.sender_name, sender_address = excluded.sender_address,
-                    subject = excluded.subject, received_at = excluded.received_at, checked_at = excluded.checked_at,
-                    kind = excluded.kind, is_first_run = MAX(checked_emails.is_first_run, excluded.is_first_run);
-                """, ("$id", email.MailId), ("$name", Header(email.SenderName, 160)),
-                ("$address", email.SenderAddress is { } address ? Header(address, 200) : DBNull.Value),
-                ("$subject", Header(email.Subject, 300)), ("$received", Write(email.ReceivedAt)),
-                ("$checked", Write(email.CheckedAt)), ("$kind", email.Kind.ToString()), ("$first", email.IsFirstRun));
-            Exec("DELETE FROM checked_emails WHERE received_at < $cutoff;", ("$cutoff", Write(now.AddDays(-7))));
-            return Exec("""
-                DELETE FROM checked_emails WHERE mail_id IN (
-                    SELECT mail_id FROM checked_emails ORDER BY received_at DESC, mail_id DESC LIMIT -1 OFFSET $cap);
-                """, ("$cap", MaxCheckedEmails));
-        });
+        return Exec("""
+            INSERT INTO checked_emails (mail_id, sender_name, sender_address, subject, received_at, checked_at, kind, is_first_run)
+            VALUES ($id, $name, $address, $subject, $received, $checked, $kind, $first)
+            ON CONFLICT(mail_id)
+            """ + (insertOnly ? " DO NOTHING;" : """
+             DO UPDATE SET sender_name = excluded.sender_name,
+                sender_address = COALESCE(excluded.sender_address, checked_emails.sender_address),
+                subject = excluded.subject, received_at = excluded.received_at, checked_at = excluded.checked_at,
+                kind = excluded.kind, is_first_run = MAX(checked_emails.is_first_run, excluded.is_first_run);
+            """), ("$id", email.MailId), ("$name", Header(email.SenderName, 160)),
+            ("$address", string.IsNullOrWhiteSpace(email.SenderAddress) ? DBNull.Value : Header(email.SenderAddress, 200)),
+            ("$subject", Header(email.Subject, 300)), ("$received", Write(email.ReceivedAt)),
+            ("$checked", Write(email.CheckedAt)), ("$kind", email.Kind.ToString()), ("$first", email.IsFirstRun));
+    }
+
+    private void TrimCheckedEmails(DateTimeOffset now)
+    {
+        Exec("DELETE FROM checked_emails WHERE received_at < $cutoff;", ("$cutoff", Write(now.AddDays(-7))));
+        Exec("""
+            DELETE FROM checked_emails WHERE mail_id IN (
+                SELECT mail_id FROM checked_emails ORDER BY received_at DESC, mail_id DESC LIMIT -1 OFFSET $cap);
+            """, ("$cap", MaxCheckedEmails));
     }
 
     public IReadOnlyList<CheckedEmail> ListCheckedEmails(DateTimeOffset now) => Atomic(() =>
@@ -77,11 +107,17 @@ public sealed partial class TaskStore
 
 public sealed partial class TaskService
 {
-    public void RecordCheckedEmail(string mailId, string senderName, string? senderAddress, string subject,
+    public bool HasAnyCheckedEmails() => store.HasAnyCheckedEmails();
+
+    public bool CheckedBackfillComplete => store.CheckedBackfillComplete;
+
+    public bool BackfillCheckedEmails(IEnumerable<CheckedEmail> emails) => store.BackfillCheckedEmails(emails, UtcNow);
+
+    public bool RecordCheckedEmail(string mailId, string senderName, string? senderAddress, string subject,
         DateTimeOffset receivedAt, CheckedEmailKind kind, bool isFirstRun)
     {
         var now = UtcNow;
-        store.UpsertCheckedEmail(new(mailId, senderName, senderAddress, subject, receivedAt, now, kind, isFirstRun), now);
+        return store.UpsertCheckedEmail(new(mailId, senderName, senderAddress, subject, receivedAt, now, kind, isFirstRun), now);
     }
 
     public IReadOnlyList<CheckedEmail> ListCheckedEmails() => store.ListCheckedEmails(UtcNow);

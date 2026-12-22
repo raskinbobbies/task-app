@@ -5,7 +5,7 @@ using TaskApp.Pipeline;
 namespace TaskApp.Ui.Sync;
 
 /// <summary>
-/// The app's background pipeline: sources → pre-filter → extractor → Core, writing through the same
+/// The app's background pipeline: sources â†’ pre-filter â†’ extractor â†’ Core, writing through the same
 /// <see cref="CoreGateway"/> the UI reads, so new asks reach triage and Now. Until a model is loaded the worker waits
 /// ("Waiting for the model") and mail stays queued; polling still runs. Owns the inbox store and the extractor.
 /// </summary>
@@ -18,6 +18,7 @@ public sealed class PipelineHost : IAsyncDisposable
     private readonly IRunPolicy _policy;
     private readonly ModelSlot _model = new();
     private DateTimeOffset? _lastRunAt;
+    private int _checkedEmailVersion;
     private readonly object _gate = new();
     private readonly CancellationTokenSource _stopping = new(); // cancels ad-hoc polls on dispose; never disposed
     private readonly HashSet<Task> _adHoc = [];
@@ -316,9 +317,16 @@ public sealed class PipelineHost : IAsyncDisposable
     {
         try
         {
-            // A finished message may have added tasks: tell the UI to refresh.
-            var last = Pipeline.Status.LastRunAt;
-            if (last != _lastRunAt) { _lastRunAt = last; _core.NotifyChanged(); }
+            bool changed;
+            lock (_gate)
+            {
+                var last = Pipeline.Status.LastRunAt;
+                var version = Pipeline.CheckedEmailVersion;
+                changed = last != _lastRunAt || version != _checkedEmailVersion;
+                _lastRunAt = last;
+                _checkedEmailVersion = version;
+            }
+            if (changed) _core.NotifyChanged();
             if (!Pipeline.ReadingPaused && HasModel) _taskCategories?.Trigger();
         }
         catch (Exception ex) { UiLog.Error("pipeline status", ex); }

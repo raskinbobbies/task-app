@@ -212,7 +212,7 @@ public sealed class InboxStore : IDisposable
                 return true;
             if (clearBacklog) Exec("UPDATE inbox SET backlog = 0 WHERE source_id = $id AND backlog = 1 AND state IN (0, 1);", null, args);
             if (releaseWithheld && Exec("""
-                UPDATE inbox SET flagged = MAX(flagged, $flagged), state = 0,
+                UPDATE inbox SET flagged = MAX(flagged, $flagged), state = 0, initial_scan = MAX(initial_scan, $initial),
                     attempts = CASE WHEN state = 6 THEN $retried ELSE 0 END, retries = 0, next_at = $now,
                     message_json = $json, detail = NULL, updated_at = $now,
                     subject_task = CASE WHEN subject_task = 1 AND flagged = 0 AND $flagged = 1 THEN 2 ELSE subject_task END,
@@ -287,6 +287,28 @@ public sealed class InboxStore : IDisposable
     {
         lock (_gate)
             return Query($"SELECT {Columns} FROM inbox WHERE source_id = $id;", ("$id", sourceId)).FirstOrDefault();
+    }
+
+    internal InboxEntry? PromoteReadBack(string sourceId)
+    {
+        lock (_gate)
+        {
+            var entry = Get(sourceId);
+            if (entry is { InitialScan: false, State: InboxState.Pending or InboxState.RetryLater or InboxState.Retrying or InboxState.Withheld })
+                Exec("UPDATE inbox SET initial_scan = 1 WHERE source_id = $id;", null, ("$id", sourceId));
+            return entry;
+        }
+    }
+
+    internal IReadOnlyList<InboxEntry> ListRecentCheckedCandidates(DateTimeOffset since)
+    {
+        lock (_gate)
+            return Query($"""
+                SELECT {Columns} FROM inbox
+                WHERE kind = $email AND received_at >= $since AND state IN ($extracted, $filtered)
+                ORDER BY received_at DESC, source_id DESC;
+                """, ("$email", (int)SourceKind.Email), ("$since", T(since)),
+                ("$extracted", (int)InboxState.Extracted), ("$filtered", (int)InboxState.FilteredOut));
     }
 
     public IReadOnlyList<InboxEntry> List(params InboxState[] states)

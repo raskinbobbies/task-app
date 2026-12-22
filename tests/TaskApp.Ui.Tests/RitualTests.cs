@@ -105,6 +105,19 @@ public class TriageViewModelTests : IDisposable
     }
 
     [Fact]
+    public async Task Checked_mail_appears_on_refresh_when_already_caught_up()
+    {
+        using var vm = Vm();
+        await vm.StartAsync();
+        Assert.False(vm.HasCheckedEmails);
+        SeedChecked();
+        await vm.RefreshAsync();
+        Assert.Equal(0, vm.RemainingCount);
+        Assert.True(vm.CheckedExpanded);
+        Assert.Equal(3, vm.CheckedCount);
+    }
+
+    [Fact]
     public async Task Checked_groups_refresh_without_adding_to_remaining_or_resetting_a_manual_toggle()
     {
         _h.Add("Ask", TaskState.New);
