@@ -61,7 +61,8 @@
                 Command="{Binding CloseCommand}" IsDefault="{Binding CanGoBack, Mode=OneWay}"/>
         <!-- Status lines (sync, manual Refresh feedback): above the card or empty state, sharing Now's StatusViewModel. -->
         <status:StatusView x:Name="StatusLines" DockPanel.Dock="Top"/>
-        <StackPanel DockPanel.Dock="Bottom" x:Name="CheckedPanel">
+        <Border DockPanel.Dock="Bottom" x:Name="BottomCheckedHost">
+        <StackPanel x:Name="CheckedPanel">
             <TextBlock Text="{Binding CheckedNotice}" Style="{StaticResource Text.Hint}" TextWrapping="Wrap"
                        Visibility="{Binding HasCheckedNotice, Converter={StaticResource Show}}"
                        AutomationProperties.LiveSetting="Polite" ui:LiveRegion.Said="{Binding CheckedNotice}"/>
@@ -117,10 +118,12 @@
                 </StackPanel>
             </Border>
         </StackPanel>
+        </Border>
         <Grid>
         <!-- Centered empty/finished state when triage has 0 items left and no error. -->
-        <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+        <ScrollViewer x:Name="EmptyScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
                       Focusable="False" Visibility="{Binding ShowCenteredEmpty, Converter={StaticResource Show}}">
+        <StackPanel x:Name="EmptyContent" VerticalAlignment="Center">
         <StackPanel x:Name="EmptyState" MaxWidth="460" HorizontalAlignment="Center" VerticalAlignment="Center"
                     Visibility="{Binding ShowCenteredEmpty, Converter={StaticResource Show}}"
                     AutomationProperties.AutomationId="Triage.Empty">
@@ -167,6 +170,8 @@
                     Command="{Binding UndoCommand}" Visibility="{Binding CanUndo, Converter={StaticResource Show}}"
                     AutomationProperties.Name="Undo the last decision"
                     AutomationProperties.AutomationId="Triage.Empty.Undo"/>
+        </StackPanel>
+        <Border x:Name="EmptyCheckedHost"/>
         </StackPanel>
         </ScrollViewer>
         <!-- Centered sitting-cap state when 5 items are sorted and more are waiting. -->

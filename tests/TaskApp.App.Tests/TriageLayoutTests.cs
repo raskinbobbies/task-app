@@ -168,6 +168,34 @@ public class TriageLayoutTests
     });
 
     [Fact]
+    public void Empty_triage_scrolls_through_all_checked_mail_until_a_card_arrives() => Run(1, async t =>
+    {
+        for (var i = 0; i < 20; i++) t.AddChecked($"checked-{i}");
+        await t.StartEmpty();
+        var outer = t.ViewElement<ScrollViewer>("EmptyScroll");
+        var list = t.ViewElement<ScrollViewer>("CheckedScroll");
+        var panel = t.ViewElement<StackPanel>("CheckedPanel");
+        Assert.Same(t.ViewElement<Border>("EmptyCheckedHost"), panel.Parent);
+        Assert.Equal(double.PositiveInfinity, list.MaxHeight);
+        Assert.Equal(ScrollBarVisibility.Disabled, list.VerticalScrollBarVisibility);
+        Assert.True(outer.ScrollableHeight > 0);
+        Assert.True(list.ActualHeight > t.Height * 0.42);
+        list.RaiseEvent(new MouseWheelEventArgs(Mouse.PrimaryDevice, Environment.TickCount, -120)
+            { RoutedEvent = Mouse.PreviewMouseWheelEvent });
+        t.Layout();
+        Assert.True(outer.VerticalOffset > 0);
+        Assert.Equal(0, list.VerticalOffset);
+
+        t.AddMail("new");
+        await t.Vm.RefreshAsync();
+        t.Layout();
+        Assert.True(t.Vm.ShowPair);
+        Assert.Same(t.ViewElement<Border>("BottomCheckedHost"), panel.Parent);
+        Assert.Equal(ScrollBarVisibility.Auto, list.VerticalScrollBarVisibility);
+        Assert.Equal(Math.Max(72, t.Height * 0.42 - 64), list.MaxHeight);
+    });
+
+    [Fact]
     public void Checked_focus_survives_refresh_and_blocks_card_keys() => Run(1, async t =>
     {
         t.AddChecked();
@@ -230,7 +258,7 @@ public class TriageLayoutTests
             _service.Ingest(mail, new ExtractedAsk(id, true, "Send the budget numbers " + id, "Sam Rivers", null, Effort.Medium, 0.9));
         }
 
-        public void AddChecked() => _service.RecordCheckedEmail("mail", "Sender", null, "FYI",
+        public void AddChecked(string id = "mail") => _service.RecordCheckedEmail(id, "Sender", null, "FYI",
             DateTimeOffset.UtcNow, CheckedEmailKind.NoTask, false);
 
         public static string[] Labels(DependencyObject root) =>
@@ -251,6 +279,13 @@ public class TriageLayoutTests
             _view.DataContext = Vm;
             await Vm.StartAsync();
             await Until(() => Vm.ShowEmptyState);
+            Layout();
+        }
+
+        public double Height => _view.ActualHeight;
+
+        public void Layout()
+        {
             _view.Measure(new Size(800, 700));
             _view.Arrange(new Rect(0, 0, 800, 700));
             _view.UpdateLayout();

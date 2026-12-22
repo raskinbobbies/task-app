@@ -18,7 +18,15 @@ public partial class TriageView : UserControl
     {
         InitializeComponent();
         ShowPreview(wide: false);
-        SizeChanged += (_, _) => CheckedScroll.MaxHeight = Math.Max(72, ActualHeight * 0.42 - 64);
+        SizeChanged += (_, _) => UpdateCheckedLayout();
+        // A disabled ScrollViewer still consumes wheel events over its rows.
+        CheckedScroll.PreviewMouseWheel += (_, e) =>
+        {
+            if (CheckedPanel.Parent != EmptyCheckedHost) return;
+            e.Handled = true;
+            EmptyScroll.RaiseEvent(new MouseWheelEventArgs(e.MouseDevice, e.Timestamp, e.Delta)
+                { RoutedEvent = Mouse.MouseWheelEvent });
+        };
         Pair.SizeChanged += (_, _) => SizeCardColumn();
         PreviewKeyDown += OnKey;
         CheckedPanel.IsKeyboardFocusWithinChanged += (_, e) =>
@@ -47,10 +55,28 @@ public partial class TriageView : UserControl
         {
             if (e.OldValue is TriageViewModel old) old.PropertyChanged -= OnVmChanged;
             if (e.NewValue is TriageViewModel vm) vm.PropertyChanged += OnVmChanged;
+            UpdateCheckedLayout();
         };
     }
 
     private TriageViewModel? Vm => DataContext as TriageViewModel;
+
+    private void UpdateCheckedLayout()
+    {
+        var empty = Vm is { ShowCenteredEmpty: true };
+        var host = empty ? EmptyCheckedHost : BottomCheckedHost;
+        if (CheckedPanel.Parent != host)
+        {
+            ((Border)CheckedPanel.Parent).Child = null;
+            host.Child = CheckedPanel;
+        }
+
+        var compact = empty && Vm is { HasCheckedEmails: true } or { CanUndoChecked: true } or { HasCheckedNotice: true };
+        EmptyContent.VerticalAlignment = EmptyState.VerticalAlignment = compact ? VerticalAlignment.Top : VerticalAlignment.Center;
+        EmptyState.Margin = compact ? new Thickness(0, 12, 0, 20) : default;
+        CheckedScroll.MaxHeight = empty ? double.PositiveInfinity : Math.Max(72, ActualHeight * 0.42 - 64);
+        CheckedScroll.VerticalScrollBarVisibility = empty ? ScrollBarVisibility.Disabled : ScrollBarVisibility.Auto;
+    }
 
     private async void ReadAllChecked(object sender, RoutedEventArgs e)
     {
@@ -184,6 +210,10 @@ public partial class TriageView : UserControl
 
     private void OnVmChanged(object? sender, PropertyChangedEventArgs e)
     {
+        if (e.PropertyName is nameof(TriageViewModel.ShowCenteredEmpty) or nameof(TriageViewModel.HasCheckedEmails)
+            or nameof(TriageViewModel.CanUndoChecked) or nameof(TriageViewModel.HasCheckedNotice) or nameof(TriageViewModel.CheckedExpanded))
+            UpdateCheckedLayout();
+
         // In a short window the line under "Open in Outlook" can be below what shows.
         if (e.PropertyName == nameof(TriageViewModel.OpenMessage) && Vm is { HasOpenMessage: true })
             Dispatcher.BeginInvoke(() => OpenLine.BringIntoView(), DispatcherPriority.Loaded);
