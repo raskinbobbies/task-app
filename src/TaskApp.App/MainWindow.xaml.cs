@@ -562,6 +562,7 @@ public partial class MainWindow : Window
         if (screen == Screen.AllTasks && !(preloaded && Screen == Screen.Detail && _detailFrom == Screen.AllTasks)) AllTasksView.ForgetPlace(); // opened fresh, not Back
         if (screen == Screen.AllTasks && Screen != screen) _detail?.Clear(); // never the last task while the list loads
         if (Screen == Screen.Contacts && screen != Screen.Contacts) _contactsPage?.Leave(); // stops its address book pass
+        if (Screen == Screen.Triage && screen != Screen.Triage) _triage.Leave(); // stops and drops its mail previews
         Screen = screen;
         _navigations++;
         _onTask = false;

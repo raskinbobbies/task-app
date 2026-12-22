@@ -343,6 +343,9 @@ public sealed partial class TaskStore : IDisposable
             is_first_run   INTEGER NOT NULL DEFAULT 0
         );
         """,
+
+        // v24: first successful open from the checked list, independent of Outlook read state.
+        "ALTER TABLE checked_emails ADD COLUMN opened_at TEXT;",
     ];
 
     public static int LatestVersion => Migrations.Length;

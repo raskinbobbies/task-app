@@ -63,7 +63,6 @@ public sealed partial class TriageViewModel : Observable, IDisposable
         OpenInOutlookCommand = new AsyncCommand(OpenInOutlook, () => !_busy && CanOpenInOutlook);
         OpenLatestInThreadCommand = new AsyncCommand(OpenLatestInThread, () => !_busy && CanOpenInOutlook);
         DoneCommand = new AsyncCommand(() => Gated(() => Decide(TriageDecision.Done)), () => !_busy && HasCurrent);
-        UndoCheckedReadCommand = new AsyncCommand(UndoCheckedReadAsync, () => CanUndoChecked && !_checkedBusy);
         RefreshCommand = new AsyncCommand(() => Gated(RefreshAsync), () => !_busy);
     }
 
@@ -85,7 +84,11 @@ public sealed partial class TriageViewModel : Observable, IDisposable
     /// </summary>
     public void UsePreview(IMailPreview? previewer)
     {
+        ClearCheckedSnippets();
+        _preview = previewer;
+        Raise(nameof(HasCheckedPreviewSlot));
         _mail.UsePreview(previewer);
+        ScheduleCheckedSnippets();
         _ = ShowAsync();
     }
 
@@ -122,7 +125,6 @@ public sealed partial class TriageViewModel : Observable, IDisposable
     public AsyncCommand DoneCommand { get; }
 
     /// <summary>Reloads the triage queue.</summary>
-    public AsyncCommand UndoCheckedReadCommand { get; }
     public AsyncCommand RefreshCommand { get; }
 
     private bool Remaining => _pos < _items.Count;
@@ -265,21 +267,12 @@ public sealed partial class TriageViewModel : Observable, IDisposable
     public async Task StartAsync()
     {
         Interlocked.Increment(ref _refreshGeneration);
-        _checkedSession++;
-        _expandedSenders.Clear();
-        foreach (var group in FilteredSenderGroups) group.Expanded = false;
-        _markedRead = null;
-        Raise(nameof(CanUndoChecked));
-        Raise(nameof(CheckedReadNotice));
-        _checkedOverride = null;
-        _checkedNotice = null;
-        Raise(nameof(CheckedNotice));
-        Raise(nameof(HasCheckedNotice));
-        FilteredExpanded = false;
+        _loaded = false;
+        _active = true;
+        ResetChecked();
         _items.Clear();
         _undo.Clear();
         _pos = _sittingStart = 0;
-        _loaded = false;
         Fail(null, null);
         await RefreshAsync();
     }
@@ -309,8 +302,8 @@ public sealed partial class TriageViewModel : Observable, IDisposable
             _items.AddRange(queue.Where(i => !known.Contains(i.Id)));
             _openTaskCount = openCount;
             _waitingTaskCount = waitingCount;
-            SetCheckedEmails(emails);
             _loaded = true;
+            SetCheckedEmails(emails);
             if (_retry == RefreshAsync) Fail(null, null);
         }
         catch (Exception ex)
@@ -535,8 +528,15 @@ public sealed partial class TriageViewModel : Observable, IDisposable
                      nameof(PausedText), nameof(CanUndo), nameof(CanGoBack), nameof(HasPreviewSlot), nameof(PreviewHeader), nameof(PreviewText), nameof(HasPreview),
                      nameof(PreviewNote), nameof(HasPreviewNote) })
             Raise(name);
+        ScheduleCheckedSnippets(onlyIfExpansionChanged: true);
+        RaiseCheckedBar();
         RaiseCommands();
     }
 
-    public void Dispose() => _mail.Dispose();
+    public void Dispose()
+    {
+        _preview = null;
+        Leave();
+        _mail.Dispose();
+    }
 }

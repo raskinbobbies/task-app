@@ -17,7 +17,7 @@ public class DraftFreezeTests
         ["src/TaskApp.Extraction/DraftGuard.cs"] = "01e31a50e26a193639b2aee4005825b4a374af9caba3d74bec79fb40050a6bc9",
         ["src/TaskApp.Extraction/DraftStance.cs"] = "0df588cc3da0f52a36019d70cf73334a02abf4914d37ac7eebd124bd3c86e891",
         ["src/TaskApp.Extraction/DraftSensitiveText.cs"] = "49ffa1bbe44b1249498b055444643c4466a4763bfe38c9a5fab2ec5eefb84570",
-        ["src/TaskApp.Extraction/ExtractionPrompt.cs"] = "8447c8120ccc9cffced9168ae798b17b663d6ba5f86a64509aa65738879976f4",
+        ["src/TaskApp.Extraction/ExtractionPrompt.cs"] = "eb26c146312e1344b811b6eea45c1420729dcd2648bca99031fed375dba1b3ed",
         ["src/TaskApp.Extraction/LlamaTextGenerator.cs"] = "3b4d7ad53d83aec931afb7185699fb3c20d9d1e31b74a6e554f1ee24adeb7bdf",
         ["src/TaskApp.Extraction/ExtractorOptions.cs"] = "00fc33a4c1ead3d79af79cb6395ef9f688c1fcb222987d6c59be29388a049d4e",
         ["src/TaskApp.Extraction/ModelCatalog.cs"] = "9d382cba844524746fecd2c8663c4dd97a72771439ca289b557a568758351f53",

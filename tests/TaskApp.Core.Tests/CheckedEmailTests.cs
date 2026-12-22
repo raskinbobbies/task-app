@@ -15,6 +15,34 @@ public sealed class CheckedEmailTests : IDisposable
         _tasks.RecordCheckedEmail(id, " Sam\r\n Rivers ", "sam@example.test", "Quarterly\t deck",
             Now.AddHours(-hours), CheckedEmailKind.NoTask, first);
 
+    [Fact]
+    public void Migration_v24_leaves_existing_checked_mail_unopened()
+    {
+        using var file = new TaskStoreTests.TempDb();
+        file.Run(string.Join('\n', TaskStoreTests.MigrationSteps().Take(23)) + """
+            INSERT INTO checked_emails (mail_id, sender_name, subject, received_at, checked_at, kind)
+            VALUES ('mail', '', '', '2025-12-10T10:00:00.0000000Z', '2025-12-10T10:00:00.0000000Z', 'NoTask');
+            PRAGMA user_version = 23;
+            """);
+        using var store = TaskStore.Open(file.Path);
+        Assert.Equal("TEXT", file.Scalar("SELECT type FROM pragma_table_info('checked_emails') WHERE name = 'opened_at';"));
+        Assert.Null(Assert.IsType<CheckedEmail>(store.FindCheckedEmail("mail")).OpenedAt);
+    }
+
+    [Fact]
+    public void First_open_survives_reopening_upsert_and_read_undo()
+    {
+        Record("mail");
+        _tasks.MarkCheckedEmailOpened("mail");
+        Assert.Equal(Now, Assert.Single(_tasks.ListCheckedEmails()).OpenedAt);
+        _store.MarkCheckedEmailOpened("mail", Now.AddMinutes(5));
+        _tasks.MarkCheckedEmailsRead(["mail"]);
+        Record("mail");
+        Assert.Empty(_tasks.ListCheckedEmails());
+        _tasks.RestoreCheckedEmailsUnread(["mail"]);
+        Assert.Equal(Now, Assert.Single(_tasks.ListCheckedEmails()).OpenedAt);
+    }
+
     [Theory]
     [InlineData(null)]
     [InlineData("  \t ")]

@@ -5,6 +5,7 @@ using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Data;
 using System.Windows.Input;
+using System.Windows.Media;
 using System.Windows.Threading;
 using TaskApp.Core;
 using TaskApp.Ui.Rituals;
@@ -22,6 +23,7 @@ public partial class TriageView : UserControl
         // A disabled ScrollViewer still consumes wheel events over its rows.
         CheckedScroll.PreviewMouseWheel += (_, e) =>
         {
+            ReleaseCheckedList();
             if (CheckedPanel.Parent != EmptyCheckedHost) return;
             e.Handled = true;
             EmptyScroll.RaiseEvent(new MouseWheelEventArgs(e.MouseDevice, e.Timestamp, e.Delta)
@@ -29,11 +31,17 @@ public partial class TriageView : UserControl
         };
         Pair.SizeChanged += (_, _) => SizeCardColumn();
         PreviewKeyDown += OnKey;
-        CheckedPanel.IsKeyboardFocusWithinChanged += (_, e) =>
+        EmptyScroll.PreviewMouseWheel += (_, _) => ReleaseCheckedList();
+        CheckedPanel.MouseLeave += (_, _) => ReleaseCheckedList();
+        CheckedPanel.IsVisibleChanged += (_, _) => ReleaseCheckedList();
+        CheckedScroll.IsVisibleChanged += (_, _) => ReleaseCheckedList();
+        Unloaded += (_, _) => ReleaseCheckedList();
+        CheckedPanel.IsKeyboardFocusWithinChanged += OnCheckedFocusLeft;
+        CheckedBar.IsKeyboardFocusWithinChanged += OnCheckedFocusLeft;
+        // The bar itself held focus for an Undo that wasn't there yet.
+        CheckedUndo.IsVisibleChanged += (_, e) =>
         {
-            if (e.NewValue is false)
-                Shell.DeferredFocus.RepairIfLost(this, () => CheckedUndo.IsVisible ? CheckedUndo
-                    : CheckedToggleButton.IsVisible ? CheckedToggleButton : MainAction);
+            if (e.NewValue is true && CheckedBar.IsKeyboardFocused) Shell.DeferredFocus.InActiveWindow(this, CheckedUndo);
         };
         // A taller window: the scrolling part is no tab stop any more, and Windows drops focus to the window, where the
         // letter keys don't reach. Looked at after that has happened.
@@ -69,28 +77,24 @@ public partial class TriageView : UserControl
         {
             ((Border)CheckedPanel.Parent).Child = null;
             host.Child = CheckedPanel;
+            ReleaseCheckedList();
         }
 
-        var compact = empty && Vm is { HasCheckedEmails: true } or { CanUndoChecked: true } or { HasCheckedNotice: true };
+        var compact = empty && Vm is { ShowCheckedBar: true };
         EmptyContent.VerticalAlignment = EmptyState.VerticalAlignment = compact ? VerticalAlignment.Top : VerticalAlignment.Center;
         EmptyState.Margin = compact ? new Thickness(0, 12, 0, 20) : default;
-        CheckedScroll.MaxHeight = empty ? double.PositiveInfinity : Math.Max(72, ActualHeight * 0.42 - 64);
+        CheckedScroll.MaxHeight = empty ? double.PositiveInfinity : Math.Max(136, ActualHeight * 0.42 - 64);
         CheckedScroll.VerticalScrollBarVisibility = empty ? ScrollBarVisibility.Disabled : ScrollBarVisibility.Auto;
+    }
+
+    private async void ReadOpenedChecked(object sender, RoutedEventArgs e)
+    {
+        if (Vm is { } vm) await vm.MarkCheckedReadAsync(vm.OpenedEmails);
     }
 
     private async void ReadAllChecked(object sender, RoutedEventArgs e)
     {
         if (Vm is { } vm) await vm.MarkCheckedReadAsync(vm.NoTaskEmails.Concat(vm.FilteredEmails));
-    }
-
-    private async void ReadNoTask(object sender, RoutedEventArgs e)
-    {
-        if (Vm is { } vm) await vm.MarkCheckedReadAsync(vm.NoTaskEmails);
-    }
-
-    private async void ReadFiltered(object sender, RoutedEventArgs e)
-    {
-        if (Vm is { } vm) await vm.MarkCheckedReadAsync(vm.FilteredEmails);
     }
 
     private async void ReadCheckedGroup(object sender, RoutedEventArgs e)
@@ -99,11 +103,77 @@ public partial class TriageView : UserControl
             await vm.MarkCheckedReadAsync(rows);
     }
 
+    /// <summary>"Read" on one row. The next row's Read comes to where this one was, so the mouse can stay put for a run of
+    /// clicks; the keyboard's focus goes there too.</summary>
     private async void ReadChecked(object sender, RoutedEventArgs e)
     {
-        if (Vm is { } vm && sender is Button { DataContext: TriageViewModel.CheckedRow row }) await vm.MarkCheckedReadAsync([row]);
+        if (Vm is not { } vm || sender is not Button { DataContext: TriageViewModel.CheckedRow row } button) return;
+        var at = vm.CheckedItems.IndexOf(row);
+        var next = vm.CheckedItems.Skip(at + 1).OfType<TriageViewModel.CheckedRow>().FirstOrDefault();
+        var previous = vm.CheckedItems.Take(Math.Max(0, at)).OfType<TriageViewModel.CheckedRow>().LastOrDefault();
+        var focused = button.IsKeyboardFocused;
+        var top = TopOf(button);
+
+        // The list keeps its height until the pointer leaves: shrinking would scroll it, or move it in the window.
+        CheckedList.MinHeight = Math.Max(CheckedList.MinHeight, CheckedList.ActualHeight);
+        if (CheckedPanel.Parent == BottomCheckedHost) CheckedScroll.Height = CheckedScroll.ActualHeight;
+        var reading = vm.ReadCheckedRowAsync(row);
+        UpdateLayout();
+        if (ReadButtonOf(next) is { } under) KeepAt(under, top);
+        if (focused)
+            (ReadButtonOf(next ?? previous) ?? (CheckedUndo.IsVisible ? CheckedUndo
+                : CheckedToggleButton.IsVisible ? CheckedToggleButton : (UIElement)CheckedBar)).Focus();
+        await reading;
     }
 
+    private double TopOf(Visual element) => element.TransformToAncestor(this).Transform(default).Y;
+
+    private Button? ReadButtonOf(TriageViewModel.CheckedRow? row) =>
+        row is null || CheckedList.ItemContainerGenerator.ContainerFromItem(row) is not { } container ? null : FindReadButton(container);
+
+    private static Button? FindReadButton(DependencyObject root)
+    {
+        if (root is Button { Name: "ReadCheckedButton" } button) return button;
+        for (var i = 0; i < VisualTreeHelper.GetChildrenCount(root); i++)
+            if (FindReadButton(VisualTreeHelper.GetChild(root, i)) is { } match) return match;
+        return null;
+    }
+
+    /// <summary>Scrolls so that <paramref name="button"/> is at <paramref name="top"/>, with room added to the list at the
+    /// end where there is nothing left to scroll.</summary>
+    private void KeepAt(Button button, double top)
+    {
+        var scroll = CheckedPanel.Parent == EmptyCheckedHost ? EmptyScroll : CheckedScroll;
+        var offset = scroll.VerticalOffset + TopOf(button) - top;
+        var missing = offset + scroll.ViewportHeight - scroll.ExtentHeight;
+        if (offset < 0) CheckedList.Margin = new Thickness(0, CheckedList.Margin.Top - offset, 0, 0);
+        else if (missing > 0) CheckedList.MinHeight = CheckedList.ActualHeight + missing;
+        UpdateLayout();
+        scroll.ScrollToVerticalOffset(Math.Max(0, offset));
+        UpdateLayout();
+        Mouse.Synchronize(); // the pointer is over another row now, without having moved
+    }
+
+    private void ReleaseCheckedList()
+    {
+        CheckedList.ClearValue(MinHeightProperty);
+        CheckedList.ClearValue(MarginProperty);
+        CheckedScroll.ClearValue(HeightProperty);
+    }
+
+    private void OnCheckedFocusLeft(object sender, DependencyPropertyChangedEventArgs e)
+    {
+        if (e.NewValue is true) return;
+        Shell.DeferredFocus.RepairIfLost(this, () => CheckedUndo.IsVisible ? CheckedUndo
+            : CheckedToggleButton.IsVisible ? CheckedToggleButton : MainAction);
+        // Read by keyboard: no pointer will leave to let the list go.
+        Dispatcher.BeginInvoke(() =>
+        {
+            if (!CheckedPanel.IsKeyboardFocusWithin && !CheckedPanel.IsMouseOver) ReleaseCheckedList();
+        }, DispatcherPriority.Background);
+    }
+
+    // The row stays, only its state changes, so focus stays on its button.
     private async void OpenChecked(object sender, RoutedEventArgs e)
     {
         if (Vm is { } vm && sender is Button { DataContext: TriageViewModel.CheckedRow row }) await vm.OpenCheckedAsync(row);
@@ -217,7 +287,7 @@ public partial class TriageView : UserControl
     private void OnVmChanged(object? sender, PropertyChangedEventArgs e)
     {
         if (e.PropertyName is nameof(TriageViewModel.ShowCenteredEmpty) or nameof(TriageViewModel.HasCheckedEmails)
-            or nameof(TriageViewModel.CanUndoChecked) or nameof(TriageViewModel.HasCheckedNotice) or nameof(TriageViewModel.CheckedExpanded))
+            or nameof(TriageViewModel.ShowCheckedBar) or nameof(TriageViewModel.CheckedExpanded))
             UpdateCheckedLayout();
 
         // In a short window the line under "Open in Outlook" can be below what shows.
@@ -229,19 +299,25 @@ public partial class TriageView : UserControl
         _lastAction = MainAction;
         if (Vm?.Current?.Id != _scrolledFor) CardScroll.ScrollToTop(); // the next card starts at its title; a refresh stays put
         _scrolledFor = Vm?.Current?.Id;
-        if (!CheckedPanel.IsKeyboardFocusWithin) FocusMainAction();
+        if (!CheckedFocused) FocusMainAction();
     }
+
+    private bool CheckedFocused => CheckedPanel.IsKeyboardFocusWithin || CheckedBar.IsKeyboardFocusWithin;
 
     private void OnKey(object sender, KeyEventArgs e)
     {
-        if (e.IsRepeat) return;
+        // Focus goes from Read to the next Read: a held Enter must not run down the list. On the bar itself, Enter must not
+        // reach the card's default button.
+        if (e.Key == Key.Enter && (CheckedBar.IsKeyboardFocused || e.IsRepeat && Keyboard.FocusedElement is Button { Name: "ReadCheckedButton" }))
+            e.Handled = true;
+        if (e.IsRepeat || e.Handled) return;
         if (Vm is not { } vm) return;
-        if (CheckedPanel.IsKeyboardFocusWithin)
+        if (CheckedFocused)
         {
             if ((e.Key == Key.Z && Keyboard.Modifiers == ModifierKeys.Control) ||
                 (e.Key == Key.U && Keyboard.Modifiers == ModifierKeys.None))
             {
-                if (vm.CanUndoChecked) vm.UndoCheckedReadCommand.Execute(null);
+                _ = vm.UndoCheckedReadAsync(); // every press counts, also while Outlook is still at the last one
                 e.Handled = true;
                 return;
             }

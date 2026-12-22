@@ -10,7 +10,7 @@ public class TaskStoreTests
     public void New_store_is_at_latest_schema_version()
     {
         using var store = TaskStore.InMemory();
-        Assert.Equal(23, TaskStore.LatestVersion);
+        Assert.Equal(24, TaskStore.LatestVersion);
         Assert.Equal(TaskStore.LatestVersion, store.SchemaVersion);
     }
 
@@ -228,12 +228,12 @@ public class TaskStoreTests
         file.Run(string.Join('\n', MigrationSteps().Take(22)) + "PRAGMA user_version = 22;");
         using var store = TaskStore.Open(file.Path);
         Assert.Equal(TaskStore.LatestVersion, store.SchemaVersion);
-        Assert.Equal("mail_id,sender_name,sender_address,subject,received_at,checked_at,kind,marked_read_at,is_first_run",
+        Assert.Equal("mail_id,sender_name,sender_address,subject,received_at,checked_at,kind,marked_read_at,is_first_run,opened_at",
             file.Scalar("SELECT group_concat(name) FROM pragma_table_info('checked_emails');"));
     }
 
     /// <summary>A temp file path, deleted (with SQLite's side files) when disposed.</summary>
-    private sealed class TempDb : IDisposable
+    internal sealed class TempDb : IDisposable
     {
         public string Path { get; } = System.IO.Path.Combine(System.IO.Path.GetTempPath(), $"taskapp-test-{Guid.NewGuid():N}.db");
 
@@ -484,7 +484,7 @@ public class TaskStoreTests
 
         Assert.Equal(migrated, File.ReadAllBytes(file.Path));
     }
-    private static string[] MigrationSteps() => (string[])typeof(TaskStore)
+    internal static string[] MigrationSteps() => (string[])typeof(TaskStore)
         .GetField("Migrations", BindingFlags.NonPublic | BindingFlags.Static)!.GetValue(null)!;
 
     /// <summary>A file at schema v8 (the version before close on reply), with one old task.</summary>

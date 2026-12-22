@@ -161,10 +161,30 @@ public class TriageLayoutTests
         Assert.Equal(Visibility.Visible, scroll.Visibility);
         Assert.True(scroll.ActualHeight > 0);
         var labels = Stage.Labels(scroll);
-        Assert.Contains("Checked by AI — no task (1)", labels);
-        Assert.Contains("Mark 1 read", labels);
+        Assert.Contains("Today", labels); // one email from today still has its day header
+        Assert.Contains("Mark read", labels);
         Assert.Contains("Read", labels);
         Assert.Contains("+ Task", labels);
+    });
+
+    [Fact]
+    public void Opened_badge_and_read_action_target_only_the_opened_row() => Run(1, async t =>
+    {
+        t.AddChecked();
+        t.AddChecked("second");
+        t.MarkOpened("mail");
+        t.Vm.UseMailReadMarker(new ReadMarker());
+        await t.StartEmpty();
+        var panel = t.ViewElement<StackPanel>("CheckedPanel");
+        var badge = Assert.Single(Stage.Descendants(panel).OfType<TextBlock>(),
+            b => b.Text == "Opened" && b.ActualWidth > 0);
+        Assert.True(Assert.IsType<TriageViewModel.CheckedRow>(badge.DataContext).IsOpened);
+        var button = Stage.Descendants(t.ViewElement<Border>("CheckedBar")).OfType<Button>().Single(b => Equals(b.Content, "Mark 1 opened read"));
+        Assert.True(button.ActualWidth > 0);
+        button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await t.Until(() => t.Vm.CheckedCount == 1 && t.Vm.CheckedActionsEnabled);
+        Assert.Equal("second", Assert.Single(t.Vm.NoTaskEmails).Email.MailId);
+        Assert.Equal(Visibility.Collapsed, button.Visibility);
     });
 
     [Fact]
@@ -191,18 +211,17 @@ public class TriageLayoutTests
         var toggle = Stage.Descendants(scroll).OfType<System.Windows.Controls.Primitives.ToggleButton>()
             .Single(b => b.DataContext == group);
         Assert.Equal("Sender, 2 emails", AutomationProperties.GetName(toggle));
-        var rows = Stage.Descendants(scroll).OfType<ItemsControl>().Single(c => c.Name == "SenderRows");
-        Assert.Equal(Visibility.Collapsed, rows.Visibility);
+        int Reads() => Stage.Labels(scroll).Count(label => label == "Read");
+        Assert.Equal(1, Reads()); // today's; the sender's two are closed
         toggle.IsChecked = true;
         t.Layout();
         Assert.True(group.Expanded);
-        Assert.Equal(Visibility.Visible, rows.Visibility);
-        Assert.Equal(2, Stage.Labels(rows).Count(label => label == "Read"));
+        Assert.Equal(3, Reads());
         toggle.IsChecked = false;
         t.Layout();
-        Assert.Equal(Visibility.Collapsed, rows.Visibility);
-        var read = Stage.Descendants(scroll).OfType<Button>().Single(b => ReferenceEquals(b.Tag, group.Rows));
-        Assert.Contains("Mark 2 read", Stage.Labels(read));
+        Assert.Equal(1, Reads());
+        var read = Stage.Descendants(scroll).OfType<Button>().Single(b => b.DataContext == group);
+        Assert.Equal("Mark 2 from Sender as read in Outlook", AutomationProperties.GetName(read));
         read.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         await t.Until(() => !t.Vm.HasFiltered);
         Assert.Single(t.Vm.NoTaskEmails);
@@ -233,7 +252,7 @@ public class TriageLayoutTests
         Assert.True(t.Vm.ShowPair);
         Assert.Same(t.ViewElement<Border>("BottomCheckedHost"), panel.Parent);
         Assert.Equal(ScrollBarVisibility.Auto, list.VerticalScrollBarVisibility);
-        Assert.Equal(Math.Max(72, t.Height * 0.42 - 64), list.MaxHeight);
+        Assert.Equal(Math.Max(136, t.Height * 0.42 - 64), list.MaxHeight);
     });
 
     [Fact]
@@ -275,6 +294,224 @@ public class TriageLayoutTests
         Assert.Single(t.Vm.NoTaskEmails);
     });
 
+    [Fact]
+    public void Opening_checked_mail_keeps_focus_on_the_same_emails_open_button() => Run(1, async t =>
+    {
+        t.AddChecked("target");
+        t.AddChecked("other");
+        await t.Show(760, false);
+        t.Vm.UseMail(_ => "FYI", new SuccessfulOpener());
+        t.Vm.CheckedExpanded = true;
+        await t.Settle();
+        var panel = t.Find<StackPanel>(null, "CheckedPanel");
+        Button Target() => Stage.Descendants(panel).OfType<Button>().Single(b =>
+            b.Name == "OpenButton" && b.DataContext is TriageViewModel.CheckedRow { Email.MailId: "target" });
+        Window.GetWindow(panel)!.Activate();
+        await t.Settle();
+        string ReadName() => AutomationProperties.GetName(Stage.Descendants(panel).OfType<Button>().Single(b =>
+            b.Name == "ReadCheckedButton" && b.DataContext is TriageViewModel.CheckedRow { Email.MailId: "target" }));
+        var original = Target();
+        Assert.Equal("Mark as read in Outlook - FYI", ReadName());
+        Assert.True(original.Focus());
+        original.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await t.Until(() => t.Vm.OpenedCount == 1 && t.Vm.CheckedActionsEnabled);
+        await t.Settle();
+        var refreshed = Target();
+        Assert.Same(original, refreshed);
+        Assert.Equal("Mark as read in Outlook - FYI, opened", ReadName());
+        Assert.True(refreshed.IsKeyboardFocused, $"Focused {Keyboard.FocusedElement} {(Keyboard.FocusedElement as FrameworkElement)?.Name}");
+        refreshed.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await t.Until(() => t.Vm.CheckedActionsEnabled);
+        await t.Settle();
+        Assert.Same(refreshed, Target());
+        Assert.True(refreshed.IsKeyboardFocused, $"Focused {Keyboard.FocusedElement} {(Keyboard.FocusedElement as FrameworkElement)?.Name}");
+    });
+
+    /// <summary>Clicks Read on one row after another without moving: each next one must be where the last one was.</summary>
+    [Theory]
+    [InlineData(false, 1)]
+    [InlineData(true, 1)]
+    [InlineData(false, 1.5)]
+    [InlineData(true, 1.5)]
+    public void The_next_Read_comes_to_a_mouse_that_stays_put(bool docked, double textScale) => Run(textScale, async t =>
+    {
+        for (var i = 0; i < 4; i++) t.AddChecked($"today-{i}");
+        for (var i = 0; i < 3; i++) t.AddChecked($"past-{i}", daysAgo: 1);
+        for (var i = 0; i < 2; i++) t.AddChecked($"news-{i}", CheckedEmailKind.Filtered, sender: "News");
+        t.AddChecked("solo", CheckedEmailKind.Filtered, 1, "Solo");
+        t.AddChecked("last", CheckedEmailKind.Filtered, 1, "Last");
+        t.Vm.UseMailReadMarker(new ReadMarker());
+        if (docked) t.AddMail("m-1");
+        t.Preview.Gate("today-0").SetResult(Short);
+        t.Preview.Gate("today-3").SetResult(null);
+        t.Preview.Gate("today-2").SetResult(Short);
+        t.Preview.Gate("today-1").SetResult(Full);
+        t.Vm.UsePreview(t.Preview);
+        if (docked) await t.Start(preview: false);
+        else await t.StartEmpty();
+        t.Vm.CheckedExpanded = true;
+        t.Vm.FilteredExpanded = true;
+        t.Vm.FilteredSenderGroups[0].Expanded = true;
+        t.Layout();
+        Assert.Same(t.ViewElement<Border>(docked ? "BottomCheckedHost" : "EmptyCheckedHost"), t.ViewElement<StackPanel>("CheckedPanel").Parent);
+        var list = t.ViewElement<ItemsControl>("CheckedList");
+        var snippets = Stage.Descendants(list).OfType<TextBlock>().Where(b => b.Name == "CheckedSnippetText").ToArray();
+        Assert.Contains(snippets, b => b.Text == "");
+        Assert.Contains(snippets, b => b.Text == "Hello");
+        Assert.Contains(snippets, b => b.Text.Length > 200);
+        Assert.All(snippets, b => Assert.Equal(Math.Ceiling(2 * b.LineHeight), b.ActualHeight, 0.5));
+        var rows = Stage.Descendants(list).OfType<Border>().Where(b => b.Name == "Row").ToArray();
+        Assert.Equal(snippets.Length, rows.Length);
+        Assert.All(rows, row => Assert.Equal(rows[0].ActualHeight, row.ActualHeight));
+        Button Read(int row) => Stage.Descendants(list).OfType<Button>()
+            .Single(b => b.Name == "ReadCheckedButton" && b.DataContext == t.Vm.CheckedItems.OfType<TriageViewModel.CheckedRow>().ElementAt(row));
+
+        var top = t.ViewTop(Read(0));
+        var barTop = t.ViewTop(t.ViewElement<Border>("CheckedBar"));
+        for (var left = t.Vm.CheckedCount - 1; left > 0; left--)
+        {
+            Read(0).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.Equal(left, t.Vm.CheckedCount);
+            Assert.InRange(t.ViewTop(Read(0)) - top, -1, 1);
+            await t.Until(() => t.Vm.CheckedReadNotice?.StartsWith(left == 10 ? "Marked" : $"{11 - left} ") == true);
+            t.Layout(); // Undo is there now, and Core's refresh has run
+            Assert.InRange(t.ViewTop(Read(0)) - top, -1, 1);
+            Assert.Equal(barTop, t.ViewTop(t.ViewElement<Border>("CheckedBar")), 0.5);
+        }
+
+        t.ViewElement<StackPanel>("CheckedPanel").RaiseEvent(new MouseEventArgs(Mouse.PrimaryDevice, Environment.TickCount) { RoutedEvent = Mouse.MouseLeaveEvent });
+        Assert.Equal(0, list.MinHeight);
+        Assert.Equal(default, list.Margin);
+        Assert.True(double.IsNaN(t.ViewElement<ScrollViewer>("CheckedScroll").Height));
+    });
+
+    /// <summary>The same across two open senders whose emails alternate: the first one's newest going must not bring the
+    /// second one up.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void The_next_Read_stays_put_across_interleaved_senders(bool docked) => Run(1, async t =>
+    {
+        for (var i = 0; i < 6; i++) t.AddChecked($"news-{i}", CheckedEmailKind.Filtered, sender: i % 2 == 0 ? "First" : "Second", minutesAgo: i);
+        t.Vm.UseMailReadMarker(new ReadMarker());
+        if (docked) t.AddMail("m-1");
+        t.Vm.UsePreview(t.Preview);
+        if (docked) await t.Start(preview: false);
+        else await t.StartEmpty();
+        t.Vm.CheckedExpanded = true;
+        t.Vm.FilteredExpanded = true;
+        foreach (var sender in t.Vm.FilteredSenderGroups) sender.Expanded = true;
+        t.Layout();
+        var list = t.ViewElement<ItemsControl>("CheckedList");
+        Button Read() => Stage.Descendants(list).OfType<Button>()
+            .Single(b => b.Name == "ReadCheckedButton" && b.DataContext == t.Vm.CheckedItems.OfType<TriageViewModel.CheckedRow>().First());
+
+        var top = t.ViewTop(Read());
+        var order = new List<string>();
+        for (var left = 5; left >= 0; left--)
+        {
+            order.Add(((TriageViewModel.CheckedRow)Read().DataContext).Email.MailId);
+            Read().RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await t.Until(() => t.Vm.CheckedReadNotice?.StartsWith(left == 5 ? "Marked" : $"{6 - left} ") == true);
+            t.Layout();
+            if (left > 0) Assert.InRange(t.ViewTop(Read()) - top, -1, 1);
+        }
+        Assert.Equal(["news-0", "news-2", "news-4", "news-1", "news-3", "news-5"], order);
+    });
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(1.5)]
+    public void The_bar_trims_its_notice_and_never_covers_its_actions(double textScale) => Run(textScale, async t =>
+    {
+        foreach (var id in new[] { "a", "b", "c", "d", "e" }) t.AddChecked(id);
+        t.MarkOpened("a");
+        t.MarkOpened("b");
+        await t.Show(760, false);
+        t.Vm.UseMailReadMarker(new ReadMarker());
+        t.Vm.UseMail(_ => "FYI", new NoMail());
+        t.Vm.CheckedExpanded = true;
+        await t.Vm.ReadCheckedRowAsync(t.Vm.NoTaskEmails.Single(r => r.Email.MailId == "c"));
+        await t.Vm.OpenCheckedAsync(t.Vm.NoTaskEmails.Single(r => r.Email.MailId == "d"));
+        await t.Settle();
+        Assert.True(t.Vm is { HasCheckedNotice: true, ShowMarkOpened: true, CanUndoChecked: true });
+        var notice = t.Find<TextBlock>(null, "CheckedNoticeText");
+        var mark = t.Find<Button>(null, "MarkOpenedButton");
+        var undo = t.Find<Button>(null, "CheckedUndo");
+        var bar = t.Find<Border>(null, "CheckedBar");
+        double Left(FrameworkElement e) => e.TransformToAncestor(bar).Transform(default).X;
+        Assert.True(Left(notice) + notice.ActualWidth <= Left(mark));
+        Assert.True(Left(mark) + mark.ActualWidth <= Left(undo));
+        Assert.True(Left(undo) + undo.ActualWidth <= bar.ActualWidth + 0.5);
+        t.AssertInView(mark);
+        t.AssertInView(undo);
+        var markLeftSingle = Left(mark);
+        await t.Vm.ReadCheckedRowAsync(t.Vm.NoTaskEmails.Single(r => r.Email.MailId == "e"));
+        await t.Settle();
+        Assert.Equal("Undo last", t.Vm.UndoCheckedLabel);
+        Assert.InRange(Math.Abs(Left(mark) - markLeftSingle), 0, 0.5);
+    });
+
+    [Fact]
+    public void Leaving_the_page_drops_the_previews() => Run(1, async t =>
+    {
+        t.AddChecked();
+        t.Preview.Gate("mail").SetResult(Short);
+        await t.Show(760, false);
+        t.Vm.CheckedExpanded = true;
+        var row = Assert.Single(t.Vm.NoTaskEmails);
+        await t.Until(() => row.Snippet == "Hello");
+        await t.GoTo(Screen.AllTasks);
+        Assert.Empty(row.Snippet);
+        await t.Vm.RefreshAsync();
+        Assert.Empty(row.Snippet);
+        await t.GoTo(Screen.Triage);
+        t.Vm.CheckedExpanded = true;
+        await t.Until(() => t.Vm.NoTaskEmails[0].Snippet == "Hello");
+    });
+
+    [Fact]
+    public void Reading_by_keyboard_moves_focus_to_the_next_Read_and_then_the_one_before() => Run(1, async t =>
+    {
+        for (var i = 0; i < 3; i++) t.AddChecked($"mail-{i}");
+        await t.Show(760, false);
+        t.Vm.UseMailReadMarker(new ReadMarker());
+        t.Vm.CheckedExpanded = true;
+        await t.Settle();
+        var panel = t.Find<StackPanel>(null, "CheckedPanel");
+        Window.GetWindow(panel)!.Activate();
+        await t.Settle();
+        var ids = t.Vm.NoTaskEmails.Select(r => r.Email.MailId).ToArray();
+        Button Read(string id) => Stage.Descendants(panel).OfType<Button>().Single(b =>
+            b.Name == "ReadCheckedButton" && b.DataContext is TriageViewModel.CheckedRow row && row.Email.MailId == id);
+        async Task Press(string id)
+        {
+            var count = t.Vm.CheckedCount;
+            Read(id).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await t.Until(() => t.Vm.CheckedCount == count - 1 && t.Vm.CanUndoChecked);
+            await t.Settle();
+        }
+
+        Assert.True(Read(ids[1]).Focus());
+        await Press(ids[1]);
+        Assert.True(Read(ids[2]).IsKeyboardFocused, $"Focused {Keyboard.FocusedElement}");
+        var pressU = new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(panel)!, 0, Key.U) { RoutedEvent = Keyboard.PreviewKeyDownEvent };
+        await Press(ids[2]);
+        Assert.True(Read(ids[0]).IsKeyboardFocused, $"Focused {Keyboard.FocusedElement}");
+        await Press(ids[0]);
+        var undo = t.Find<Button>(null, "CheckedUndo");
+        Assert.True(undo.IsKeyboardFocused, $"Focused {Keyboard.FocusedElement}");
+        undo.RaiseEvent(pressU); // U works from the bar, and is Undo for the emails, not the card
+        await t.Until(() => t.Vm.CheckedCount == 1);
+        Assert.Equal(2, t.Vm.RemainingCount);
+    });
+
+    private sealed class SuccessfulOpener : IMailOpener
+    {
+        public Task<MailOpenResult> OpenAsync(string entryId, CancellationToken cancellationToken) =>
+            Task.FromResult(MailOpenResult.Opened);
+    }
+
     private sealed class ReadMarker : IMailReadMarker
     {
         public Task MarkReadAsync(IReadOnlyList<string> ids, CancellationToken ct) => throw new NotSupportedException();
@@ -303,8 +540,10 @@ public class TriageLayoutTests
             _service.Ingest(mail, new ExtractedAsk(id, true, "Send the budget numbers " + id, "Sam Rivers", null, Effort.Medium, 0.9));
         }
 
-        public void AddChecked(string id = "mail", CheckedEmailKind kind = CheckedEmailKind.NoTask, int daysAgo = 0) =>
-            _service.RecordCheckedEmail(id, "Sender", null, "FYI", DateTimeOffset.Now.AddDays(-daysAgo), kind, false);
+        public void MarkOpened(string id) => _service.MarkCheckedEmailOpened(id);
+
+        public void AddChecked(string id = "mail", CheckedEmailKind kind = CheckedEmailKind.NoTask, int daysAgo = 0,
+            string sender = "Sender", int minutesAgo = 0) => _service.RecordCheckedEmail(id, sender, null, "FYI", DateTimeOffset.Now.AddDays(-daysAgo).AddMinutes(-minutesAgo), kind, false);
 
         public static string[] Labels(DependencyObject root) =>
             Descendants(root).OfType<TextBlock>().Select(text => text.Text).ToArray();
@@ -337,6 +576,7 @@ public class TriageLayoutTests
         }
 
         public T ViewElement<T>(string name) where T : FrameworkElement => (T)_view.FindName(name)!;
+        public double ViewTop(FrameworkElement element) => element.TransformToAncestor(_view).Transform(default).Y;
         public double ViewLeft(FrameworkElement element) => element.TransformToAncestor(_view).Transform(default).X;
 
         /// <summary>The real window at 440 wide on triage, with a long summary, a subject line and a full or missed preview.</summary>
@@ -361,6 +601,8 @@ public class TriageLayoutTests
             await Until(() => Vm.HasPreview || Vm.HasPreviewNote);
             await Settle();
         }
+
+        public Task GoTo(Screen screen) => _window!.SwitchTo(screen);
 
         public void Close() => _window?.Close();
 

@@ -344,6 +344,55 @@ public class LlamaAskExtractorTests
     private const string NotAnAsk = """{"is_ask":false,"summary":"","requester":"","due":"","effort":"unknown","confidence":0.9}""";
 
     [Fact]
+    public void Incoming_prompt_counts_nameless_recipient_requests_even_without_visible_recipients()
+    {
+        var system = ExtractionPrompt.Single(Email with { To = [], Cc = [] }, Options()).System;
+        Assert.Contains("Every email was delivered to Alex", system);
+        Assert.Contains("unnamed in the body and absent from To: and Cc: (BCC or a distribution list)", system);
+        Assert.Contains("asks for Alex unless directed solely to another named person", system);
+        Assert.Contains("prefer is_ask: true", system);
+        Assert.Contains("is_ask: false for pure FYI", system);
+        Assert.DoesNotContain("Alex's email:", system);
+    }
+
+    [Fact]
+    public void Delivery_context_is_email_only_and_addresses_are_clean_and_unique()
+    {
+        var options = new ExtractorOptions
+        {
+            ModelPath = "unused.gguf", OwnerName = "Alex",
+            OwnerAddresses = ["al\u200Bex@x.example", "ALEX@x.example", "b\u2028\u2029\0@x.example"]
+        };
+        var email = ExtractionPrompt.Single(Email, options).System;
+        Assert.Contains("Alex's email: alex@x.example, b@x.example.", email);
+        Assert.Contains("BCC or a distribution list", email);
+        var digest = ExtractionPrompt.Digest(Email with { Kind = SourceKind.TeamsDigest }, options).System;
+        var screen = ExtractionPrompt.Single(Email with { Kind = SourceKind.ScreenCapture }, options).System;
+        foreach (var prompt in new[] { digest, screen })
+        {
+            Assert.DoesNotContain("BCC or a distribution list", prompt);
+            Assert.Contains("If unsure between an ask and FYI", prompt);
+        }
+    }
+
+    [Fact]
+    public void Only_incoming_prompts_include_up_to_five_clean_owner_addresses()
+    {
+        var options = new ExtractorOptions
+        {
+            ModelPath = "unused.gguf", OwnerName = "Alex",
+            OwnerAddresses = ["\r\n", " alex@x.example\t", "b@x.example\r\n", "c@x.example\0",
+                "d@x.example", "e@x.example", "extra@x.example"]
+        };
+        var system = ExtractionPrompt.Single(Email, options).System;
+        Assert.Contains("Alex's email: alex@x.example, b@x.example, c@x.example, d@x.example, e@x.example.", system);
+        Assert.DoesNotContain("extra@x.example", system);
+        Assert.DoesNotContain(system, c => char.IsControl(c) && c != '\n');
+        Assert.DoesNotContain("alex@x.example", ExtractionPrompt.Single(Email with { Kind = SourceKind.Meeting }, options).System);
+        Assert.DoesNotContain("alex@x.example", ExtractionPrompt.Sent(Email, options).System);
+    }
+
+    [Fact]
     public void The_prompt_names_the_owner_and_their_aliases()
     {
         var options = new ExtractorOptions { ModelPath = "unused.gguf", OwnerName = "Alex Rivera", OwnerAliases = ["Lex", "AR"] };

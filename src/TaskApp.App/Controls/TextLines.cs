@@ -13,7 +13,14 @@ namespace TaskApp.App.Controls;
 public static class TextLines
 {
     public static readonly DependencyProperty MaxProperty = DependencyProperty.RegisterAttached(
-        "Max", typeof(int), typeof(TextLines), new PropertyMetadata(0, OnMaxChanged));
+        "Max", typeof(int), typeof(TextLines), new PropertyMetadata(0, OnCountChanged));
+
+    public static readonly DependencyProperty ReserveProperty = DependencyProperty.RegisterAttached(
+        "Reserve", typeof(int), typeof(TextLines), new PropertyMetadata(0, OnCountChanged));
+
+    public static int GetReserve(DependencyObject element) => (int)element.GetValue(ReserveProperty);
+
+    public static void SetReserve(DependencyObject element, int value) => element.SetValue(ReserveProperty, value);
 
     public static int GetMax(DependencyObject element) => (int)element.GetValue(MaxProperty);
 
@@ -54,31 +61,37 @@ public static class TextLines
     }
 
     /// <summary>
-    /// MaxHeight, worked out again whenever one of these changes. A binding and not DependencyPropertyDescriptor's
+    /// Height bounds, worked out again whenever one of these changes. A binding and not DependencyPropertyDescriptor's
     /// AddValueChanged: that one keeps every text it was ever given in memory, so each rebuilt list leaked its rows.
     /// </summary>
-    private static readonly MultiBinding Limit = new()
+    private static readonly MultiBinding Limit = HeightBinding(MaxProperty);
+    private static readonly MultiBinding Minimum = HeightBinding(ReserveProperty);
+
+    private static MultiBinding HeightBinding(DependencyProperty count) => new()
     {
-        Converter = new MaxHeightConverter(),
-        Bindings = { Own(MaxProperty), Own(TextBlock.LineHeightProperty), Own(TextBlock.FontSizeProperty), Own(TextBlock.FontFamilyProperty) },
+        Converter = new HeightConverter(count == ReserveProperty),
+        Bindings = { Own(count), Own(TextBlock.LineHeightProperty), Own(TextBlock.FontSizeProperty), Own(TextBlock.FontFamilyProperty) },
     };
 
     private static Binding Own(DependencyProperty property) =>
         new() { Path = new PropertyPath(property), RelativeSource = RelativeSource.Self, Mode = BindingMode.OneWay };
 
-    private static void OnMaxChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
+    private static void OnCountChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
     {
-        if (d is TextBlock text && BindingOperations.GetMultiBinding(text, FrameworkElement.MaxHeightProperty) != Limit)
-            text.SetBinding(FrameworkElement.MaxHeightProperty, Limit);
+        if (d is not TextBlock text) return;
+        var reserve = e.Property == ReserveProperty;
+        var property = reserve ? FrameworkElement.MinHeightProperty : FrameworkElement.MaxHeightProperty;
+        var binding = reserve ? Minimum : Limit;
+        if (BindingOperations.GetMultiBinding(text, property) != binding) text.SetBinding(property, binding);
     }
 
-    private sealed class MaxHeightConverter : IMultiValueConverter
+    private sealed class HeightConverter(bool reserve) : IMultiValueConverter
     {
         public object Convert(object[] values, Type targetType, object parameter, CultureInfo culture)
         {
             if (values is not [int lines, double lineHeight, double fontSize, FontFamily font]) return DependencyProperty.UnsetValue;
             var line = double.IsNaN(lineHeight) ? fontSize * font.LineSpacing : lineHeight;
-            return lines > 0 ? Math.Ceiling(line * lines) : double.PositiveInfinity;
+            return lines > 0 ? Math.Ceiling(line * lines) : reserve ? 0 : double.PositiveInfinity;
         }
 
         public object[] ConvertBack(object value, Type[] targetTypes, object parameter, CultureInfo culture) => throw new NotSupportedException();

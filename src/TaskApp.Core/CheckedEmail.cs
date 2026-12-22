@@ -3,7 +3,7 @@ namespace TaskApp.Core;
 public enum CheckedEmailKind { NoTask, Filtered }
 
 public sealed record CheckedEmail(string MailId, string SenderName, string? SenderAddress, string Subject,
-    DateTimeOffset ReceivedAt, DateTimeOffset CheckedAt, CheckedEmailKind Kind, bool IsFirstRun);
+    DateTimeOffset ReceivedAt, DateTimeOffset CheckedAt, CheckedEmailKind Kind, bool IsFirstRun, DateTimeOffset? OpenedAt = null);
 
 public sealed partial class TaskStore
 {
@@ -46,8 +46,8 @@ public sealed partial class TaskStore
         }
 
         return Exec("""
-            INSERT INTO checked_emails (mail_id, sender_name, sender_address, subject, received_at, checked_at, kind, is_first_run)
-            VALUES ($id, $name, $address, $subject, $received, $checked, $kind, $first)
+            INSERT INTO checked_emails (mail_id, sender_name, sender_address, subject, received_at, checked_at, kind, is_first_run, opened_at)
+            VALUES ($id, $name, $address, $subject, $received, $checked, $kind, $first, $opened)
             ON CONFLICT(mail_id)
             """ + (insertOnly ? " DO NOTHING;" : """
              DO UPDATE SET sender_name = excluded.sender_name,
@@ -57,7 +57,8 @@ public sealed partial class TaskStore
             """), ("$id", email.MailId), ("$name", Header(email.SenderName, 160)),
             ("$address", string.IsNullOrWhiteSpace(email.SenderAddress) ? DBNull.Value : Header(email.SenderAddress, 200)),
             ("$subject", Header(email.Subject, 300)), ("$received", Write(email.ReceivedAt)),
-            ("$checked", Write(email.CheckedAt)), ("$kind", email.Kind.ToString()), ("$first", email.IsFirstRun));
+            ("$checked", Write(email.CheckedAt)), ("$kind", email.Kind.ToString()), ("$first", email.IsFirstRun),
+            ("$opened", Write(email.OpenedAt)));
     }
 
     private void TrimCheckedEmails(DateTimeOffset now)
@@ -86,16 +87,20 @@ public sealed partial class TaskStore
     private List<CheckedEmail> QueryChecked(string where, params (string, object)[] args)
     {
         using var cmd = Command("""
-            SELECT mail_id, sender_name, sender_address, subject, received_at, checked_at, kind, is_first_run
+            SELECT mail_id, sender_name, sender_address, subject, received_at, checked_at, kind, is_first_run, opened_at
             FROM checked_emails
             """ + " " + where, args);
         using var r = cmd.ExecuteReader();
         var rows = new List<CheckedEmail>();
         while (r.Read())
             rows.Add(new(r.GetString(0), r.GetString(1), r.IsDBNull(2) ? null : r.GetString(2), r.GetString(3),
-                ReadTime(r, 4)!.Value, ReadTime(r, 5)!.Value, Enum.Parse<CheckedEmailKind>(r.GetString(6)), r.GetBoolean(7)));
+                ReadTime(r, 4)!.Value, ReadTime(r, 5)!.Value, Enum.Parse<CheckedEmailKind>(r.GetString(6)), r.GetBoolean(7), ReadTime(r, 8)));
         return rows;
     }
+
+    public void MarkCheckedEmailOpened(string mailId, DateTimeOffset at) => Atomic(() =>
+        Exec("UPDATE checked_emails SET opened_at = COALESCE(opened_at, $at) WHERE mail_id = $id;",
+            ("$at", Write(at)), ("$id", mailId)));
 
     public void MarkCheckedEmailsRead(IReadOnlyList<string> mailIds, DateTimeOffset at) => SetCheckedRead(mailIds, at);
     public void RestoreCheckedEmailsUnread(IReadOnlyList<string> mailIds) => SetCheckedRead(mailIds, null);
@@ -121,6 +126,7 @@ public sealed partial class TaskService
     }
 
     public IReadOnlyList<CheckedEmail> ListCheckedEmails() => store.ListCheckedEmails(UtcNow);
+    public void MarkCheckedEmailOpened(string mailId) => store.MarkCheckedEmailOpened(mailId, UtcNow);
     public void MarkCheckedEmailsRead(IReadOnlyList<string> mailIds) => store.MarkCheckedEmailsRead(mailIds, UtcNow);
     public void RestoreCheckedEmailsUnread(IReadOnlyList<string> mailIds) => store.RestoreCheckedEmailsUnread(mailIds);
 

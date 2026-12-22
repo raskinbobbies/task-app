@@ -23,10 +23,14 @@ public class ClickabilityXamlTests
     public void Checked_mail_uses_explicit_accessible_actions_in_a_shared_bottom_panel()
     {
         var doc = Load("Rituals/TriageView.xaml");
-        var row = doc.Descendants().Single(e => (string?)e.Attribute(Key) == "CheckedRow");
+        var row = doc.Descendants().Single(e => (string?)e.Attribute("DataType") == "{x:Type rituals:TriageViewModel+CheckedRow}");
         var buttons = row.Descendants(XName.Get("Button", P)).ToArray();
-        var actions = new[] { "Mark as read in Outlook", "Open in Outlook", "Add as task" };
-        Assert.Equal(actions.Select(action => $"{{Binding Subject, StringFormat='{action} - {{0}}'}}"),
+        Assert.Equal(new[]
+        {
+            "{Binding ReadAutomationName}",
+            "{Binding Subject, StringFormat='Open in Outlook - {0}'}",
+            "{Binding Subject, StringFormat='Add as task - {0}'}"
+        },
             buttons.Select(b => (string?)b.Attribute("AutomationProperties.Name")));
         Assert.Equal("ReadChecked", (string?)buttons[0].Attribute("Click"));
         Assert.Equal("PromoteChecked", (string?)buttons[2].Attribute("Click"));
@@ -42,6 +46,18 @@ public class ClickabilityXamlTests
         var scroll = doc.Descendants().Single(e => (string?)e.Attribute(Name) == "CheckedScroll");
         Assert.Contains(scroll.Ancestors(), e => (string?)e.Attribute("DockPanel.Dock") == "Bottom");
         Assert.DoesNotContain(scroll.Ancestors(), e => (string?)e.Attribute(Name) is "Pair" or "EmptyState");
+        var bar = doc.Descendants().Single(e => (string?)e.Attribute(Name) == "CheckedBar");
+        Assert.Equal("Bottom", (string?)bar.Attribute("DockPanel.Dock"));
+        Assert.DoesNotContain(bar.Ancestors(), e => e.Name.LocalName == "ScrollViewer" || (string?)e.Attribute(Name) == "CheckedPanel");
+        Assert.Contains(bar.Descendants(), e => (string?)e.Attribute(Name) == "CheckedUndo");
+        // No group's "Mark read" on the right, where the rows' Read is.
+        foreach (var header in new[] { "DayHeaderItem", "FilteredHeaderItem" })
+        {
+            var template = doc.Descendants().Single(e => (string?)e.Attribute("DataType") == $"{{x:Type rituals:TriageViewModel+{header}}}");
+            Assert.DoesNotContain(template.Descendants(), e => (string?)e.Attribute("DockPanel.Dock") == "Right");
+            Assert.Equal("{Binding MarkReadAutomationName}",
+                (string?)template.Descendants(XName.Get("Button", P)).Single().Attribute("AutomationProperties.Name"));
+        }
     }
 
     [Theory]

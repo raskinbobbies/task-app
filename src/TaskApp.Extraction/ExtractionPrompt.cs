@@ -76,6 +76,7 @@ public static partial class ExtractionPrompt
 
     public const int MaxOwnerNameChars = 80;
     public const int MaxOwnerAliases = 10;
+    public const int MaxOwnerAddresses = 5;
 
     /// <summary>
     /// Owner's own notes come only from the source kind the app set, never from anything in the text, so a
@@ -121,17 +122,34 @@ public static partial class ExtractionPrompt
         sb.Append($"You triage work messages for {owner}. ");
         if (aliases.Count > 0)
             sb.Append($"People also call {owner}: {string.Join(", ", aliases)}. ");
+        if (!ownNote)
+        {
+            var addresses = (options.OwnerAddresses ?? [])
+                .Select(a => OwnerText(AddressControls().Replace(a ?? "", "")))
+                .Where(a => a.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).Take(MaxOwnerAddresses).ToList();
+            if (addresses.Count > 0)
+                sb.Append($"{owner}'s email: {string.Join(", ", addresses)}. ");
+        }
         sb.Append(multi
             ? $"The message is a digest of several chat messages. List every message in it that asks {owner} to do something. "
             : $"Decide whether the message asks {owner} to do something. ");
-        sb.Append($"""
-            An ask is a task, a question that needs an answer, a decision, a review or a reply {owner} owes someone.
-            Not asks: FYI, thanks, announcements, chit-chat, reactions, cancelled requests, and requests aimed at someone else.
-
-            """);
-        sb.Append(ownNote
-            ? $"This text is {owner}'s own note: anything it says {owner} should do is an ask, unless it says there is nothing to do or is only an idea for later.\n"
-            : $"This text was written by someone else, not by {owner}.\n");
+        sb.Append($"An ask is a task, a question that needs an answer, a decision, a review or a reply {owner} owes someone.\n");
+        if (ownNote)
+        {
+            sb.Append("Not asks: FYI, thanks, announcements, chit-chat, reactions, cancelled requests, and requests aimed at someone else.\n");
+            sb.Append($"This text is {owner}'s own note: anything it says {owner} should do is an ask, unless it says there is nothing to do or is only an idea for later.\n");
+        }
+        else
+        {
+            sb.Append($"This text was written by someone else, not by {owner}.");
+            if (!multi && !screen)
+                sb.Append($" Every email was delivered to {owner}, even if unnamed in the body and absent from To: and Cc: (BCC or a distribution list).");
+            sb.Append('\n');
+            sb.Append($"Requests to the recipient (\"you\", \"please do X\", \"action required\", submit, complete, confirm) are asks for {owner} unless directed solely to another named person. ");
+            sb.Append(multi ? "If unsure between an ask and FYI, include it.\n" : "If unsure between an ask and FYI, prefer is_ask: true.\n");
+            sb.Append(multi ? "Exclude" : "is_ask: false for");
+            sb.Append(" pure FYI, thanks, announcements or newsletters without action, chit-chat, reactions, cancelled requests and requests only for another named person.\n");
+        }
         if (screen)
             sb.Append($"The text was read off the screen. A line near the top like \"{ScreenSource.ContextPrefix}Teams · Project sync]\" names the app and window it came from: use it only as context (a chat, a mail), never as part of the message or as an ask.\n");
         sb.Append($"""
@@ -232,6 +250,9 @@ public static partial class ExtractionPrompt
 
     [GeneratedRegex(@"</?s>|\[/?(INST|SYS|AVAILABLE_TOOLS|TOOL_CALLS|TOOL_RESULTS|SYSTEM_PROMPT)\]|<</?SYS>>|</?(start_of_turn|end_of_turn|bos|eos|unk|pad|mask|think|tool_call|tool_response)>", RegexOptions.IgnoreCase)]
     private static partial Regex NamedControlToken();
+
+    [GeneratedRegex(@"[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]")]
+    private static partial Regex AddressControls();
 
     private static string OwnerText(string? s)
     {
